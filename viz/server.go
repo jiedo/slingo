@@ -65,6 +65,7 @@ type Hub struct {
 	mu      sync.RWMutex
 	history [][]byte
 	clients map[chan []byte]struct{}
+	extra   map[string]http.HandlerFunc
 	srv     *http.Server
 	addr    string
 }
@@ -73,7 +74,14 @@ func NewHub() *Hub {
 	return &Hub{
 		history: make([][]byte, 0, 512),
 		clients: make(map[chan []byte]struct{}),
+		extra:   make(map[string]http.HandlerFunc),
 	}
+}
+
+func (h *Hub) RegisterHandler(pattern string, handler http.HandlerFunc) {
+	h.mu.Lock()
+	h.extra[pattern] = handler
+	h.mu.Unlock()
 }
 
 func (h *Hub) Publish(snap core.FrameSnapshot) {
@@ -96,8 +104,14 @@ func (h *Hub) Publish(snap core.FrameSnapshot) {
 func (h *Hub) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", h.handleIndex)
+	mux.HandleFunc("/3d", h.handle3D)
 	mux.HandleFunc("/api/events", h.handleSSE)
 	mux.HandleFunc("/api/replay", h.handleReplay)
+	h.mu.RLock()
+	for pattern, fn := range h.extra {
+		mux.HandleFunc(pattern, fn)
+	}
+	h.mu.RUnlock()
 	return mux
 }
 
@@ -133,6 +147,16 @@ func (h *Hub) handleIndex(w http.ResponseWriter, r *http.Request) {
 	data, err := web.FS.ReadFile("index.html")
 	if err != nil {
 		http.Error(w, "viewer unavailable", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write(data)
+}
+
+func (h *Hub) handle3D(w http.ResponseWriter, r *http.Request) {
+	data, err := web.FS.ReadFile("viewer3d.html")
+	if err != nil {
+		http.Error(w, "3d viewer unavailable", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
