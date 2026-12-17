@@ -1,0 +1,279 @@
+package sdk
+
+import (
+	"math"
+
+	"slingo/ui"
+)
+
+const (
+	gravityConst  = 9.8
+	muzzleHeight  = 1.0
+	airDragApprox = 0.02
+	maxFireSpeed  = 60.0
+	minFireSpeed  = 5.0
+)
+
+func NormalizeAngle(deg float64) float64 {
+	deg = math.Mod(deg, 360.0)
+	if deg < 0 {
+		deg += 360.0
+	}
+	if deg >= 360.0 {
+		deg = 0
+	}
+	return deg
+}
+
+// SignedAngleDiff returns the shortest signed angular difference (target - cur) in (-180, 180].
+// Positive means turn counter-clockwise (right wheel force > left wheel force).
+func SignedAngleDiff(cur, target float64) float64 {
+	d := math.Mod(target-cur+540.0, 360.0) - 180.0
+	return d
+}
+
+func Bearing(from, to ui.Vector) float64 {
+	return NormalizeAngle(math.Atan2(to.Y-from.Y, to.X-from.X) * 180.0 / math.Pi)
+}
+
+func Dist2D(a, b ui.Vector) float64 {
+	return math.Hypot(a.X-b.X, a.Y-b.Y)
+}
+
+func SlingVelocity(s *ui.Sling) ui.Vector {
+	return ui.Vector{
+		X: (s.Left_wheel_speed.X + s.Right_wheel_speed.X) / 2.0,
+		Y: (s.Left_wheel_speed.Y + s.Right_wheel_speed.Y) / 2.0,
+		Z: (s.Left_wheel_speed.Z + s.Right_wheel_speed.Z) / 2.0,
+	}
+}
+
+func ClosestEnemy(pos ui.Vector, enemies []*ui.Sling) (*ui.Sling, float64) {
+	if len(enemies) == 0 {
+		return nil, 0
+	}
+	best := enemies[0]
+	bestDist := Dist2D(pos, best.Pos)
+	for _, e := range enemies[1:] {
+		d := Dist2D(pos, e.Pos)
+		if d < bestDist {
+			best = e
+			bestDist = d
+		}
+	}
+	return best, bestDist
+}
+
+// SolveBallistic3D computes bearing, adjusted elevation, launch speed, and flight time
+// accounting for 3D elevation delta (target.Z - muzzle.Z) and first-order air drag.
+func SolveBallistic3D(shooter, target ui.Vector, preferredElev float64) (bearing, elev, speed, flightTime float64, ok bool) {
+	r := Dist2D(shooter, target)
+	if r < 1.0 {
+		return 0, preferredElev, minFireSpeed, 0.2, false
+	}
+	bearing = Bearing(shooter, target)
+	dz := target.Z - (shooter.Z + muzzleHeight)
+
+	elev = preferredElev
+	minElev := math.Atan2(dz, r)*180.0/math.Pi + 10.0
+	if elev < minElev {
+		elev = minElev
+	}
+	if elev < 10.0 {
+		elev = 10.0
+	}
+	if elev > 80.0 {
+		elev = 80.0
+	}
+
+	rad := elev * math.Pi / 180.0
+	cosE := math.Cos(rad)
+	tanE := math.Tan(rad)
+	denom := r*tanE - dz
+	if denom <= 0.1 {
+		return bearing, elev, maxFireSpeed, 0, false
+	}
+
+	v0 := math.Sqrt((gravityConst * r * r) / (2.0 * cosE * cosE * denom))
+	t := r / (v0 * cosE)
+	// First-order compensation for aerodynamic drag
+	v := v0 * (1.0 + 0.45*airDragApprox*t)
+	if v > maxFireSpeed {
+		v = maxFireSpeed
+	}
+	if v < minFireSpeed {
+		v = minFireSpeed
+	}
+	return bearing, elev, v, t, true
+}
+
+// SolveLeadShot iteratively predicts where a moving target will be when the projectile arrives.
+func SolveLeadShot(shooter, targetPos, targetVel ui.Vector, preferredElev float64) (bearing, elev, speed, flightTime float64, ok bool) {
+	pred := targetPos
+	for iter := 0; iter < 2; iter++ {
+		bearing, elev, speed, flightTime, ok = SolveBallistic3D(shooter, pred, preferredElev)
+		if !ok {
+			return
+		}
+		// Damped lead (0.85) avoids over-leading oscillating targets
+		leadT := flightTime * 0.85
+		pred = ui.Vector{
+			X: targetPos.X + targetVel.X*leadT,
+			Y: targetPos.Y + targetVel.Y*leadT,
+			Z: targetPos.Z,
+		}
+	}
+	return SolveBallistic3D(shooter, pred, preferredElev)
+}
+
+// PredictImpact extrapolates an in-flight projectile's ground landing point and time-to-impact.
+func PredictImpact(ball *ui.Pill, groundZ float64) (impact ui.Vector, tImpact float64, ok bool) {
+	if ball == nil || ball.Is_carried {
+		return ui.Vector{}, 0, false
+	}
+	speedSq := ball.Speed.X*ball.Speed.X + ball.Speed.Y*ball.Speed.Y + ball.Speed.Z*ball.Speed.Z
+	if speedSq < 2.0 {
+		return ui.Vector{}, 0, false
+	}
+	dz := ball.Pos.Z - groundZ
+	if dz < 0 {
+		dz = 0
+	}
+	disc := ball.Speed.Z*ball.Speed.Z + 2.0*gravityConst*dz
+	if disc < 0 {
+		return ui.Vector{}, 0, false
+	}
+	t := (ball.Speed.Z + math.Sqrt(disc)) / gravityConst
+	if t <= 0.05 {
+		return ui.Vector{}, 0, false
+	}
+	return ui.Vector{
+		X: ball.Pos.X + ball.Speed.X*t,
+		Y: ball.Pos.Y + ball.Speed.Y*t,
+		Z: groundZ,
+	}, t, true
+}
+
+// FindIncomingThreat returns the most urgent incoming projectile expected to land near myPos.
+func FindIncomingThreat(myPos ui.Vector, pills []*ui.Pill, dangerRadius, maxTime float64) (*ui.Pill, ui.Vector, float64) {
+	var worst *ui.Pill
+	var worstImpact ui.Vector
+	bestTime := maxTime + 1.0
+
+	for _, p := range pills {
+		if p == nil || p.Is_carried {
+			continue
+		}
+		// Must be moving toward us (dot(ballPos - myPos, ballSpeed) < 0)
+		rx := p.Pos.X - myPos.X
+		ry := p.Pos.Y - myPos.Y
+		if rx*p.Speed.X+ry*p.Speed.Y >= 0 {
+			continue
+		}
+		impact, t, ok := PredictImpact(p, myPos.Z)
+		if !ok || t > maxTime {
+			continue
+		}
+		if Dist2D(myPos, impact) <= dangerRadius && t < bestTime {
+			worst = p
+			worstImpact = impact
+			bestTime = t
+		}
+	}
+	return worst, worstImpact, bestTime
+}
+
+// SteerTowards computes differential wheel forces to drive from curPos/curDir toward targetPos.
+func SteerTowards(curPos ui.Vector, curDir float64, targetPos ui.Vector, maxForce float64) (leftForce, rightForce float64) {
+	desired := Bearing(curPos, targetPos)
+	diff := SignedAngleDiff(curDir, desired)
+
+	if math.Abs(diff) > 65.0 {
+		// Pivot in place toward target
+		turn := maxForce * 0.75
+		if diff > 0 {
+			return -turn, turn
+		}
+		return turn, -turn
+	}
+
+	turnRatio := diff / 65.0 // [-1, 1]
+	base := maxForce * (1.0 - 0.35*math.Abs(turnRatio))
+	delta := maxForce * 0.65 * turnRatio
+	return base - delta, base + delta
+}
+
+// EnsureLoaded attempts to reload preferred material first, falling back to the alternate material.
+func EnsureLoaded(b *BaseBot, prefer ui.Material) bool {
+	if b.IsLoaded() {
+		return true
+	}
+	nPb, nSt := b.GetCartridge()
+	if prefer == ui.Plumbum {
+		if nPb > 0 {
+			return b.Reload(ui.Plumbum)
+		}
+		if nSt > 0 {
+			return b.Reload(ui.Stone)
+		}
+	} else {
+		if nSt > 0 {
+			return b.Reload(ui.Stone)
+		}
+		if nPb > 0 {
+			return b.Reload(ui.Plumbum)
+		}
+	}
+	return false
+}
+
+// ForageGroundAmmo steers toward and picks up the closest intact ground round when out of ammo.
+func ForageGroundAmmo(b *BaseBot, pos ui.Vector, dir float64, pills []*ui.Pill, maxForce float64) bool {
+	var best *ui.Pill
+	bestScore := math.Inf(1)
+	bestDist := 0.0
+
+	for _, p := range pills {
+		if p == nil || p.Is_carried {
+			continue
+		}
+		sp := math.Sqrt(p.Speed.X*p.Speed.X + p.Speed.Y*p.Speed.Y + p.Speed.Z*p.Speed.Z)
+		if sp > 0.5 {
+			continue
+		}
+		d := Dist2D(pos, p.Pos)
+		score := d
+		if p.Material == ui.Plumbum {
+			score *= 0.75
+		}
+		if score < bestScore {
+			bestScore = score
+			bestDist = d
+			best = p
+		}
+	}
+	if best == nil {
+		return false
+	}
+	energy, _ := b.GetState()
+	if bestDist <= 4.8 {
+		if energy < 8 {
+			b.Run(0, 0)
+			return true
+		}
+		b.PickUp(best.Material, 3)
+	} else {
+		if energy < 15 {
+			b.Run(0, 0)
+			return true
+		}
+		cruise := maxForce
+		if cruise > 90.0 {
+			cruise = 90.0
+		}
+		lf, rf := SteerTowards(pos, dir, best.Pos, cruise)
+		b.Run(lf, rf)
+	}
+	return true
+}
+

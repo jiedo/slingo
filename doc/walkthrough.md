@@ -33,9 +33,16 @@
 
 ---
 
-## 五、Step 4：Three.js 3D 观战视图与外部 AI HTTP 动态接入
+## 五、Step 4：Three.js 3D 观战视图与外部 AI HTTP 动态接入（Commit `dabdd73`）
 
-* 新增 `web/viewer3d.html`，并在 `web/embed.go`、`viz/server.go`、`web/index.html` 中打通 `/3d` 路由与 2D/3D 一键切换，直接复用既有 3D `FrameSnapshot` 协议渲染真实 3D 起伏地形、投石车独立炮台与仰角、3D 抛物线弹道尾迹与碰撞特效。
-* 新增 `remote/adapter.go`（`RemoteBot` + `Manager`），通过零外部依赖的 HTTP JSON 接口（`POST /api/ai/join` 与 `POST /api/ai/command`）将 `command_chan` 暴露给任意语言外部进程。
-* 新增独立进程示例客户端 `cmd/remote-bot/main.go`，并在 `cmd/slingo/main.go` 集成 `-local-bots` 与 `-remote-bots` 参数。
-* 验证：`go build ./...`、`go vet` 覆盖全部包（含 `remote/` 与 `cmd/remote-bot/`）零错误零警告，`go run -race` 回归验证通过。
+* 新增 `web/viewer3d.html`（含 3D 战车名字标签），在 `web/embed.go`、`viz/server.go`、`web/index.html` 中打通 `/3d` 路由与 2D/3D 一键切换。
+* 新增 `remote/adapter.go`（`POST /api/ai/join` 与 `POST /api/ai/command`）与独立进程示例客户端 `cmd/remote-bot/main.go`。
+
+---
+
+## 六、多风格高智能内置 AI 策略体系与自由选将
+
+* 新增 `ai/sdk/base.go` 与 `ai/sdk/tactics.go`：提供公共 AI SDK、3D 含高差抛物线与空气阻力补偿解算、迭代运动提前量预判、来袭炮弹威胁预警、双轮差速导航及节能拾弹 `ForageGroundAmmo`。
+* 新增 `ai/bots/` 工厂注册表与 5 种风格迥异的新 AI：`sniper`、`brawler`、`dodger`、`interceptor`、`scavenger`（连同经典 `ibot` 共 6 种可选）。
+* 升级 `core/utils.go`（`New_catapult_at` 多机圆环均匀出生点）与 `cmd/slingo/main.go`（新增 `-bots` 与 `-list-bots` 选将参数，并在场上散布中立弹药）。
+* 验证：`go build ./...`、`go vet`、`-list-bots` 与 5 机全明星混战 `go run -race` 均零错误零竞态通过。

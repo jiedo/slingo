@@ -17,7 +17,7 @@ const (
 	TerrainGridSize   int     = 41    // terrain snapshot sample resolution (41x41)
 	MaxWindSpeed      float64 = 8.0   // max horizontal wind speed (m/s)
 	WindChangeRate    float64 = 0.25  // per-tick wind speed drift amplitude
-	SlopeGravityScale float64 = 1.0   // gravity scale along terrain slope
+	SlopeGravityScale float64 = 0.25  // gravity scale along terrain slope (felt on hills without stalling)
 )
 
 // Catapult defaults
@@ -57,7 +57,7 @@ const (
 // Energy & damage scaling
 const (
 	DamageScale            float64 = 0.01  // damage = 0.5 * weight * speed^2 * DamageScale
-	WheelForceEnergyScale  float64 = 0.01  // energy per tick per unit force
+	WheelForceEnergyScale  float64 = 0.004 // energy per tick per unit force
 	AimEnergyPerDeg        float64 = 0.05  // energy per degree of turret rotation/elevation
 	FireEnergyScale        float64 = 0.015 // energy = weight * speed * FireEnergyScale
 	ReloadEnergyPerWeight  float64 = 0.2   // energy per unit ball weight

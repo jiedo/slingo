@@ -94,12 +94,21 @@ func (self *Ground) NewBall(material ui.Material, pos ui.Vector, carried bool) *
 }
 
 func (self *Ground) New_catapult() (cata *Catapult) {
-	idx := len(self.catapults)
-	// Place initial spawns evenly spaced on a ring so bots do not overlap
-	spawnRadius := 30.0
-	angle := float64(idx) * math.Pi
-	if idx >= 2 {
-		angle = float64(idx) * (2.0 * math.Pi / 6.0)
+	return self.New_catapult_at(len(self.catapults), 0)
+}
+
+// New_catapult_at spawns a catapult evenly spaced around a ring when total > 0.
+func (self *Ground) New_catapult_at(idx, total int) (cata *Catapult) {
+	spawnRadius := 38.0
+	var angle float64
+	if total > 0 {
+		angle = float64(idx) * (2.0 * math.Pi / float64(total))
+	} else {
+		spawnRadius = 30.0
+		angle = float64(idx) * math.Pi
+		if idx >= 2 {
+			angle = float64(idx) * (2.0 * math.Pi / 6.0)
+		}
 	}
 	spawnPos := ui.Vector{
 		X: spawnRadius * math.Cos(angle),
