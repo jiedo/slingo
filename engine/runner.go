@@ -1,0 +1,285 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"slingo/ai/bots"
+	"slingo/core"
+	"slingo/glog"
+	"slingo/remote"
+	"slingo/ui"
+)
+
+// MatchConfig defines all parameters required to run a single headless or live match.
+type MatchConfig struct {
+	Seed       int64    `json:"seed"`
+	Terrain    string   `json:"terrain"`
+	Wind       bool     `json:"wind"`
+	Bots       []string `json:"bots"`
+	RemoteBots int      `json:"remote_bots"`
+	TickMs     int      `json:"tick_ms"`
+	MaxTicks   int      `json:"max_ticks"`
+}
+
+// MatchResult captures the outcome of a completed or cancelled match.
+type MatchResult struct {
+	MatchID   int    `json:"match_id,omitempty"`
+	Seed      int64  `json:"seed"`
+	Ticks     int    `json:"ticks"`
+	GameOver  bool   `json:"game_over"`
+	Winner    string `json:"winner,omitempty"`
+	Cancelled bool   `json:"cancelled,omitempty"`
+	Summary   string `json:"summary,omitempty"`
+}
+
+// Normalize validates and fills default values for a MatchConfig.
+func (c MatchConfig) Normalize() (MatchConfig, error) {
+	out := c
+	out.Terrain = strings.ToLower(strings.TrimSpace(out.Terrain))
+	if out.Terrain == "" {
+		out.Terrain = "hills"
+	}
+	if out.Terrain != "hills" && out.Terrain != "flat" {
+		return out, fmt.Errorf("invalid terrain mode %q (must be hills or flat)", out.Terrain)
+	}
+	if out.TickMs < 0 {
+		out.TickMs = 0
+	}
+	if out.MaxTicks <= 0 {
+		out.MaxTicks = 2000
+	}
+	if out.RemoteBots < 0 {
+		out.RemoteBots = 0
+	}
+
+	cleanedBots := make([]string, 0, len(out.Bots))
+	for _, b := range out.Bots {
+		k := strings.ToLower(strings.TrimSpace(b))
+		if k == "" {
+			continue
+		}
+		if _, err := bots.NewByKind(k, k); err != nil {
+			return out, err
+		}
+		cleanedBots = append(cleanedBots, k)
+	}
+	out.Bots = cleanedBots
+
+	if len(out.Bots)+out.RemoteBots == 0 {
+		return out, errors.New("at least 1 local or remote bot is required")
+	}
+	if out.Seed == 0 {
+		out.Seed = time.Now().UnixNano()
+	}
+	return out, nil
+}
+
+// ParseBotKinds converts CLI -bots / -local-bots flags into a validated list of bot kinds.
+func ParseBotKinds(botsFlag string, localCount int) ([]string, error) {
+	trimmed := strings.TrimSpace(botsFlag)
+	if trimmed == "" {
+		if localCount < 0 {
+			localCount = 0
+		}
+		res := make([]string, 0, localCount)
+		for i := 0; i < localCount; i++ {
+			res = append(res, "ibot")
+		}
+		return res, nil
+	}
+
+	rawParts := strings.Split(trimmed, ",")
+	kinds := make([]string, 0, len(rawParts))
+	for _, p := range rawParts {
+		k := strings.ToLower(strings.TrimSpace(p))
+		if k == "" {
+			continue
+		}
+		if _, err := bots.NewByKind(k, k); err != nil {
+			return nil, err
+		}
+		kinds = append(kinds, k)
+	}
+	return kinds, nil
+}
+
+func defaultIbotName(idx int) string {
+	names := []string{"ibot-alpha", "ibot-beta", "ibot-gamma", "ibot-delta"}
+	if idx < len(names) {
+		return names[idx]
+	}
+	return fmt.Sprintf("ibot-%d", idx+1)
+}
+
+// InstantiateBots creates fresh ui.AI instances with disambiguated display names.
+func InstantiateBots(kinds []string) ([]ui.AI, error) {
+	counts := make(map[string]int, len(kinds))
+	allIbot := len(kinds) > 0
+	for _, k := range kinds {
+		counts[k]++
+		if k != "ibot" {
+			allIbot = false
+		}
+	}
+
+	seen := make(map[string]int, len(kinds))
+	res := make([]ui.AI, 0, len(kinds))
+	for idx, k := range kinds {
+		seen[k]++
+		displayName := k
+		if allIbot {
+			displayName = defaultIbotName(idx)
+		} else if counts[k] > 1 {
+			displayName = fmt.Sprintf("%s-%d", k, seen[k])
+		}
+		b, err := bots.NewByKind(k, displayName)
+		if err != nil {
+			return nil, err
+		}
+		res = append(res, b)
+	}
+	return res, nil
+}
+
+// RunMatch executes a complete, isolated match on a fresh core.Ground.
+// It is fully headless-compatible and has no dependency on HTTP or web viewers.
+func RunMatch(
+	ctx context.Context,
+	cfg MatchConfig,
+	remoteMgr *remote.Manager,
+	onFrame func(core.FrameSnapshot),
+	onState func(state string),
+) (MatchResult, error) {
+	cfg, err := cfg.Normalize()
+	if err != nil {
+		return MatchResult{}, err
+	}
+
+	localRoster, err := InstantiateBots(cfg.Bots)
+	if err != nil {
+		return MatchResult{}, err
+	}
+
+	g := core.NewGround()
+	g.SetSeed(cfg.Seed)
+	g.ConfigureEnvironment(cfg.Terrain, cfg.Wind)
+
+	// Scatter neutral ammo around the arena for foraging & ammo-hit mechanics
+	neutralAmmo := []struct {
+		mat ui.Material
+		x   float64
+		y   float64
+	}{
+		{ui.Plumbum, 0, 0},
+		{ui.Plumbum, -12, 10},
+		{ui.Plumbum, 12, -10},
+		{ui.Stone, -6, -8},
+		{ui.Stone, 6, 8},
+		{ui.Stone, -18, -14},
+		{ui.Stone, 18, 14},
+	}
+	for _, a := range neutralAmmo {
+		g.NewBall(a.mat, ui.Vector{X: a.x, Y: a.y, Z: 0}, false)
+	}
+
+	totalBots := len(localRoster) + cfg.RemoteBots
+	spawnIdx := 0
+
+	glog.Infof("match starting (seed=%d, terrain=%s, wind=%v, tick=%dms, max-ticks=%d, local=%d, remote=%d)",
+		cfg.Seed, cfg.Terrain, cfg.Wind, cfg.TickMs, cfg.MaxTicks, len(localRoster), cfg.RemoteBots)
+
+	for _, bot := range localRoster {
+		bot.Init()
+		cata := g.New_catapult_at(spawnIdx, totalBots)
+		spawnIdx++
+		cata.Bot = bot
+		glog.Infof("local bot(%s) in.", bot.GetName())
+	}
+
+	// Ensure all catapult goroutines are cleaned up even if cancelled while waiting for remote bots
+	defer g.Stop_all_catapults()
+
+	if cfg.RemoteBots > 0 {
+		if remoteMgr == nil {
+			return MatchResult{}, errors.New("remote bots requested but remote manager is nil")
+		}
+		if onState != nil {
+			onState("waiting_remote")
+		}
+		glog.Infof("waiting for %d remote bot(s) to join...", cfg.RemoteBots)
+		joined, err := remoteMgr.WaitAllJoined(ctx)
+		if err != nil {
+			return MatchResult{Seed: cfg.Seed, Cancelled: true}, nil
+		}
+		for _, rb := range joined {
+			cata := g.New_catapult_at(spawnIdx, totalBots)
+			spawnIdx++
+			cata.Bot = rb
+			glog.Infof("remote bot(%s, id=%s) in.", rb.GetName(), rb.ID())
+		}
+	}
+
+	g.Start_all_catapults()
+	if onState != nil {
+		onState("running")
+	}
+
+	var lastSnap core.FrameSnapshot
+	emit := func() {
+		lastSnap = g.Snapshot()
+		if onFrame != nil {
+			onFrame(lastSnap)
+		}
+	}
+
+	// Emit initial frame (tick 0)
+	emit()
+
+	tickDur := time.Duration(cfg.TickMs) * time.Millisecond
+	cancelled := false
+
+	for g.Tick() < cfg.MaxTicks {
+		if ctx.Err() != nil {
+			cancelled = true
+			break
+		}
+
+		g.Step_all_catapults()
+		g.Update_ground()
+		emit()
+		g.Refresh_ground()
+
+		if g.IsGameOver() {
+			break
+		}
+
+		if tickDur > 0 {
+			timer := time.NewTimer(tickDur)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				cancelled = true
+			case <-timer.C:
+			}
+			if cancelled {
+				break
+			}
+		}
+	}
+
+	g.Stop_all_catapults()
+
+	res := MatchResult{
+		Seed:      cfg.Seed,
+		Ticks:     g.Tick(),
+		GameOver:  g.IsGameOver(),
+		Winner:    lastSnap.Winner,
+		Cancelled: cancelled,
+		Summary:   g.Summary(),
+	}
+	return res, nil
+}

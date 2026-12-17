@@ -12,7 +12,12 @@ import (
 )
 
 var (
-	G_battle_ground = Ground{
+	G_battle_ground = *NewGround()
+)
+
+// NewGround creates a fresh, isolated battle ground instance.
+func NewGround() *Ground {
+	return &Ground{
 		name:      "ground",
 		catapults: make([]*Catapult, 0, GROUND_CAPACITY),
 		balls:     make([]*Ball, 0, GROUND_CAPACITY),
@@ -22,7 +27,7 @@ var (
 		halfSize:  ArenaHalfSize,
 		rng:       rand.New(rand.NewSource(time.Now().UnixNano())),
 	}
-)
+}
 
 func (self *Ground) SetSeed(seed int64) {
 	self.rng = rand.New(rand.NewSource(seed))
@@ -118,6 +123,7 @@ func (self *Ground) New_catapult_at(idx, total int) (cata *Catapult) {
 	spawnPos.Z = self.HeightAt(spawnPos.X, spawnPos.Y)
 
 	cata = &Catapult{
+		ground:           self,
 		pos:              spawnPos,
 		direction:        normalizeAngle((angle + math.Pi) * 180.0 / math.Pi),
 		aim_direction:    normalizeAngle((angle + math.Pi) * 180.0 / math.Pi),

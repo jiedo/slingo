@@ -71,6 +71,9 @@ type Catapult struct {
 	alive    bool
 	Bot      ui.AI
 
+	// owning ground instance
+	ground *Ground
+
 	// const
 	name            string
 	weight          int

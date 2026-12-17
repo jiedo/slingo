@@ -228,6 +228,100 @@
     text-align: right;
     color: var(--muted);
   }
+  .server-only { display: inline-flex; align-items: center; gap: 6px; }
+  .server-only.hidden { display: none; }
+  button.success { background: #059669; border-color: #34d399; }
+  button.success:hover { background: #047857; }
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.72);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 50;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    width: 460px;
+    max-width: 92vw;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+  }
+  .modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-weight: 700;
+    font-size: 14px;
+  }
+  .form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 12px;
+    font-size: 12px;
+  }
+  .form-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .form-field.full { grid-column: 1 / -1; }
+  .form-field span { color: var(--muted); font-size: 11px; }
+  .form-field input[type="number"], .form-field input[type="text"], .form-field select {
+    background: #0f172a;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+  .roster-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-height: 30px;
+    padding: 6px;
+    background: #0f172a;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .bot-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: #1e293b;
+    border: 1px solid #38bdf866;
+    font-size: 11px;
+  }
+  .bot-chip button {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    padding: 0 2px;
+    font-size: 12px;
+    line-height: 1;
+  }
+  .bot-chip button:hover { color: var(--danger); }
+  .bot-add-row {
+    display: flex;
+    gap: 6px;
+  }
+  .bot-add-row select { flex: 1; }
+  .modal-error { color: var(--danger); font-size: 12px; min-height: 16px; }
+  .modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
 </style>
 </head>
 <body>
@@ -242,11 +336,65 @@
     <label><input type="checkbox" id="chkScan" checked /> 扫描扇区</label>
     <label><input type="checkbox" id="chkHeight" /> 高度投影</label>
     <input type="file" id="fileInput" accept=".jsonl,.ndjson,.json" style="display:none" />
+    <span class="server-only" id="serverControls">
+      <button id="btnRematch" class="success" title="使用当前阵容与随机新种子立即重开">再来一局</button>
+      <button id="btnNewMatch" title="自定义阵容、地形与风场开启新对局">新开对局</button>
+    </span>
     <button id="btnLoad">加载 .jsonl</button>
     <button id="btnExport">导出 .jsonl</button>
     <button onclick="location.href='/3d'" class="primary">3D 视图</button>
   </div>
 </header>
+
+<div class="modal-backdrop" id="matchModal">
+  <div class="modal">
+    <div class="modal-header">
+      <span>新开对局配置</span>
+      <button id="btnCloseModal">✕</button>
+    </div>
+    <div class="form-grid">
+      <div class="form-field full">
+        <span>参战内置 AI 阵容（点击 × 移除）</span>
+        <div class="roster-chips" id="rosterChips"></div>
+        <div class="bot-add-row">
+          <select id="selAddBot"></select>
+          <button id="btnAddBot">+ 添加</button>
+        </div>
+      </div>
+      <div class="form-field">
+        <span>地形模式</span>
+        <select id="cfgTerrain">
+          <option value="hills">起伏地形 (hills)</option>
+          <option value="flat">平地 (flat)</option>
+        </select>
+      </div>
+      <div class="form-field">
+        <span>动态风场</span>
+        <select id="cfgWind">
+          <option value="true">开启</option>
+          <option value="false">关闭</option>
+        </select>
+      </div>
+      <div class="form-field">
+        <span>每 Tick 间隔 (ms，0=全速)</span>
+        <input type="number" id="cfgTickMs" min="0" max="1000" value="50" />
+      </div>
+      <div class="form-field">
+        <span>最大 Tick 数</span>
+        <input type="number" id="cfgMaxTicks" min="50" max="20000" value="2000" />
+      </div>
+      <div class="form-field full">
+        <span>随机种子（留空或 0 表示随机生成）</span>
+        <input type="text" id="cfgSeed" placeholder="例如 42，留空则随机" />
+      </div>
+    </div>
+    <div class="modal-error" id="modalError"></div>
+    <div class="modal-footer">
+      <button id="btnCancelModal">取消</button>
+      <button id="btnStartMatch" class="primary">开始对局</button>
+    </div>
+  </div>
+</div>
 
 <main>
   <div class="canvas-wrap" id="dropZone">
@@ -301,6 +449,25 @@
   const btnExport = document.getElementById('btnExport');
   const dropZone = document.getElementById('dropZone');
   const dropOverlay = document.getElementById('dropOverlay');
+  const serverControls = document.getElementById('serverControls');
+  const btnRematch = document.getElementById('btnRematch');
+  const btnNewMatch = document.getElementById('btnNewMatch');
+  const matchModal = document.getElementById('matchModal');
+  const btnCloseModal = document.getElementById('btnCloseModal');
+  const btnCancelModal = document.getElementById('btnCancelModal');
+  const btnStartMatch = document.getElementById('btnStartMatch');
+  const rosterChips = document.getElementById('rosterChips');
+  const selAddBot = document.getElementById('selAddBot');
+  const btnAddBot = document.getElementById('btnAddBot');
+  const cfgTerrain = document.getElementById('cfgTerrain');
+  const cfgWind = document.getElementById('cfgWind');
+  const cfgTickMs = document.getElementById('cfgTickMs');
+  const cfgMaxTicks = document.getElementById('cfgMaxTicks');
+  const cfgSeed = document.getElementById('cfgSeed');
+  const modalError = document.getElementById('modalError');
+
+  let modalRoster = [];
+  let cachedSpecs = [];
 
   let frames = [];
   let rawLines = [];
@@ -415,8 +582,23 @@
     } catch (_) {}
   }
 
+  function resetMatchState() {
+    frames = [];
+    rawLines = [];
+    curIdx = 0;
+    lastRenderedIdx = -1;
+    playing = true;
+    followLive = true;
+    terrainData = null;
+    terrainCanvas = null;
+    botColorMap.clear();
+    setStatus('LIVE', 'live');
+    updateControls();
+  }
+
   function connectSSE() {
     if (!location.protocol.startsWith('http')) {
+      serverControls.classList.add('hidden');
       setStatus('OFFLINE REPLAY', '');
       return;
     }
@@ -424,6 +606,7 @@
     setStatus('CONNECTING...', '');
     sseSource = new EventSource('/api/events');
     sseSource.onopen = () => setStatus('LIVE', 'live');
+    sseSource.addEventListener('reset', () => resetMatchState());
     sseSource.onmessage = (e) => pushFrame(e.data);
     sseSource.onerror = () => {
       if (frames.length > 0 && frames[frames.length - 1].game_over) {
@@ -433,6 +616,93 @@
       }
     };
   }
+
+  function renderRosterChips() {
+    rosterChips.innerHTML = modalRoster.map((kind, i) => `
+      <span class="bot-chip">${kind}<button data-idx="${i}" title="移除">×</button></span>
+    `).join('');
+    rosterChips.querySelectorAll('button').forEach((btn) => {
+      btn.onclick = () => {
+        const idx = parseInt(btn.getAttribute('data-idx'), 10);
+        modalRoster.splice(idx, 1);
+        renderRosterChips();
+      };
+    });
+  }
+
+  async function openNewMatchModal() {
+    modalError.textContent = '';
+    try {
+      const resp = await fetch('/api/meta');
+      const data = await resp.json();
+      if (!data.ok) throw new Error(data.error || 'failed to load meta');
+      cachedSpecs = data.bots || [];
+      selAddBot.innerHTML = cachedSpecs.map((s) =>
+        `<option value="${s.name}">${s.name} — ${s.description}</option>`
+      ).join('');
+      const cfg = (data.status && data.status.config) || data.default_config || {};
+      modalRoster = Array.isArray(cfg.bots) && cfg.bots.length ? [...cfg.bots] : ['sniper', 'brawler'];
+      cfgTerrain.value = cfg.terrain || 'hills';
+      cfgWind.value = String(cfg.wind !== false);
+      cfgTickMs.value = cfg.tick_ms != null ? cfg.tick_ms : 50;
+      cfgMaxTicks.value = cfg.max_ticks != null ? cfg.max_ticks : 2000;
+      cfgSeed.value = '';
+      renderRosterChips();
+    } catch (err) {
+      modalError.textContent = '无法连接服务端 /api/meta: ' + err.message;
+    }
+    matchModal.classList.add('open');
+  }
+
+  async function triggerStartMatch(payload) {
+    modalError.textContent = '';
+    try {
+      if (!sseSource) {
+        resetMatchState();
+        connectSSE();
+      }
+      const resp = await fetch('/api/match/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload || {}),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) {
+        throw new Error(data.error || `HTTP ${resp.status}`);
+      }
+      matchModal.classList.remove('open');
+    } catch (err) {
+      modalError.textContent = '开局失败: ' + err.message;
+    }
+  }
+
+  btnRematch.onclick = () => triggerStartMatch({});
+  btnNewMatch.onclick = () => openNewMatchModal();
+  btnCloseModal.onclick = () => matchModal.classList.remove('open');
+  btnCancelModal.onclick = () => matchModal.classList.remove('open');
+  btnAddBot.onclick = () => {
+    if (selAddBot.value) {
+      modalRoster.push(selAddBot.value);
+      renderRosterChips();
+    }
+  };
+  btnStartMatch.onclick = () => {
+    if (modalRoster.length === 0) {
+      modalError.textContent = '请至少添加一个 AI 战车';
+      return;
+    }
+    const seedVal = parseInt(cfgSeed.value.trim(), 10);
+    const payload = {
+      bots: modalRoster,
+      remote_bots: 0,
+      terrain: cfgTerrain.value,
+      wind: cfgWind.value === 'true',
+      tick_ms: Math.max(0, parseInt(cfgTickMs.value, 10) || 0),
+      max_ticks: Math.max(50, parseInt(cfgMaxTicks.value, 10) || 2000),
+      seed: Number.isFinite(seedVal) ? seedVal : 0,
+    };
+    triggerStartMatch(payload);
+  };
 
   function loadJSONLText(text, label) {
     if (sseSource) {

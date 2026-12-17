@@ -352,9 +352,10 @@ func (self *Catapult) fire(speed float64) bool {
 	ball.graceTicks = FireSelfGraceTicks
 	self.load_slot = nil
 
+	g := self.getGround()
 	glog.Infof("[tick %d] %s fired (mat=%d, speed=%.1f, dir=%.1f, elev=%.1f, energy=%d)",
-		G_battle_ground.tick, self.name, ball.material, speed, self.aim_direction, self.aim_elevation, self.energy)
-	G_battle_ground.recordEvent(FrameEvent{
+		g.tick, self.name, ball.material, speed, self.aim_direction, self.aim_elevation, self.energy)
+	g.recordEvent(FrameEvent{
 		Type:      "fire",
 		Actor:     self.name,
 		Pos:       toVec3(ball.pos),
@@ -362,6 +363,13 @@ func (self *Catapult) fire(speed float64) bool {
 		Detail:    materialName(ball.material),
 	})
 	return true
+}
+
+func (self *Catapult) getGround() *Ground {
+	if self.ground != nil {
+		return self.ground
+	}
+	return &G_battle_ground
 }
 
 // 不同的weight需要不同的耗时和耗能
@@ -399,7 +407,7 @@ func (self *Catapult) pick_up(material ui.Material, number int) int {
 	defer self.mu.Unlock()
 
 	picked := 0
-	for _, ball := range G_battle_ground.balls {
+	for _, ball := range self.getGround().balls {
 		if picked >= number {
 			break
 		}
@@ -454,7 +462,7 @@ func (self *Catapult) throw_away(material ui.Material, number int) int {
 			ball.is_carried = false
 			ball.in_flight = false
 			ball.speed = ui.Vector{}
-			ball.pos = ui.Vector{X: self.pos.X, Y: self.pos.Y, Z: G_battle_ground.HeightAt(self.pos.X, self.pos.Y)}
+			ball.pos = ui.Vector{X: self.pos.X, Y: self.pos.Y, Z: self.getGround().HeightAt(self.pos.X, self.pos.Y)}
 			thrown++
 			continue
 		}
@@ -584,7 +592,8 @@ func (self *Catapult) scan(direction float64, scope float64, distance float64) (
 	actorName := self.name
 	self.mu.Unlock()
 
-	G_battle_ground.recordEvent(FrameEvent{
+	g := self.getGround()
+	g.recordEvent(FrameEvent{
 		Type:      "scan",
 		Actor:     actorName,
 		Pos:       toVec3(origin),
@@ -593,5 +602,5 @@ func (self *Catapult) scan(direction float64, scope float64, distance float64) (
 		Distance:  distance,
 	})
 
-	return G_battle_ground.scan(self, origin, direction, scope, distance)
+	return g.scan(self, origin, direction, scope, distance)
 }

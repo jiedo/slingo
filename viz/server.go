@@ -60,11 +60,16 @@ func (r *Recorder) Close() error {
 	return err2
 }
 
-// Hub caches battle frames and streams them over SSE + serves the embedded 2D viewer.
+type sseEvent struct {
+	event string
+	data  []byte
+}
+
+// Hub caches battle frames and streams them over SSE + serves the embedded 2D/3D viewers.
 type Hub struct {
 	mu      sync.RWMutex
 	history [][]byte
-	clients map[chan []byte]struct{}
+	clients map[chan sseEvent]struct{}
 	extra   map[string]http.HandlerFunc
 	srv     *http.Server
 	addr    string
@@ -73,7 +78,7 @@ type Hub struct {
 func NewHub() *Hub {
 	return &Hub{
 		history: make([][]byte, 0, 512),
-		clients: make(map[chan []byte]struct{}),
+		clients: make(map[chan sseEvent]struct{}),
 		extra:   make(map[string]http.HandlerFunc),
 	}
 }
@@ -84,16 +89,44 @@ func (h *Hub) RegisterHandler(pattern string, handler http.HandlerFunc) {
 	h.mu.Unlock()
 }
 
+// Reset clears cached frame history and notifies all connected SSE clients that a new match is starting.
+func (h *Hub) Reset(meta any) {
+	data, err := json.Marshal(meta)
+	if err != nil {
+		data = []byte("{}")
+	}
+	ev := sseEvent{event: "reset", data: data}
+	h.mu.Lock()
+	h.history = h.history[:0]
+	for ch := range h.clients {
+		select {
+		case ch <- ev:
+		default:
+			// Drain one stale frame so reset notification has priority
+			select {
+			case <-ch:
+			default:
+			}
+			select {
+			case ch <- ev:
+			default:
+			}
+		}
+	}
+	h.mu.Unlock()
+}
+
 func (h *Hub) Publish(snap core.FrameSnapshot) {
 	data, err := json.Marshal(snap)
 	if err != nil {
 		return
 	}
+	ev := sseEvent{data: data}
 	h.mu.Lock()
 	h.history = append(h.history, data)
 	for ch := range h.clients {
 		select {
-		case ch <- data:
+		case ch <- ev:
 		default:
 			// Drop frame for slow client to never block simulation
 		}
@@ -188,7 +221,7 @@ func (h *Hub) handleSSE(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 
-	ch := make(chan []byte, 256)
+	ch := make(chan sseEvent, 256)
 
 	h.mu.Lock()
 	snapshotHistory := make([][]byte, len(h.history))
@@ -215,9 +248,15 @@ func (h *Hub) handleSSE(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-ctx.Done():
 			return
-		case frame := <-ch:
-			if _, err := fmt.Fprintf(w, "data: %s\n\n", frame); err != nil {
-				return
+		case ev := <-ch:
+			if ev.event != "" {
+				if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev.event, ev.data); err != nil {
+					return
+				}
+			} else {
+				if _, err := fmt.Fprintf(w, "data: %s\n\n", ev.data); err != nil {
+					return
+				}
 			}
 			flusher.Flush()
 		}

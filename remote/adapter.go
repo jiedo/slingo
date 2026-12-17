@@ -93,31 +93,52 @@ func (b *RemoteBot) Execute(ctx context.Context, cmdName string, param interface
 
 // Manager handles HTTP registration and command routing for external AI processes.
 type Manager struct {
-	mu       sync.RWMutex
-	expected int
-	bots     map[string]*RemoteBot
-	joined   []*RemoteBot
-	allReady chan struct{}
-	readyOut sync.Once
+	mu          sync.RWMutex
+	expected    int
+	bots        map[string]*RemoteBot
+	joined      []*RemoteBot
+	allReady    chan struct{}
+	readyClosed bool
 }
 
 func NewManager(expected int) *Manager {
-	m := &Manager{
-		expected: expected,
-		bots:     make(map[string]*RemoteBot),
-		joined:   make([]*RemoteBot, 0, expected),
-		allReady: make(chan struct{}),
-	}
-	if expected <= 0 {
-		m.readyOut.Do(func() { close(m.allReady) })
-	}
+	m := &Manager{}
+	m.Reset(expected)
 	return m
+}
+
+// Reset stops any previously joined remote bots and prepares the manager for a new match.
+func (m *Manager) Reset(expected int) {
+	m.mu.Lock()
+	oldBots := make([]*RemoteBot, 0, len(m.joined))
+	oldBots = append(oldBots, m.joined...)
+
+	m.expected = expected
+	m.bots = make(map[string]*RemoteBot)
+	m.joined = make([]*RemoteBot, 0, expected)
+	m.allReady = make(chan struct{})
+	m.readyClosed = false
+	if expected <= 0 {
+		close(m.allReady)
+		m.readyClosed = true
+	}
+	m.mu.Unlock()
+
+	for _, b := range oldBots {
+		if b != nil {
+			b.Stop()
+		}
+	}
 }
 
 // WaitAllJoined blocks until the expected number of remote bots have joined or ctx is cancelled.
 func (m *Manager) WaitAllJoined(ctx context.Context) ([]*RemoteBot, error) {
+	m.mu.RLock()
+	ch := m.allReady
+	m.mu.RUnlock()
+
 	select {
-	case <-m.allReady:
+	case <-ch:
 		m.mu.RLock()
 		res := make([]*RemoteBot, len(m.joined))
 		copy(res, m.joined)
@@ -170,12 +191,11 @@ func (m *Manager) handleJoin(w http.ResponseWriter, r *http.Request) {
 	bot := NewRemoteBot(id, name)
 	m.bots[id] = bot
 	m.joined = append(m.joined, bot)
-	done := len(m.joined) >= m.expected
-	m.mu.Unlock()
-
-	if done {
-		m.readyOut.Do(func() { close(m.allReady) })
+	if len(m.joined) >= m.expected && !m.readyClosed {
+		close(m.allReady)
+		m.readyClosed = true
 	}
+	m.mu.Unlock()
 
 	writeJSON(w, http.StatusOK, joinResponse{
 		OK:    true,
