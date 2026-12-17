@@ -1,6 +1,7 @@
 package core
 
 import (
+	"math"
 	"math/rand"
 	"sync"
 
@@ -145,7 +146,40 @@ func (self *Catapult) kill() {
 	self.life = 0
 	self.left_wheel_force = 0
 	self.right_wheel_force = 0
+
+	// Drop all carried and loaded intact ammo onto the ground around the wreck
+	dropped := make([]*Ball, 0, len(self.balls)+1)
+	if self.load_slot != nil && !self.load_slot.destroyed {
+		dropped = append(dropped, self.load_slot)
+	}
+	for _, b := range self.balls {
+		if b != nil && !b.destroyed {
+			dropped = append(dropped, b)
+		}
+	}
+	self.load_slot = nil
+	self.balls = self.balls[:0]
+	origin := self.pos
 	self.mu.Unlock()
+
+	if len(dropped) > 0 {
+		dropRadius := 1.5
+		half := G_battle_ground.halfSize
+		for i, b := range dropped {
+			angle := float64(i) * (2.0 * math.Pi / float64(len(dropped)))
+			x := clampFloat(origin.X+dropRadius*math.Cos(angle), -half, half)
+			y := clampFloat(origin.Y+dropRadius*math.Sin(angle), -half, half)
+			b.is_carried = false
+			b.in_flight = false
+			b.speed = ui.Vector{}
+			b.owner = nil
+			b.pos = ui.Vector{
+				X: x,
+				Y: y,
+				Z: G_battle_ground.HeightAt(x, y),
+			}
+		}
+	}
 
 	self.stopGoroutines()
 }
