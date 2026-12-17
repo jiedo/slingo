@@ -1,11 +1,12 @@
 package main
 
 import (
-    "time"
-    "flag"
-    "glog"
-	"core"
-	"ai/ibot"
+	"flag"
+	"time"
+
+	"slingo/ai/ibot"
+	"slingo/core"
+	"slingo/glog"
 )
 
 func init () {

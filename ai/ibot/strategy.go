@@ -1,9 +1,10 @@
 package ibot
 
 import (
-    "glog"
-    "ui"
-    "time"
+	"time"
+
+	"slingo/glog"
+	"slingo/ui"
 )
 
 

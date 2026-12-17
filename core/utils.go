@@ -1,9 +1,10 @@
 package core
 
 import (
-	"ui"
-    "glog"
-    "time"
+	"time"
+
+	"slingo/glog"
+	"slingo/ui"
 )
 
 

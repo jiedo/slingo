@@ -1,8 +1,9 @@
 package core
 
 import (
-    "ui"
-    "math"
+	"math"
+
+	"slingo/ui"
 )
 
 // 调整命令到指令, 每个bot启动一个, 并持续运行

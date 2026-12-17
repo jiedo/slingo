@@ -1,6 +1,6 @@
 package core
 
-import "ui"
+import "slingo/ui"
 
 
 type Ball struct {
