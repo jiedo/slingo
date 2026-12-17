@@ -32,9 +32,13 @@ func (ic *Interceptor) Start(commandChan chan ui.Command) {
 
 		pos := ic.GetPosition()
 		dir := ic.GetDirection()
-		pills, enemies := ic.Scan(0, 360, 160)
+		pills, enemies, packs := ic.ScanAll(0, 360, 160)
 		if ic.IsStopped() {
 			return
+		}
+
+		if energy <= 40 && sdk.SeekEnergyPack(&ic.BaseBot, pos, dir, packs, 80) {
+			continue
 		}
 
 		// Check for incoming threat to intercept in mid-air

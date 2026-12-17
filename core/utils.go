@@ -19,15 +19,20 @@ var (
 func NewGround() *Ground {
 	return &Ground{
 		name:                "ground",
-		catapults:           make([]*Catapult, 0, GROUND_CAPACITY),
-		balls:               make([]*Ball, 0, GROUND_CAPACITY),
-		gravity:             Gravity,
-		friction:            GroundFriction,
-		air_drag:            AirDrag,
-		energyRegen:         float64(EnergyRegenPerTick),
-		repairEnabled:       true,
-		repairEnergyPerLife: RepairEnergyPerLife,
-		halfSize:            ArenaHalfSize,
+		catapults:              make([]*Catapult, 0, GROUND_CAPACITY),
+		balls:                  make([]*Ball, 0, GROUND_CAPACITY),
+		energyPacks:            make([]*EnergyPack, 0, 16),
+		gravity:                Gravity,
+		friction:               GroundFriction,
+		air_drag:               AirDrag,
+		energyRegen:            float64(EnergyRegenPerTick),
+		repairEnabled:          true,
+		repairEnergyPerLife:    RepairEnergyPerLife,
+		energyPacksEnabled:     true,
+		energyPackMax:          DefaultEnergyPackMax,
+		energyPackAmount:       DefaultEnergyPackAmount,
+		energyPackRespawnTicks: DefaultEnergyPackRespawnTicks,
+		halfSize:               ArenaHalfSize,
 		rng:                 rand.New(rand.NewSource(time.Now().UnixNano())),
 	}
 }
@@ -67,6 +72,60 @@ func (self *Ground) ConfigureRecovery(energyRegen float64, repairEnabled bool, r
 	self.energyRegen = energyRegen
 	self.repairEnabled = repairEnabled
 	self.repairEnergyPerLife = repairEnergyPerLife
+}
+
+// ConfigureEnergyPacks configures map-scattered energy packs and spawns the initial batch.
+func (self *Ground) ConfigureEnergyPacks(enabled bool, initialCount, maxCount, amount, respawnTicks int) {
+	self.energyPacks = self.energyPacks[:0]
+	self.energyPacksEnabled = enabled
+	if !enabled {
+		return
+	}
+	if maxCount <= 0 {
+		maxCount = DefaultEnergyPackMax
+	}
+	if amount <= 0 {
+		amount = DefaultEnergyPackAmount
+	}
+	if respawnTicks < 0 {
+		respawnTicks = 0
+	}
+	self.energyPackMax = maxCount
+	self.energyPackAmount = amount
+	self.energyPackRespawnTicks = respawnTicks
+
+	if initialCount < 0 {
+		initialCount = 0
+	}
+	if initialCount > maxCount {
+		initialCount = maxCount
+	}
+	for i := 0; i < initialCount; i++ {
+		self.spawnRandomEnergyPack()
+	}
+}
+
+func (self *Ground) SpawnEnergyPack(pos ui.Vector, amount int) *EnergyPack {
+	if amount <= 0 {
+		amount = DefaultEnergyPackAmount
+	}
+	pos.Z = self.HeightAt(pos.X, pos.Y)
+	self.nextPackID++
+	pack := &EnergyPack{
+		id:     self.nextPackID,
+		pos:    pos,
+		amount: amount,
+		radius: EnergyPackRadius,
+	}
+	self.energyPacks = append(self.energyPacks, pack)
+	return pack
+}
+
+func (self *Ground) spawnRandomEnergyPack() *EnergyPack {
+	span := self.halfSize * 0.78
+	x := (self.rng.Float64()*2.0 - 1.0) * span
+	y := (self.rng.Float64()*2.0 - 1.0) * span
+	return self.SpawnEnergyPack(ui.Vector{X: x, Y: y}, self.energyPackAmount)
 }
 
 func (self *Ground) HeightAt(x, y float64) float64 {
@@ -213,9 +272,9 @@ func (self *Ground) Step_all_catapults() {
 	}
 }
 
-func (self *Ground) scan(scanner *Catapult, origin ui.Vector, direction float64, scope float64, distance float64) ([]*Ball, []*Catapult) {
+func (self *Ground) scan(scanner *Catapult, origin ui.Vector, direction float64, scope float64, distance float64) ([]*Ball, []*Catapult, []*EnergyPack) {
 	if distance <= 0 || scope <= 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	halfScope := scope / 2.0
 	if halfScope > 180.0 {
@@ -261,7 +320,17 @@ func (self *Ground) scan(scanner *Catapult, origin ui.Vector, direction float64,
 		}
 	}
 
-	return foundBalls, foundCatas
+	foundPacks := make([]*EnergyPack, 0)
+	for _, pack := range self.energyPacks {
+		if pack == nil || pack.consumed {
+			continue
+		}
+		if inSector(pack.pos) {
+			foundPacks = append(foundPacks, pack)
+		}
+	}
+
+	return foundBalls, foundCatas, foundPacks
 }
 
 func (self *Ground) AliveCatapults() []*Catapult {

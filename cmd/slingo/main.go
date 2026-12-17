@@ -23,7 +23,10 @@ func main() {
 	seed := flag.Int64("seed", 0, "random seed for simulation (0 for auto random)")
 	terrainMode := flag.String("terrain", "hills", "terrain mode: hills or flat")
 	windEnabled := flag.Bool("wind", true, "enable dynamic wind field")
-	energyRegen := flag.Float64("energy-regen", float64(core.EnergyRegenPerTick), "energy regenerated per tick per alive bot (0 disables energy recovery)")
+	energyRegen := flag.Float64("energy-regen", float64(core.EnergyRegenPerTick), "energy regenerated per tick per alive bot (0 disables passive energy recovery)")
+	energyPacks := flag.Bool("energy-packs", true, "spawn collectible energy packs on the map")
+	energyPackAmount := flag.Int("energy-pack-amount", core.DefaultEnergyPackAmount, "energy restored per collected energy pack")
+	energyPackRespawn := flag.Int("energy-pack-respawn", core.DefaultEnergyPackRespawnTicks, "ticks between respawning a map energy pack")
 	repairEnabled := flag.Bool("repair", true, "enable bot life repair command (false disables life recovery)")
 	repairCost := flag.Int("repair-cost", core.RepairEnergyPerLife, "energy cost per 1 life point repaired")
 	botsFlag := flag.String("bots", "", "comma-separated built-in AI roster (e.g. sniper,brawler,dodger,interceptor,scavenger)")
@@ -62,9 +65,12 @@ func main() {
 		RemoteBots:    *remoteBots,
 		TickMs:        int(*tickInterval / time.Millisecond),
 		MaxTicks:      *maxTicks,
-		EnergyRegen:   *energyRegen,
-		RepairEnabled: *repairEnabled,
-		RepairCost:    *repairCost,
+		EnergyRegen:       *energyRegen,
+		EnergyPacks:       energyPacks,
+		EnergyPackAmount:  *energyPackAmount,
+		EnergyPackRespawn: *energyPackRespawn,
+		RepairEnabled:     *repairEnabled,
+		RepairCost:        *repairCost,
 	}
 
 	// Validate config upfront so invalid flags fail fast

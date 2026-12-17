@@ -55,17 +55,25 @@ type TerrainSnapshot struct {
 	Frictions []float64 `json:"frictions"`
 }
 
+type EnergyPackSnapshot struct {
+	ID     int          `json:"id"`
+	Pos    Vec3Snapshot `json:"pos"`
+	Amount int          `json:"amount"`
+	Radius float64      `json:"radius"`
+}
+
 type FrameSnapshot struct {
-	Tick          int                `json:"tick"`
-	TickDT        float64            `json:"tick_dt"`
-	ArenaHalfSize float64            `json:"arena_half_size"`
-	GameOver      bool               `json:"game_over"`
-	Winner        string             `json:"winner,omitempty"`
-	Wind          Vec3Snapshot       `json:"wind"`
-	Terrain       *TerrainSnapshot   `json:"terrain,omitempty"`
-	Catapults     []CatapultSnapshot `json:"catapults"`
-	Balls         []BallSnapshot     `json:"balls"`
-	Events        []FrameEvent       `json:"events,omitempty"`
+	Tick          int                  `json:"tick"`
+	TickDT        float64              `json:"tick_dt"`
+	ArenaHalfSize float64              `json:"arena_half_size"`
+	GameOver      bool                 `json:"game_over"`
+	Winner        string               `json:"winner,omitempty"`
+	Wind          Vec3Snapshot         `json:"wind"`
+	Terrain       *TerrainSnapshot     `json:"terrain,omitempty"`
+	Catapults     []CatapultSnapshot   `json:"catapults"`
+	Balls         []BallSnapshot       `json:"balls"`
+	EnergyPacks   []EnergyPackSnapshot `json:"energy_packs,omitempty"`
+	Events        []FrameEvent         `json:"events,omitempty"`
 }
 
 func materialName(m ui.Material) string {
@@ -165,6 +173,19 @@ func (self *Ground) Snapshot() FrameSnapshot {
 		}
 	}
 
+	packs := make([]EnergyPackSnapshot, 0, len(self.energyPacks))
+	for _, p := range self.energyPacks {
+		if p == nil || p.consumed {
+			continue
+		}
+		packs = append(packs, EnergyPackSnapshot{
+			ID:     p.id,
+			Pos:    toVec3(p.pos),
+			Amount: p.amount,
+			Radius: p.radius,
+		})
+	}
+
 	var terrainSnap *TerrainSnapshot
 	if self.tick == 0 && self.terrain != nil {
 		terrainSnap = self.terrain.SampleGrid(self.halfSize, TerrainGridSize)
@@ -180,6 +201,7 @@ func (self *Ground) Snapshot() FrameSnapshot {
 		Terrain:       terrainSnap,
 		Catapults:     catas,
 		Balls:         balls,
+		EnergyPacks:   packs,
 		Events:        evs,
 	}
 }

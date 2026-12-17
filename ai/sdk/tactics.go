@@ -277,3 +277,54 @@ func ForageGroundAmmo(b *BaseBot, pos ui.Vector, dir float64, pills []*ui.Pill, 
 	return true
 }
 
+// SeekEnergyPack steers efficiently toward the closest visible energy pack without wasting energy on redundant scans/run tweaks.
+func SeekEnergyPack(b *BaseBot, pos ui.Vector, dir float64, packs []*ui.EnergyPack, maxForce float64) bool {
+	if len(packs) == 0 {
+		return false
+	}
+	best := packs[0]
+	bestDist := Dist2D(pos, best.Pos)
+	for _, p := range packs[1:] {
+		if p == nil {
+			continue
+		}
+		d := Dist2D(pos, p.Pos)
+		if d < bestDist {
+			best = p
+			bestDist = d
+		}
+	}
+	if best == nil {
+		return false
+	}
+	cruise := maxForce
+	if cruise < 140.0 {
+		cruise = 140.0
+	}
+
+	curPos := pos
+	curDir := dir
+	curLF, curRF := b.GetWheelForce()
+
+	// Drive toward the locked energy pack for up to 12 zero-energy nav steps before re-scanning
+	for step := 0; step < 12 && !b.IsStopped(); step++ {
+		if Dist2D(curPos, best.Pos) <= 3.5 {
+			break
+		}
+		lf, rf := SteerTowards(curPos, curDir, best.Pos, cruise)
+		if math.Abs(lf-curLF)+math.Abs(rf-curRF) > 20.0 || (curLF == 0 && curRF == 0) {
+			if b.Run(lf, rf) {
+				curLF, curRF = lf, rf
+			}
+		}
+		energy, life := b.GetState()
+		if life <= 0 || energy <= 0 {
+			break
+		}
+		curPos = b.GetPosition()
+		curDir = b.GetDirection()
+	}
+	return true
+}
+
+

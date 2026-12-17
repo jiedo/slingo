@@ -42,9 +42,12 @@ type StartRequest struct {
 	RemoteBots    *int     `json:"remote_bots,omitempty"`
 	TickMs        *int     `json:"tick_ms,omitempty"`
 	MaxTicks      *int     `json:"max_ticks,omitempty"`
-	EnergyRegen   *float64 `json:"energy_regen,omitempty"`
-	RepairEnabled *bool    `json:"repair_enabled,omitempty"`
-	RepairCost    *int     `json:"repair_cost,omitempty"`
+	EnergyRegen       *float64 `json:"energy_regen,omitempty"`
+	EnergyPacks       *bool    `json:"energy_packs,omitempty"`
+	EnergyPackAmount  *int     `json:"energy_pack_amount,omitempty"`
+	EnergyPackRespawn *int     `json:"energy_pack_respawn,omitempty"`
+	RepairEnabled     *bool    `json:"repair_enabled,omitempty"`
+	RepairCost        *int     `json:"repair_cost,omitempty"`
 }
 
 // ResetEventPayload is sent over SSE `event: reset` when a new match begins.
@@ -281,6 +284,16 @@ func (m *SessionManager) mergeConfigLocked(req StartRequest) MatchConfig {
 	}
 	if req.EnergyRegen != nil {
 		out.EnergyRegen = *req.EnergyRegen
+	}
+	if req.EnergyPacks != nil {
+		v := *req.EnergyPacks
+		out.EnergyPacks = &v
+	}
+	if req.EnergyPackAmount != nil {
+		out.EnergyPackAmount = *req.EnergyPackAmount
+	}
+	if req.EnergyPackRespawn != nil {
+		out.EnergyPackRespawn = *req.EnergyPackRespawn
 	}
 	if req.RepairEnabled != nil {
 		out.RepairEnabled = *req.RepairEnabled

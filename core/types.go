@@ -8,6 +8,14 @@ import (
 	"slingo/ui"
 )
 
+type EnergyPack struct {
+	id       int
+	pos      ui.Vector
+	amount   int
+	radius   float64
+	consumed bool
+}
+
 type Ball struct {
 	id         int
 	is_carried bool
@@ -70,6 +78,7 @@ type Catapult struct {
 	max_life         int
 	energy           int
 	energyRegenCarry float64
+	moveEnergyCarry  float64
 	alive            bool
 	Bot              ui.AI
 
@@ -163,8 +172,9 @@ func (self *Catapult) kill() {
 	self.mu.Unlock()
 
 	if len(dropped) > 0 {
+		g := self.getGround()
 		dropRadius := 1.5
-		half := G_battle_ground.halfSize
+		half := g.halfSize
 		for i, b := range dropped {
 			angle := float64(i) * (2.0 * math.Pi / float64(len(dropped)))
 			x := clampFloat(origin.X+dropRadius*math.Cos(angle), -half, half)
@@ -176,7 +186,7 @@ func (self *Catapult) kill() {
 			b.pos = ui.Vector{
 				X: x,
 				Y: y,
-				Z: G_battle_ground.HeightAt(x, y),
+				Z: g.HeightAt(x, y),
 			}
 		}
 	}
@@ -187,13 +197,19 @@ func (self *Catapult) kill() {
 type Ground struct {
 	name string
 
-	catapults []*Catapult
-	balls     []*Ball
+	catapults   []*Catapult
+	balls       []*Ball
+	energyPacks []*EnergyPack
 
 	// simulation state & environment
-	tick                int
-	nextBallID          int
-	gravity             float64
+	tick                   int
+	nextBallID             int
+	nextPackID             int
+	energyPacksEnabled     bool
+	energyPackMax          int
+	energyPackAmount       int
+	energyPackRespawnTicks int
+	gravity                float64
 	friction            float64
 	air_drag            float64
 	energyRegen         float64

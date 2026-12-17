@@ -39,9 +39,13 @@ func (b *Brawler) Start(commandChan chan ui.Command) {
 
 		pos := b.GetPosition()
 		dir := b.GetDirection()
-		pills, enemies := b.Scan(0, 360, 180)
+		pills, enemies, packs := b.ScanAll(0, 360, 180)
 		if b.IsStopped() {
 			return
+		}
+
+		if energy <= 42 && sdk.SeekEnergyPack(&b.BaseBot, pos, dir, packs, 85) {
+			continue
 		}
 
 		if !loaded && sdk.ForageGroundAmmo(&b.BaseBot, pos, dir, pills, 90) {

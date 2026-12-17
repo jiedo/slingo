@@ -426,7 +426,14 @@
       </div>
       <div class="form-field">
         <span>能量恢复 (/tick，0=禁用)</span>
-        <input type="number" id="cfgEnergyRegen" min="0" max="20" step="0.5" value="2" />
+        <input type="number" id="cfgEnergyRegen" min="0" max="20" step="0.5" value="0" />
+      </div>
+      <div class="form-field">
+        <span>地图能量包</span>
+        <select id="cfgEnergyPacks">
+          <option value="true">开启 (+20/包)</option>
+          <option value="false">关闭</option>
+        </select>
       </div>
       <div class="form-field">
         <span>生命恢复 (Repair)</span>
@@ -556,6 +563,15 @@ scene.add(terrainGroup);
 
 const catapultMeshes = new Map();
 const ballMeshes = new Map();
+const packMeshes = new Map();
+const packGeo = new THREE.OctahedronGeometry(1.15, 0);
+const packMat = new THREE.MeshStandardMaterial({
+  color: 0x10b981,
+  emissive: 0x34d399,
+  emissiveIntensity: 0.65,
+  roughness: 0.2,
+  metalness: 0.3,
+});
 const trailGroup = new THREE.Group();
 const fxGroup = new THREE.Group();
 scene.add(trailGroup);
@@ -669,16 +685,14 @@ chkWire.onchange = () => {
   if (terrainWire) terrainWire.visible = chkWire.checked;
 };
 
-function createNameSprite(name, hexColor) {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 64;
+function drawLabelCanvas(c, name, hexColor, subText, ammoEmpty) {
   const g = c.getContext('2d');
+  g.clearRect(0, 0, c.width, c.height);
 
   // Rounded pill background
   const pad = 6;
   const r = 14;
-  g.fillStyle = 'rgba(15, 23, 42, 0.82)';
+  g.fillStyle = 'rgba(15, 23, 42, 0.85)';
   g.strokeStyle = hexColor;
   g.lineWidth = 3;
   g.beginPath();
@@ -699,16 +713,27 @@ function createNameSprite(name, hexColor) {
   g.font = 'bold 26px ui-monospace, SFMono-Regular, Menlo, monospace';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText(name, c.width / 2, c.height / 2 + 1);
+  g.fillText(name, c.width / 2, 29);
+
+  g.fillStyle = ammoEmpty ? '#f87171' : '#93c5fd';
+  g.font = 'bold 20px ui-monospace, SFMono-Regular, Menlo, monospace';
+  g.fillText(subText, c.width / 2, 58);
+}
+
+function createNameSprite(name, hexColor) {
+  const c = document.createElement('canvas');
+  c.width = 280;
+  c.height = 84;
+  drawLabelCanvas(c, name, hexColor, '铅0 石0', false);
 
   const tex = new THREE.CanvasTexture(c);
   tex.needsUpdate = true;
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(11, 2.75, 1);
-  sprite.position.set(0, 4.4, 0);
+  sprite.scale.set(12.5, 3.75, 1);
+  sprite.position.set(0, 4.9, 0);
   sprite.renderOrder = 10;
-  return { sprite, mat };
+  return { sprite, mat, canvas: c, tex, hexColor };
 }
 
 function getOrCreateCatapult(name) {
@@ -757,11 +782,22 @@ function getOrCreateCatapult(name) {
   turretYaw.add(barrelPitch);
   root.add(turretYaw);
 
-  const { sprite: labelSprite, mat: labelMat } = createNameSprite(name, hexColor);
-  root.add(labelSprite);
+  const label = createNameSprite(name, hexColor);
+  root.add(label.sprite);
 
   scene.add(root);
-  const obj = { root, chassis, turretYaw, barrelPitch, bodyMat: body.material, labelMat };
+  const obj = {
+    root,
+    chassis,
+    turretYaw,
+    barrelPitch,
+    bodyMat: body.material,
+    labelMat: label.mat,
+    labelCanvas: label.canvas,
+    labelTex: label.tex,
+    labelColor: label.hexColor,
+    labelKey: '',
+  };
   catapultMeshes.set(name, obj);
   return obj;
 }
@@ -813,6 +849,7 @@ const cfgWind = document.getElementById('cfgWind');
 const cfgTickMs = document.getElementById('cfgTickMs');
 const cfgMaxTicks = document.getElementById('cfgMaxTicks');
 const cfgEnergyRegen = document.getElementById('cfgEnergyRegen');
+const cfgEnergyPacks = document.getElementById('cfgEnergyPacks');
 const cfgRepairEnabled = document.getElementById('cfgRepairEnabled');
 const cfgRepairCost = document.getElementById('cfgRepairCost');
 const cfgSeed = document.getElementById('cfgSeed');
@@ -834,6 +871,8 @@ function resetMatchState() {
   catapultMeshes.clear();
   for (const m of ballMeshes.values()) scene.remove(m);
   ballMeshes.clear();
+  for (const m of packMeshes.values()) scene.remove(m);
+  packMeshes.clear();
   for (const child of [...terrainGroup.children]) {
     if (child.geometry) child.geometry.dispose();
     if (child.material) child.material.dispose();
@@ -903,7 +942,8 @@ async function openNewMatchModal() {
     cfgWind.value = String(cfg.wind !== false);
     cfgTickMs.value = cfg.tick_ms != null ? cfg.tick_ms : 50;
     cfgMaxTicks.value = cfg.max_ticks != null ? cfg.max_ticks : 2000;
-    cfgEnergyRegen.value = cfg.energy_regen != null ? cfg.energy_regen : 2;
+    cfgEnergyRegen.value = cfg.energy_regen != null ? cfg.energy_regen : 0;
+    cfgEnergyPacks.value = String(cfg.energy_packs !== false);
     cfgRepairEnabled.value = String(cfg.repair_enabled !== false);
     cfgRepairCost.value = cfg.repair_cost != null && cfg.repair_cost > 0 ? cfg.repair_cost : 2;
     cfgRepairCost.disabled = cfgRepairEnabled.value !== 'true';
@@ -965,7 +1005,8 @@ btnStartMatch.onclick = () => {
     wind: cfgWind.value === 'true',
     tick_ms: Math.max(0, parseInt(cfgTickMs.value, 10) || 0),
     max_ticks: Math.max(50, parseInt(cfgMaxTicks.value, 10) || 2000),
-    energy_regen: Number.isFinite(regenVal) ? Math.max(0, regenVal) : 2,
+    energy_regen: Number.isFinite(regenVal) ? Math.max(0, regenVal) : 0,
+    energy_packs: cfgEnergyPacks.value === 'true',
     repair_enabled: cfgRepairEnabled.value === 'true',
     repair_cost: Number.isFinite(repairCostVal) && repairCostVal > 0 ? repairCostVal : 2,
     seed: Number.isFinite(seedVal) ? seedVal : 0,
@@ -983,6 +1024,8 @@ function loadJSONLText(text, label) {
   catapultMeshes.clear();
   for (const m of ballMeshes.values()) scene.remove(m);
   ballMeshes.clear();
+  for (const m of packMeshes.values()) scene.remove(m);
+  packMeshes.clear();
 
   for (const line of text.split(/\r?\n/)) {
     const trimmed = line.trim();
@@ -1053,6 +1096,7 @@ function renderSidebar(frame) {
     const color = BOT_HEX[getBotIdx(c.name) % BOT_HEX.length];
     const hpPct = Math.max(0, Math.min(100, (c.life / Math.max(1, c.max_life)) * 100));
     const enPct = Math.max(0, Math.min(100, (c.energy / Math.max(1, c.capacity_energy)) * 100));
+    const totalAmmo = c.plumbum_count + c.stone_count + (c.loaded ? 1 : 0);
     html += `
       <div class="bot-card ${c.alive ? '' : 'dead'}">
         <div class="bot-head">
@@ -1069,11 +1113,15 @@ function renderSidebar(frame) {
           <div class="bar-track"><div class="bar-fill" style="width:${enPct}%;background:#38bdf8"></div></div>
           <span style="width:44px;text-align:right">${c.energy}/${c.capacity_energy}</span>
         </div>
+        <div class="bar-row" style="margin-top:2px;justify-content:space-between;color:${totalAmmo > 0 ? '#e2e8f0' : '#f87171'}">
+          <span>弹药: <b style="color:#38bdf8">铅 ${c.plumbum_count}</b> · <b style="color:#cbd5e1">石 ${c.stone_count}</b></span>
+          <span style="color:${c.loaded ? '#34d399' : '#64748b'}">${c.loaded ? '已装填(+1)' : '未装填'}</span>
+        </div>
         <div class="bot-meta">
           <span>pos: ${c.pos.x.toFixed(1)}, ${c.pos.y.toFixed(1)}</span>
           <span>z: ${c.pos.z.toFixed(1)}m | dir: ${c.direction.toFixed(0)}°</span>
           <span>aim: ${c.aim_direction.toFixed(0)}° / ${c.aim_elevation.toFixed(0)}°</span>
-          <span>ammo: P:${c.plumbum_count} S:${c.stone_count} ${c.loaded ? '[L]' : ''}</span>
+          <span>总弹: ${totalAmmo}</span>
         </div>
       </div>`;
   }
@@ -1093,6 +1141,7 @@ function renderSidebar(frame) {
       else if (ev.type === 'destroy') desc += `${ev.target} DESTROYED!`;
       else if (ev.type === 'shatter') desc += `SHATTER (${ev.detail})`;
       else if (ev.type === 'bounce') desc += `BOUNCE (${ev.detail})`;
+      else if (ev.type === 'pickup_energy') desc += `${ev.actor} ENERGY +${ev.damage}`;
       else desc += ev.type;
       evHtml.push(`<div class="ev-item ev-${ev.type}">${desc}</div>`);
     }
@@ -1121,6 +1170,13 @@ function syncScene(frame) {
     obj.barrelPitch.rotation.z = c.aim_elevation * Math.PI / 180;
     obj.bodyMat.color.setHex(c.alive ? 0x1e293b : 0x451a1a);
     obj.labelMat.opacity = c.alive ? 1.0 : 0.45;
+    const totalAmmo = c.plumbum_count + c.stone_count + (c.loaded ? 1 : 0);
+    const subText = `铅${c.plumbum_count} 石${c.stone_count}${c.loaded ? '+1' : ''} | HP:${c.life}`;
+    if (obj.labelKey !== subText) {
+      drawLabelCanvas(obj.labelCanvas, c.name, obj.labelColor, subText, totalAmmo === 0);
+      obj.labelTex.needsUpdate = true;
+      obj.labelKey = subText;
+    }
   }
 
   // Update balls
@@ -1138,6 +1194,23 @@ function syncScene(frame) {
   }
   for (const [id, mesh] of ballMeshes.entries()) {
     if (!seenBalls.has(id)) mesh.visible = false;
+  }
+
+  // Update floating energy packs
+  const seenPacks = new Set();
+  for (const ep of frame.energy_packs || []) {
+    seenPacks.add(ep.id);
+    let mesh = packMeshes.get(ep.id);
+    if (!mesh) {
+      mesh = new THREE.Mesh(packGeo, packMat);
+      scene.add(mesh);
+      packMeshes.set(ep.id, mesh);
+    }
+    mesh.position.set(ep.pos.x, ep.pos.z + 1.5, -ep.pos.y);
+    mesh.visible = true;
+  }
+  for (const [id, mesh] of packMeshes.entries()) {
+    if (!seenPacks.has(id)) mesh.visible = false;
   }
 
   // Rebuild 3D flight trails
@@ -1184,7 +1257,9 @@ function syncScene(frame) {
     const alpha = Math.max(0.05, 1 - age / 7);
     for (const ev of f.events) {
       if (ev.type === 'scan' || ev.type === 'fire') continue;
-      const color = ev.type === 'hit' || ev.type === 'destroy' ? 0xf87171 : (ev.type === 'shatter' ? 0xfbbf24 : 0x38bdf8);
+      const color = ev.type === 'hit' || ev.type === 'destroy'
+        ? 0xf87171
+        : (ev.type === 'shatter' ? 0xfbbf24 : (ev.type === 'pickup_energy' ? 0x34d399 : 0x38bdf8));
       const radius = 1.2 + age * 0.9;
       const geo = new THREE.SphereGeometry(radius, 12, 12);
       const mat = new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: alpha });
@@ -1221,6 +1296,11 @@ function animate(now) {
     syncScene(frame);
     renderSidebar(frame);
     lastRenderedIdx = curIdx;
+  }
+  for (const mesh of packMeshes.values()) {
+    if (mesh.visible) {
+      mesh.rotation.y = now * 0.002;
+    }
   }
   controls.update();
   renderer.render(scene, camera);

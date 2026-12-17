@@ -29,7 +29,7 @@ func (d *Dodger) Start(commandChan chan ui.Command) {
 
 		pos := d.GetPosition()
 		dir := d.GetDirection()
-		pills, enemies := d.Scan(0, 360, 160)
+		pills, enemies, packs := d.ScanAll(0, 360, 160)
 		if d.IsStopped() {
 			return
 		}
@@ -50,6 +50,10 @@ func (d *Dodger) Start(commandChan chan ui.Command) {
 			}
 			lf, rf := sdk.SteerTowards(pos, dir, evadePt, 110)
 			d.Run(lf, rf)
+			continue
+		}
+
+		if energy <= 42 && sdk.SeekEnergyPack(&d.BaseBot, pos, dir, packs, 85) {
 			continue
 		}
 

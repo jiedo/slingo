@@ -197,7 +197,7 @@ func (self *Catapult) execute(instruction Instruction) {
 			instruction.result = [2]float64{direction_angle, elevation_angle}
 		case "scan":
 			if para, ok := instruction.parameter.(ui.ParaScan); ok {
-				balls, catapults := self.scan(
+				balls, catapults, packs := self.scan(
 					para.Direction,
 					para.Scope,
 					para.Distance)
@@ -235,9 +235,17 @@ func (self *Catapult) execute(instruction Instruction) {
 					})
 					catapult.mu.RUnlock()
 				}
+				ui_packs := make([]*ui.EnergyPack, 0, len(packs))
+				for _, pack := range packs {
+					ui_packs = append(ui_packs, &ui.EnergyPack{
+						Pos:    pack.pos,
+						Amount: pack.amount,
+					})
+				}
 				instruction.result = ui.ResultScan{
-					Pills:  ui_pills,
-					Slings: ui_slings,
+					Pills:       ui_pills,
+					Slings:      ui_slings,
+					EnergyPacks: ui_packs,
 				}
 			}
 		}
@@ -270,7 +278,7 @@ func (self *Catapult) run(left_wheel_force float64, right_wheel_force float64) b
 	right := clampFloat(right_wheel_force, -MaxWheelForce, MaxWheelForce)
 
 	delta := math.Abs(left-self.left_wheel_force) + math.Abs(right-self.right_wheel_force)
-	cost := int(math.Ceil(delta * 0.02))
+	cost := int(math.Floor(delta * 0.005))
 	if self.energy < cost {
 		return false
 	}
@@ -593,11 +601,11 @@ func (self *Catapult) get_aim() (direction_angle float64, elevation_angle float6
 
 // 耗时随scan面积不同而不同
 // direction是方位角度，scope是左右范围角度和，distance是扫描距离深度
-func (self *Catapult) scan(direction float64, scope float64, distance float64) ([]*Ball, []*Catapult) {
+func (self *Catapult) scan(direction float64, scope float64, distance float64) ([]*Ball, []*Catapult, []*EnergyPack) {
 	self.mu.Lock()
 	if self.energy < ScanEnergyBase {
 		self.mu.Unlock()
-		return nil, nil
+		return nil, nil, nil
 	}
 	self.energy -= ScanEnergyBase
 	origin := self.pos

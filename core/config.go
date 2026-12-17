@@ -26,7 +26,7 @@ const (
 	DefaultMaxLife        int     = 100
 	DefaultEnergy         int     = 100
 	DefaultCapacityEnergy int     = 100
-	EnergyRegenPerTick    int     = 2
+	EnergyRegenPerTick    int     = 0
 	DefaultWeight         int     = 200
 	DefaultCapacityWeight int     = 150
 	DefaultCapacitySize   int     = 100
@@ -54,10 +54,19 @@ const (
 	InitialPlumbumCount int = 2
 )
 
+// Map energy packs defaults
+const (
+	DefaultEnergyPackCount        int     = 6
+	DefaultEnergyPackMax          int     = 8
+	DefaultEnergyPackAmount       int     = 20
+	DefaultEnergyPackRespawnTicks int     = 80
+	EnergyPackRadius              float64 = 1.5
+)
+
 // Energy & damage scaling
 const (
 	DamageScale            float64 = 0.01  // damage = 0.5 * weight * speed^2 * DamageScale
-	WheelForceEnergyScale  float64 = 0.004 // energy per tick per unit force
+	WheelForceEnergyScale  float64 = 0.0005 // energy per tick per unit force (accumulated smoothly)
 	AimEnergyPerDeg        float64 = 0.05  // energy per degree of turret rotation/elevation
 	FireEnergyScale        float64 = 0.015 // energy = weight * speed * FireEnergyScale
 	ReloadEnergyPerWeight  float64 = 0.2   // energy per unit ball weight

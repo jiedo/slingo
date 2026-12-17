@@ -39,9 +39,14 @@ func (s *Sniper) Start(commandChan chan ui.Command) {
 
 		pos := s.GetPosition()
 		dir := s.GetDirection()
-		pills, enemies := s.Scan(0, 360, 180)
+		pills, enemies, packs := s.ScanAll(0, 360, 180)
 		if s.IsStopped() {
 			return
+		}
+
+		// When energy is low, prioritize collecting map energy packs
+		if energy <= 42 && sdk.SeekEnergyPack(&s.BaseBot, pos, dir, packs, 80) {
+			continue
 		}
 
 		if !loaded && sdk.ForageGroundAmmo(&s.BaseBot, pos, dir, pills, 75) {

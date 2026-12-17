@@ -68,9 +68,15 @@ type Sling struct {
 }
 
 
+type EnergyPack struct {
+    Pos Vector
+    Amount int
+}
+
 type ResultScan struct {
     Pills []*Pill
     Slings []*Sling
+    EnergyPacks []*EnergyPack
 }
 
 type Command struct {

@@ -256,16 +256,21 @@ func (b *BaseBot) GetAim() (float64, float64) {
 }
 
 func (b *BaseBot) Scan(direction, scope, distance float64) ([]*ui.Pill, []*ui.Sling) {
+	pills, slings, _ := b.ScanAll(direction, scope, distance)
+	return pills, slings
+}
+
+func (b *BaseBot) ScanAll(direction, scope, distance float64) ([]*ui.Pill, []*ui.Sling, []*ui.EnergyPack) {
 	res, ok := b.sendCommand("scan", ui.ParaScan{
 		Direction: direction,
 		Scope:     scope,
 		Distance:  distance,
 	})
 	if !ok {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if v, ok := res.(ui.ResultScan); ok {
-		return v.Pills, v.Slings
+		return v.Pills, v.Slings, v.EnergyPacks
 	}
-	return nil, nil
+	return nil, nil, nil
 }

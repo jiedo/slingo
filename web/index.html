@@ -385,7 +385,14 @@
       </div>
       <div class="form-field">
         <span>能量恢复 (/tick，0=禁用)</span>
-        <input type="number" id="cfgEnergyRegen" min="0" max="20" step="0.5" value="2" />
+        <input type="number" id="cfgEnergyRegen" min="0" max="20" step="0.5" value="0" />
+      </div>
+      <div class="form-field">
+        <span>地图能量包</span>
+        <select id="cfgEnergyPacks">
+          <option value="true">开启 (+20/包)</option>
+          <option value="false">关闭</option>
+        </select>
       </div>
       <div class="form-field">
         <span>生命恢复 (Repair)</span>
@@ -479,6 +486,7 @@
   const cfgTickMs = document.getElementById('cfgTickMs');
   const cfgMaxTicks = document.getElementById('cfgMaxTicks');
   const cfgEnergyRegen = document.getElementById('cfgEnergyRegen');
+  const cfgEnergyPacks = document.getElementById('cfgEnergyPacks');
   const cfgRepairEnabled = document.getElementById('cfgRepairEnabled');
   const cfgRepairCost = document.getElementById('cfgRepairCost');
   const cfgSeed = document.getElementById('cfgSeed');
@@ -664,7 +672,8 @@
       cfgWind.value = String(cfg.wind !== false);
       cfgTickMs.value = cfg.tick_ms != null ? cfg.tick_ms : 50;
       cfgMaxTicks.value = cfg.max_ticks != null ? cfg.max_ticks : 2000;
-      cfgEnergyRegen.value = cfg.energy_regen != null ? cfg.energy_regen : 2;
+      cfgEnergyRegen.value = cfg.energy_regen != null ? cfg.energy_regen : 0;
+      cfgEnergyPacks.value = String(cfg.energy_packs !== false);
       cfgRepairEnabled.value = String(cfg.repair_enabled !== false);
       cfgRepairCost.value = cfg.repair_cost != null && cfg.repair_cost > 0 ? cfg.repair_cost : 2;
       cfgRepairCost.disabled = cfgRepairEnabled.value !== 'true';
@@ -726,7 +735,8 @@
       wind: cfgWind.value === 'true',
       tick_ms: Math.max(0, parseInt(cfgTickMs.value, 10) || 0),
       max_ticks: Math.max(50, parseInt(cfgMaxTicks.value, 10) || 2000),
-      energy_regen: Number.isFinite(regenVal) ? Math.max(0, regenVal) : 2,
+      energy_regen: Number.isFinite(regenVal) ? Math.max(0, regenVal) : 0,
+      energy_packs: cfgEnergyPacks.value === 'true',
       repair_enabled: cfgRepairEnabled.value === 'true',
       repair_cost: Number.isFinite(repairCostVal) && repairCostVal > 0 ? repairCostVal : 2,
       seed: Number.isFinite(seedVal) ? seedVal : 0,
@@ -844,6 +854,7 @@
       const color = getBotColor(c.name);
       const hpPct = Math.max(0, Math.min(100, (c.life / Math.max(1, c.max_life)) * 100));
       const enPct = Math.max(0, Math.min(100, (c.energy / Math.max(1, c.capacity_energy)) * 100));
+      const totalAmmo = c.plumbum_count + c.stone_count + (c.loaded ? 1 : 0);
       html += `
         <div class="bot-card ${c.alive ? '' : 'dead'}">
           <div class="bot-head">
@@ -860,11 +871,15 @@
             <div class="bar-track"><div class="bar-fill" style="width:${enPct}%;background:#38bdf8"></div></div>
             <span style="width:44px;text-align:right">${c.energy}/${c.capacity_energy}</span>
           </div>
+          <div class="bar-row" style="margin-top:2px;justify-content:space-between;color:${totalAmmo > 0 ? '#e2e8f0' : '#f87171'}">
+            <span>弹药: <b style="color:#38bdf8">铅 ${c.plumbum_count}</b> · <b style="color:#cbd5e1">石 ${c.stone_count}</b></span>
+            <span style="color:${c.loaded ? '#34d399' : '#64748b'}">${c.loaded ? '已装填(+1)' : '未装填'}</span>
+          </div>
           <div class="bot-meta">
             <span>pos: ${c.pos.x.toFixed(1)}, ${c.pos.y.toFixed(1)}</span>
             <span>z: ${c.pos.z.toFixed(1)}m | dir: ${c.direction.toFixed(0)}°</span>
             <span>aim: ${c.aim_direction.toFixed(0)}° / ${c.aim_elevation.toFixed(0)}°</span>
-            <span>ammo: P:${c.plumbum_count} S:${c.stone_count} ${c.loaded ? '[L]' : ''}</span>
+            <span>总弹: ${totalAmmo}</span>
           </div>
         </div>`;
     }
@@ -885,6 +900,7 @@
         else if (ev.type === 'destroy') desc += `${ev.target} DESTROYED!`;
         else if (ev.type === 'shatter') desc += `SHATTER (${ev.detail})`;
         else if (ev.type === 'bounce') desc += `BOUNCE (${ev.detail})`;
+        else if (ev.type === 'pickup_energy') desc += `${ev.actor} ENERGY +${ev.damage}`;
         else desc += `${ev.type}`;
         evHtml.push(`<div class="ev-item ev-${ev.type}">${desc}</div>`);
       }
@@ -1009,6 +1025,37 @@
       }
     }
 
+    // 2.5. Draw collectible energy packs
+    for (const ep of frame.energy_packs || []) {
+      const ex = toX(ep.pos.x);
+      const ey = toY(ep.pos.y);
+      const r = Math.max(5.5, (ep.radius || 1.5) * scale);
+      ctx.save();
+      ctx.translate(ex, ey);
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.25)';
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.45, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#10b981';
+      ctx.strokeStyle = '#a7f3d0';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(0, -r);
+      ctx.lineTo(r * 0.85, 0);
+      ctx.lineTo(0, r);
+      ctx.lineTo(-r * 0.85, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#a7f3d0';
+      ctx.font = 'bold 9px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`+${ep.amount}`, 0, -r - 4);
+      ctx.restore();
+    }
+
     // 3. Draw catapults
     for (const c of frame.catapults || []) {
       const sx = toX(c.pos.x);
@@ -1068,11 +1115,15 @@
       ctx.fillStyle = '#38bdf8';
       ctx.fillRect(-bw / 2, -rPx - 9, bw * enPct, 3);
 
-      // Name label
+      // Name & ammo label below catapult
+      const totalAmmo = c.plumbum_count + c.stone_count + (c.loaded ? 1 : 0);
       ctx.fillStyle = c.alive ? '#e2e8f0' : '#64748b';
       ctx.font = '11px ui-monospace, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(c.name, 0, rPx + 15);
+      ctx.fillText(c.name, 0, rPx + 14);
+      ctx.fillStyle = !c.alive ? '#64748b' : (totalAmmo > 0 ? '#93c5fd' : '#f87171');
+      ctx.font = '10px ui-monospace, monospace';
+      ctx.fillText(`铅${c.plumbum_count} 石${c.stone_count}${c.loaded ? '+1' : ''}`, 0, rPx + 26);
       ctx.restore();
     }
 
@@ -1141,6 +1192,9 @@
         } else if (ev.type === 'shatter') {
           ctx.strokeStyle = `rgba(251, 191, 36, ${alpha})`;
           ctx.lineWidth = 2;
+        } else if (ev.type === 'pickup_energy') {
+          ctx.strokeStyle = `rgba(52, 211, 153, ${alpha})`;
+          ctx.lineWidth = 2;
         } else {
           ctx.strokeStyle = `rgba(56, 189, 248, ${alpha})`;
           ctx.lineWidth = 2;
@@ -1152,6 +1206,11 @@
           ctx.font = 'bold 12px ui-monospace, monospace';
           ctx.textAlign = 'center';
           ctx.fillText(`-${ev.damage}`, ex, ey - 8 - age * 1.2);
+        } else if (ev.type === 'pickup_energy' && ev.damage) {
+          ctx.fillStyle = `rgba(52, 211, 153, ${alpha})`;
+          ctx.font = 'bold 11px ui-monospace, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(`+${ev.damage}E`, ex, ey - 8 - age * 1.2);
         }
         ctx.restore();
       }

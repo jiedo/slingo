@@ -66,9 +66,14 @@ func (sc *Scavenger) Start(commandChan chan ui.Command) {
 			totalAmmo++
 		}
 
-		pills, enemies := sc.Scan(0, 360, 170)
+		pills, enemies, packs := sc.ScanAll(0, 360, 170)
 		if sc.IsStopped() {
 			return
+		}
+
+		// Scavenger actively grabs nearby energy packs when below 50 energy
+		if energy <= 50 && sdk.SeekEnergyPack(&sc.BaseBot, pos, dir, packs, 80) {
+			continue
 		}
 
 		// When ammo is low, actively forage for intact ground rounds

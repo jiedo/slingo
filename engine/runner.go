@@ -23,9 +23,12 @@ type MatchConfig struct {
 	RemoteBots    int      `json:"remote_bots"`
 	TickMs        int      `json:"tick_ms"`
 	MaxTicks      int      `json:"max_ticks"`
-	EnergyRegen   float64  `json:"energy_regen"`
-	RepairEnabled bool     `json:"repair_enabled"`
-	RepairCost    int      `json:"repair_cost"`
+	EnergyRegen       float64  `json:"energy_regen"`
+	EnergyPacks       *bool    `json:"energy_packs,omitempty"`
+	EnergyPackAmount  int      `json:"energy_pack_amount"`
+	EnergyPackRespawn int      `json:"energy_pack_respawn"`
+	RepairEnabled     bool     `json:"repair_enabled"`
+	RepairCost        int      `json:"repair_cost"`
 }
 
 // MatchResult captures the outcome of a completed or cancelled match.
@@ -66,6 +69,19 @@ func (c MatchConfig) Normalize() (MatchConfig, error) {
 	}
 	if out.RepairCost == 0 {
 		out.RepairCost = core.RepairEnergyPerLife
+	}
+	if out.EnergyPacks == nil {
+		enabled := true
+		out.EnergyPacks = &enabled
+	}
+	if out.EnergyPackAmount <= 0 {
+		out.EnergyPackAmount = core.DefaultEnergyPackAmount
+	}
+	if out.EnergyPackRespawn < 0 {
+		out.EnergyPackRespawn = 0
+	}
+	if out.EnergyPackRespawn == 0 {
+		out.EnergyPackRespawn = core.DefaultEnergyPackRespawnTicks
 	}
 
 	cleanedBots := make([]string, 0, len(out.Bots))
@@ -180,6 +196,14 @@ func RunMatch(
 	g.SetSeed(cfg.Seed)
 	g.ConfigureEnvironment(cfg.Terrain, cfg.Wind)
 	g.ConfigureRecovery(cfg.EnergyRegen, cfg.RepairEnabled, cfg.RepairCost)
+	energyPacksEnabled := cfg.EnergyPacks == nil || *cfg.EnergyPacks
+	g.ConfigureEnergyPacks(
+		energyPacksEnabled,
+		core.DefaultEnergyPackCount,
+		core.DefaultEnergyPackMax,
+		cfg.EnergyPackAmount,
+		cfg.EnergyPackRespawn,
+	)
 
 	// Scatter neutral ammo around the arena for foraging & ammo-hit mechanics
 	neutralAmmo := []struct {

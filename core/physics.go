@@ -90,6 +90,9 @@ func (self *Ground) Update_ground() {
 
 	// 5. Ball-vs-ground & scattered ammo impacts
 	self.resolveGroundImpacts()
+
+	// 6. Catapult touch-collects map energy packs
+	self.resolveEnergyPackPickups()
 }
 
 func (self *Ground) updateCatapultPhysics(cata *Catapult, dt float64) {
@@ -103,20 +106,26 @@ func (self *Ground) updateCatapultPhysics(cata *Catapult, dt float64) {
 	fl := cata.left_wheel_force
 	fr := cata.right_wheel_force
 
-	// Continuous wheel propulsion consumes energy
+	// Continuous wheel propulsion consumes energy smoothly via fractional accumulator
 	totalForce := math.Abs(fl) + math.Abs(fr)
 	if totalForce > 0 {
-		cost := int(math.Ceil(totalForce * WheelForceEnergyScale))
-		if cata.energy >= cost {
-			cata.energy -= cost
-		} else if cata.energy > 0 {
-			scale := float64(cata.energy) / float64(cost)
-			fl *= scale
-			fr *= scale
-			cata.energy = 0
-		} else {
+		if cata.energy <= 0 {
 			fl = 0
 			fr = 0
+		} else {
+			cata.moveEnergyCarry += totalForce * WheelForceEnergyScale
+			cost := int(cata.moveEnergyCarry)
+			if cost > 0 {
+				cata.moveEnergyCarry -= float64(cost)
+				if cata.energy >= cost {
+					cata.energy -= cost
+				} else {
+					scale := float64(cata.energy) / float64(cost)
+					fl *= scale
+					fr *= scale
+					cata.energy = 0
+				}
+			}
 		}
 	}
 
@@ -406,6 +415,48 @@ func (self *Ground) resolveGroundImpacts() {
 	}
 }
 
+func (self *Ground) resolveEnergyPackPickups() {
+	for _, pack := range self.energyPacks {
+		if pack == nil || pack.consumed {
+			continue
+		}
+		for _, cata := range self.catapults {
+			if cata == nil || !cata.IsAlive() {
+				continue
+			}
+			cata.mu.Lock()
+			if !cata.alive {
+				cata.mu.Unlock()
+				continue
+			}
+			dist := math.Hypot(cata.pos.X-pack.pos.X, cata.pos.Y-pack.pos.Y)
+			if dist > cata.radius+pack.radius {
+				cata.mu.Unlock()
+				continue
+			}
+			// Absorb pack if energy is below capacity (or always absorb on contact)
+			before := cata.energy
+			cata.energy += pack.amount
+			if cata.energy > cata.capacity_energy {
+				cata.energy = cata.capacity_energy
+			}
+			gained := cata.energy - before
+			cataName := cata.name
+			cata.mu.Unlock()
+
+			pack.consumed = true
+			glog.Infof("[tick %d] %s collected energy pack (+%d, energy=%d)", self.tick, cataName, gained, before+gained)
+			self.recordEvent(FrameEvent{
+				Type:   "pickup_energy",
+				Actor:  cataName,
+				Pos:    toVec3(pack.pos),
+				Damage: gained,
+			})
+			break
+		}
+	}
+}
+
 func (self *Ground) Refresh_ground() {
 	// Compact destroyed balls
 	active := self.balls[:0]
@@ -415,6 +466,20 @@ func (self *Ground) Refresh_ground() {
 		}
 	}
 	self.balls = active
+
+	// Compact consumed energy packs and periodically respawn new ones
+	activePacks := self.energyPacks[:0]
+	for _, pack := range self.energyPacks {
+		if pack != nil && !pack.consumed {
+			activePacks = append(activePacks, pack)
+		}
+	}
+	self.energyPacks = activePacks
+	if self.energyPacksEnabled && self.energyPackRespawnTicks > 0 &&
+		self.tick > 0 && self.tick%self.energyPackRespawnTicks == 0 &&
+		len(self.energyPacks) < self.energyPackMax {
+		self.spawnRandomEnergyPack()
+	}
 
 	// Regenerate energy for alive catapults (0 disables energy regeneration)
 	if self.energyRegen > 0 {
