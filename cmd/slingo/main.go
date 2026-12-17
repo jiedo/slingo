@@ -23,6 +23,9 @@ func main() {
 	seed := flag.Int64("seed", 0, "random seed for simulation (0 for auto random)")
 	terrainMode := flag.String("terrain", "hills", "terrain mode: hills or flat")
 	windEnabled := flag.Bool("wind", true, "enable dynamic wind field")
+	energyRegen := flag.Float64("energy-regen", float64(core.EnergyRegenPerTick), "energy regenerated per tick per alive bot (0 disables energy recovery)")
+	repairEnabled := flag.Bool("repair", true, "enable bot life repair command (false disables life recovery)")
+	repairCost := flag.Int("repair-cost", core.RepairEnergyPerLife, "energy cost per 1 life point repaired")
 	botsFlag := flag.String("bots", "", "comma-separated built-in AI roster (e.g. sniper,brawler,dodger,interceptor,scavenger)")
 	listBots := flag.Bool("list-bots", false, "list all available built-in AI types and exit")
 	localBots := flag.Int("local-bots", 2, "number of built-in ibot instances (used when -bots is empty)")
@@ -52,13 +55,16 @@ func main() {
 	}
 
 	defaultCfg := engine.MatchConfig{
-		Seed:       *seed,
-		Terrain:    *terrainMode,
-		Wind:       *windEnabled,
-		Bots:       botKinds,
-		RemoteBots: *remoteBots,
-		TickMs:     int(*tickInterval / time.Millisecond),
-		MaxTicks:   *maxTicks,
+		Seed:          *seed,
+		Terrain:       *terrainMode,
+		Wind:          *windEnabled,
+		Bots:          botKinds,
+		RemoteBots:    *remoteBots,
+		TickMs:        int(*tickInterval / time.Millisecond),
+		MaxTicks:      *maxTicks,
+		EnergyRegen:   *energyRegen,
+		RepairEnabled: *repairEnabled,
+		RepairCost:    *repairCost,
 	}
 
 	// Validate config upfront so invalid flags fail fast

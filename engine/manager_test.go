@@ -150,3 +150,68 @@ func TestSessionManagerRestartAndRecording(t *testing.T) {
 		t.Fatalf("POST /api/match/stop status = %d", stopRec.Code)
 	}
 }
+
+func TestRecoveryConfigValidationAndAPI(t *testing.T) {
+	// Reject negative energy_regen
+	badRegen := MatchConfig{
+		Terrain:     "flat",
+		Bots:        []string{"sniper"},
+		EnergyRegen: -1,
+	}
+	if _, err := badRegen.Normalize(); err == nil {
+		t.Fatalf("expected error for negative energy_regen")
+	}
+
+	// Reject negative repair_cost
+	badCost := MatchConfig{
+		Terrain:    "flat",
+		Bots:       []string{"sniper"},
+		RepairCost: -2,
+	}
+	if _, err := badCost.Normalize(); err == nil {
+		t.Fatalf("expected error for negative repair_cost")
+	}
+
+	hub := viz.NewHub()
+	remoteMgr := remote.NewManager(0)
+	defCfg := MatchConfig{
+		Terrain:       "flat",
+		Wind:          false,
+		Bots:          []string{"sniper", "brawler"},
+		TickMs:        0,
+		MaxTicks:      40,
+		EnergyRegen:   2,
+		RepairEnabled: true,
+		RepairCost:    2,
+	}
+	mgr := NewSessionManager(defCfg, hub, remoteMgr, "")
+	mgr.RegisterRoutes(hub.RegisterHandler)
+	handler := hub.Handler()
+
+	// Override via HTTP API: disable energy regen (0), disable repair (false), custom repair_cost (4)
+	body := []byte(`{"energy_regen":0,"repair_enabled":false,"repair_cost":4,"max_ticks":30}`)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/match/start", bytes.NewReader(body)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/match/start status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	var resp struct {
+		OK     bool        `json:"ok"`
+		Status MatchStatus `json:"status"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if resp.Status.Config.EnergyRegen != 0 {
+		t.Fatalf("expected energy_regen=0, got %v", resp.Status.Config.EnergyRegen)
+	}
+	if resp.Status.Config.RepairEnabled {
+		t.Fatalf("expected repair_enabled=false")
+	}
+	if resp.Status.Config.RepairCost != 4 {
+		t.Fatalf("expected repair_cost=4, got %d", resp.Status.Config.RepairCost)
+	}
+
+	mgr.StopMatch()
+}

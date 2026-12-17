@@ -416,16 +416,28 @@ func (self *Ground) Refresh_ground() {
 	}
 	self.balls = active
 
-	// Regenerate energy for alive catapults
-	for _, cata := range self.catapults {
-		cata.mu.Lock()
-		if cata.alive {
-			cata.energy += EnergyRegenPerTick
-			if cata.energy > cata.capacity_energy {
-				cata.energy = cata.capacity_energy
+	// Regenerate energy for alive catapults (0 disables energy regeneration)
+	if self.energyRegen > 0 {
+		for _, cata := range self.catapults {
+			cata.mu.Lock()
+			if cata.alive {
+				if cata.energy < cata.capacity_energy {
+					cata.energyRegenCarry += self.energyRegen
+					gain := int(cata.energyRegenCarry)
+					if gain > 0 {
+						cata.energyRegenCarry -= float64(gain)
+						cata.energy += gain
+						if cata.energy >= cata.capacity_energy {
+							cata.energy = cata.capacity_energy
+							cata.energyRegenCarry = 0
+						}
+					}
+				} else {
+					cata.energyRegenCarry = 0
+				}
 			}
+			cata.mu.Unlock()
 		}
-		cata.mu.Unlock()
 	}
 
 	self.clearEvents()

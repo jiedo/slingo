@@ -35,13 +35,16 @@ type MatchStatus struct {
 
 // StartRequest allows partial overrides of the default MatchConfig via HTTP.
 type StartRequest struct {
-	Seed       *int64   `json:"seed,omitempty"`
-	Terrain    *string  `json:"terrain,omitempty"`
-	Wind       *bool    `json:"wind,omitempty"`
-	Bots       []string `json:"bots,omitempty"`
-	RemoteBots *int     `json:"remote_bots,omitempty"`
-	TickMs     *int     `json:"tick_ms,omitempty"`
-	MaxTicks   *int     `json:"max_ticks,omitempty"`
+	Seed          *int64   `json:"seed,omitempty"`
+	Terrain       *string  `json:"terrain,omitempty"`
+	Wind          *bool    `json:"wind,omitempty"`
+	Bots          []string `json:"bots,omitempty"`
+	RemoteBots    *int     `json:"remote_bots,omitempty"`
+	TickMs        *int     `json:"tick_ms,omitempty"`
+	MaxTicks      *int     `json:"max_ticks,omitempty"`
+	EnergyRegen   *float64 `json:"energy_regen,omitempty"`
+	RepairEnabled *bool    `json:"repair_enabled,omitempty"`
+	RepairCost    *int     `json:"repair_cost,omitempty"`
 }
 
 // ResetEventPayload is sent over SSE `event: reset` when a new match begins.
@@ -275,6 +278,15 @@ func (m *SessionManager) mergeConfigLocked(req StartRequest) MatchConfig {
 	}
 	if req.MaxTicks != nil {
 		out.MaxTicks = *req.MaxTicks
+	}
+	if req.EnergyRegen != nil {
+		out.EnergyRegen = *req.EnergyRegen
+	}
+	if req.RepairEnabled != nil {
+		out.RepairEnabled = *req.RepairEnabled
+	}
+	if req.RepairCost != nil {
+		out.RepairCost = *req.RepairCost
 	}
 	return out
 }

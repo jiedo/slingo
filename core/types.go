@@ -65,11 +65,12 @@ type Catapult struct {
 	balls     []*Ball
 
 	// bot ai
-	life     int
-	max_life int
-	energy   int
-	alive    bool
-	Bot      ui.AI
+	life             int
+	max_life         int
+	energy           int
+	energyRegenCarry float64
+	alive            bool
+	Bot              ui.AI
 
 	// owning ground instance
 	ground *Ground
@@ -156,12 +157,15 @@ type Ground struct {
 	balls     []*Ball
 
 	// simulation state & environment
-	tick        int
-	nextBallID  int
-	gravity     float64
-	friction    float64
-	air_drag    float64
-	wind        ui.Vector
+	tick                int
+	nextBallID          int
+	gravity             float64
+	friction            float64
+	air_drag            float64
+	energyRegen         float64
+	repairEnabled       bool
+	repairEnergyPerLife int
+	wind                ui.Vector
 	windEnabled bool
 	windSpeed   float64
 	windAngle   float64

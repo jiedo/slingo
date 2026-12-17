@@ -383,8 +383,23 @@
         <span>最大 Tick 数</span>
         <input type="number" id="cfgMaxTicks" min="50" max="20000" value="2000" />
       </div>
-      <div class="form-field full">
-        <span>随机种子（留空或 0 表示随机生成）</span>
+      <div class="form-field">
+        <span>能量恢复 (/tick，0=禁用)</span>
+        <input type="number" id="cfgEnergyRegen" min="0" max="20" step="0.5" value="2" />
+      </div>
+      <div class="form-field">
+        <span>生命恢复 (Repair)</span>
+        <select id="cfgRepairEnabled">
+          <option value="true">开启</option>
+          <option value="false">关闭</option>
+        </select>
+      </div>
+      <div class="form-field">
+        <span>维修能耗 (能量/HP)</span>
+        <input type="number" id="cfgRepairCost" min="1" max="20" step="1" value="2" />
+      </div>
+      <div class="form-field">
+        <span>随机种子（留空或 0 表示随机）</span>
         <input type="text" id="cfgSeed" placeholder="例如 42，留空则随机" />
       </div>
     </div>
@@ -463,6 +478,9 @@
   const cfgWind = document.getElementById('cfgWind');
   const cfgTickMs = document.getElementById('cfgTickMs');
   const cfgMaxTicks = document.getElementById('cfgMaxTicks');
+  const cfgEnergyRegen = document.getElementById('cfgEnergyRegen');
+  const cfgRepairEnabled = document.getElementById('cfgRepairEnabled');
+  const cfgRepairCost = document.getElementById('cfgRepairCost');
   const cfgSeed = document.getElementById('cfgSeed');
   const modalError = document.getElementById('modalError');
 
@@ -646,6 +664,10 @@
       cfgWind.value = String(cfg.wind !== false);
       cfgTickMs.value = cfg.tick_ms != null ? cfg.tick_ms : 50;
       cfgMaxTicks.value = cfg.max_ticks != null ? cfg.max_ticks : 2000;
+      cfgEnergyRegen.value = cfg.energy_regen != null ? cfg.energy_regen : 2;
+      cfgRepairEnabled.value = String(cfg.repair_enabled !== false);
+      cfgRepairCost.value = cfg.repair_cost != null && cfg.repair_cost > 0 ? cfg.repair_cost : 2;
+      cfgRepairCost.disabled = cfgRepairEnabled.value !== 'true';
       cfgSeed.value = '';
       renderRosterChips();
     } catch (err) {
@@ -686,12 +708,17 @@
       renderRosterChips();
     }
   };
+  cfgRepairEnabled.onchange = () => {
+    cfgRepairCost.disabled = cfgRepairEnabled.value !== 'true';
+  };
   btnStartMatch.onclick = () => {
     if (modalRoster.length === 0) {
       modalError.textContent = '请至少添加一个 AI 战车';
       return;
     }
     const seedVal = parseInt(cfgSeed.value.trim(), 10);
+    const regenVal = parseFloat(cfgEnergyRegen.value);
+    const repairCostVal = parseInt(cfgRepairCost.value, 10);
     const payload = {
       bots: modalRoster,
       remote_bots: 0,
@@ -699,6 +726,9 @@
       wind: cfgWind.value === 'true',
       tick_ms: Math.max(0, parseInt(cfgTickMs.value, 10) || 0),
       max_ticks: Math.max(50, parseInt(cfgMaxTicks.value, 10) || 2000),
+      energy_regen: Number.isFinite(regenVal) ? Math.max(0, regenVal) : 2,
+      repair_enabled: cfgRepairEnabled.value === 'true',
+      repair_cost: Number.isFinite(repairCostVal) && repairCostVal > 0 ? repairCostVal : 2,
       seed: Number.isFinite(seedVal) ? seedVal : 0,
     };
     triggerStartMatch(payload);

@@ -16,13 +16,16 @@ import (
 
 // MatchConfig defines all parameters required to run a single headless or live match.
 type MatchConfig struct {
-	Seed       int64    `json:"seed"`
-	Terrain    string   `json:"terrain"`
-	Wind       bool     `json:"wind"`
-	Bots       []string `json:"bots"`
-	RemoteBots int      `json:"remote_bots"`
-	TickMs     int      `json:"tick_ms"`
-	MaxTicks   int      `json:"max_ticks"`
+	Seed          int64    `json:"seed"`
+	Terrain       string   `json:"terrain"`
+	Wind          bool     `json:"wind"`
+	Bots          []string `json:"bots"`
+	RemoteBots    int      `json:"remote_bots"`
+	TickMs        int      `json:"tick_ms"`
+	MaxTicks      int      `json:"max_ticks"`
+	EnergyRegen   float64  `json:"energy_regen"`
+	RepairEnabled bool     `json:"repair_enabled"`
+	RepairCost    int      `json:"repair_cost"`
 }
 
 // MatchResult captures the outcome of a completed or cancelled match.
@@ -54,6 +57,15 @@ func (c MatchConfig) Normalize() (MatchConfig, error) {
 	}
 	if out.RemoteBots < 0 {
 		out.RemoteBots = 0
+	}
+	if out.EnergyRegen < 0 {
+		return out, fmt.Errorf("invalid energy_regen %.2f (must be >= 0)", out.EnergyRegen)
+	}
+	if out.RepairCost < 0 {
+		return out, fmt.Errorf("invalid repair_cost %d (must be >= 0)", out.RepairCost)
+	}
+	if out.RepairCost == 0 {
+		out.RepairCost = core.RepairEnergyPerLife
 	}
 
 	cleanedBots := make([]string, 0, len(out.Bots))
@@ -167,6 +179,7 @@ func RunMatch(
 	g := core.NewGround()
 	g.SetSeed(cfg.Seed)
 	g.ConfigureEnvironment(cfg.Terrain, cfg.Wind)
+	g.ConfigureRecovery(cfg.EnergyRegen, cfg.RepairEnabled, cfg.RepairCost)
 
 	// Scatter neutral ammo around the arena for foraging & ammo-hit mechanics
 	neutralAmmo := []struct {
@@ -189,8 +202,8 @@ func RunMatch(
 	totalBots := len(localRoster) + cfg.RemoteBots
 	spawnIdx := 0
 
-	glog.Infof("match starting (seed=%d, terrain=%s, wind=%v, tick=%dms, max-ticks=%d, local=%d, remote=%d)",
-		cfg.Seed, cfg.Terrain, cfg.Wind, cfg.TickMs, cfg.MaxTicks, len(localRoster), cfg.RemoteBots)
+	glog.Infof("match starting (seed=%d, terrain=%s, wind=%v, energy_regen=%.2f, repair=%v, repair_cost=%d, tick=%dms, max-ticks=%d, local=%d, remote=%d)",
+		cfg.Seed, cfg.Terrain, cfg.Wind, cfg.EnergyRegen, cfg.RepairEnabled, cfg.RepairCost, cfg.TickMs, cfg.MaxTicks, len(localRoster), cfg.RemoteBots)
 
 	for _, bot := range localRoster {
 		bot.Init()

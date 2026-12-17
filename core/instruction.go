@@ -77,6 +77,9 @@ func (self *Catapult) calcCommandTicks(cmd ui.Command) int {
 		}
 		return 1
 	case "repair":
+		if !self.getGround().repairEnabled {
+			return 1
+		}
 		if lp, ok := cmd.Parameter.(int); ok {
 			return clampInt(1+lp/10, 1, 5)
 		}
@@ -478,6 +481,15 @@ func (self *Catapult) repair(life_point int) bool {
 		return false
 	}
 
+	g := self.getGround()
+	if !g.repairEnabled {
+		return false
+	}
+	costPerLife := g.repairEnergyPerLife
+	if costPerLife <= 0 {
+		costPerLife = RepairEnergyPerLife
+	}
+
 	self.mu.Lock()
 	defer self.mu.Unlock()
 
@@ -488,7 +500,7 @@ func (self *Catapult) repair(life_point int) bool {
 	if self.life+actual > self.max_life {
 		actual = self.max_life - self.life
 	}
-	cost := actual * RepairEnergyPerLife
+	cost := actual * costPerLife
 	if self.energy < cost {
 		return false
 	}

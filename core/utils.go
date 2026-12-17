@@ -18,14 +18,17 @@ var (
 // NewGround creates a fresh, isolated battle ground instance.
 func NewGround() *Ground {
 	return &Ground{
-		name:      "ground",
-		catapults: make([]*Catapult, 0, GROUND_CAPACITY),
-		balls:     make([]*Ball, 0, GROUND_CAPACITY),
-		gravity:   Gravity,
-		friction:  GroundFriction,
-		air_drag:  AirDrag,
-		halfSize:  ArenaHalfSize,
-		rng:       rand.New(rand.NewSource(time.Now().UnixNano())),
+		name:                "ground",
+		catapults:           make([]*Catapult, 0, GROUND_CAPACITY),
+		balls:               make([]*Ball, 0, GROUND_CAPACITY),
+		gravity:             Gravity,
+		friction:            GroundFriction,
+		air_drag:            AirDrag,
+		energyRegen:         float64(EnergyRegenPerTick),
+		repairEnabled:       true,
+		repairEnergyPerLife: RepairEnergyPerLife,
+		halfSize:            ArenaHalfSize,
+		rng:                 rand.New(rand.NewSource(time.Now().UnixNano())),
 	}
 }
 
@@ -50,6 +53,20 @@ func (self *Ground) ConfigureEnvironment(terrainMode string, windEnabled bool) {
 		self.windSpeed = 0
 		self.wind = ui.Vector{}
 	}
+}
+
+// ConfigureRecovery configures per-tick energy regeneration and life repair rules.
+// Setting energyRegen to 0 disables energy regeneration; setting repairEnabled to false disables repair.
+func (self *Ground) ConfigureRecovery(energyRegen float64, repairEnabled bool, repairEnergyPerLife int) {
+	if energyRegen < 0 {
+		energyRegen = 0
+	}
+	if repairEnergyPerLife <= 0 {
+		repairEnergyPerLife = RepairEnergyPerLife
+	}
+	self.energyRegen = energyRegen
+	self.repairEnabled = repairEnabled
+	self.repairEnergyPerLife = repairEnergyPerLife
 }
 
 func (self *Ground) HeightAt(x, y float64) float64 {
