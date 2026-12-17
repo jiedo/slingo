@@ -1,0 +1,201 @@
+package viz
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"sync"
+
+	"slingo/core"
+	"slingo/web"
+)
+
+// Recorder writes FrameSnapshots as newline-delimited JSON (.jsonl).
+type Recorder struct {
+	mu   sync.Mutex
+	file *os.File
+	w    *bufio.Writer
+}
+
+func NewRecorder(path string) (*Recorder, error) {
+	f, err := os.Create(path)
+	if err != nil {
+		return nil, err
+	}
+	return &Recorder{
+		file: f,
+		w:    bufio.NewWriterSize(f, 64*1024),
+	}, nil
+}
+
+func (r *Recorder) Write(snap core.FrameSnapshot) error {
+	data, err := json.Marshal(snap)
+	if err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, err := r.w.Write(data); err != nil {
+		return err
+	}
+	return r.w.WriteByte('\n')
+}
+
+func (r *Recorder) Close() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.file == nil {
+		return nil
+	}
+	err1 := r.w.Flush()
+	err2 := r.file.Close()
+	r.file = nil
+	if err1 != nil {
+		return err1
+	}
+	return err2
+}
+
+// Hub caches battle frames and streams them over SSE + serves the embedded 2D viewer.
+type Hub struct {
+	mu      sync.RWMutex
+	history [][]byte
+	clients map[chan []byte]struct{}
+	srv     *http.Server
+	addr    string
+}
+
+func NewHub() *Hub {
+	return &Hub{
+		history: make([][]byte, 0, 512),
+		clients: make(map[chan []byte]struct{}),
+	}
+}
+
+func (h *Hub) Publish(snap core.FrameSnapshot) {
+	data, err := json.Marshal(snap)
+	if err != nil {
+		return
+	}
+	h.mu.Lock()
+	h.history = append(h.history, data)
+	for ch := range h.clients {
+		select {
+		case ch <- data:
+		default:
+			// Drop frame for slow client to never block simulation
+		}
+	}
+	h.mu.Unlock()
+}
+
+func (h *Hub) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", h.handleIndex)
+	mux.HandleFunc("/api/events", h.handleSSE)
+	mux.HandleFunc("/api/replay", h.handleReplay)
+	return mux
+}
+
+func (h *Hub) Start(addr string) error {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	h.addr = ln.Addr().String()
+	h.srv = &http.Server{Handler: h.Handler()}
+	go func() {
+		_ = h.srv.Serve(ln)
+	}()
+	return nil
+}
+
+func (h *Hub) Addr() string {
+	return h.addr
+}
+
+func (h *Hub) Shutdown(ctx context.Context) error {
+	if h.srv == nil {
+		return nil
+	}
+	return h.srv.Shutdown(ctx)
+}
+
+func (h *Hub) handleIndex(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" && r.URL.Path != "/index.html" {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := web.FS.ReadFile("index.html")
+	if err != nil {
+		http.Error(w, "viewer unavailable", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write(data)
+}
+
+func (h *Hub) handleReplay(w http.ResponseWriter, r *http.Request) {
+	h.mu.RLock()
+	frames := make([][]byte, len(h.history))
+	copy(frames, h.history)
+	h.mu.RUnlock()
+
+	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
+	w.Header().Set("Content-Disposition", `inline; filename="slingo_replay.jsonl"`)
+	for _, f := range frames {
+		_, _ = w.Write(f)
+		_, _ = w.Write([]byte{'\n'})
+	}
+}
+
+func (h *Hub) handleSSE(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+
+	ch := make(chan []byte, 256)
+
+	h.mu.Lock()
+	snapshotHistory := make([][]byte, len(h.history))
+	copy(snapshotHistory, h.history)
+	h.clients[ch] = struct{}{}
+	h.mu.Unlock()
+
+	defer func() {
+		h.mu.Lock()
+		delete(h.clients, ch)
+		h.mu.Unlock()
+	}()
+
+	// Send existing history first so late viewers see the whole match
+	for _, frame := range snapshotHistory {
+		if _, err := fmt.Fprintf(w, "data: %s\n\n", frame); err != nil {
+			return
+		}
+	}
+	flusher.Flush()
+
+	ctx := r.Context()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case frame := <-ch:
+			if _, err := fmt.Fprintf(w, "data: %s\n\n", frame); err != nil {
+				return
+			}
+			flusher.Flush()
+		}
+	}
+}

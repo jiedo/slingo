@@ -354,6 +354,13 @@ func (self *Catapult) fire(speed float64) bool {
 
 	glog.Infof("[tick %d] %s fired (mat=%d, speed=%.1f, dir=%.1f, elev=%.1f, energy=%d)",
 		G_battle_ground.tick, self.name, ball.material, speed, self.aim_direction, self.aim_elevation, self.energy)
+	G_battle_ground.recordEvent(FrameEvent{
+		Type:      "fire",
+		Actor:     self.name,
+		Pos:       toVec3(ball.pos),
+		Direction: self.aim_direction,
+		Detail:    materialName(ball.material),
+	})
 	return true
 }
 
@@ -574,7 +581,17 @@ func (self *Catapult) scan(direction float64, scope float64, distance float64) (
 	}
 	self.energy -= ScanEnergyBase
 	origin := self.pos
+	actorName := self.name
 	self.mu.Unlock()
+
+	G_battle_ground.recordEvent(FrameEvent{
+		Type:      "scan",
+		Actor:     actorName,
+		Pos:       toVec3(origin),
+		Direction: normalizeAngle(direction),
+		Scope:     scope,
+		Distance:  distance,
+	})
 
 	return G_battle_ground.scan(self, origin, direction, scope, distance)
 }

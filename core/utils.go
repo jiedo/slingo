@@ -34,7 +34,9 @@ func (self *Ground) Tick() int {
 
 func (self *Ground) NewBall(material ui.Material, pos ui.Vector, carried bool) *Ball {
 	w, s, r := BallSpec(material)
+	self.nextBallID++
 	ball := &Ball{
+		id:         self.nextBallID,
 		is_carried: carried,
 		in_flight:  false,
 		destroyed:  false,

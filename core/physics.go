@@ -207,11 +207,21 @@ func (self *Ground) resolveMidAirCollisions() {
 				b.destroyed = true
 				b.in_flight = false
 				glog.Infof("[tick %d] mid-air collision: stone vs stone -> both shattered", self.tick)
+				self.recordEvent(FrameEvent{
+					Type:   "shatter",
+					Pos:    toVec3(a.pos),
+					Detail: "stone vs stone",
+				})
 
 			case a.material == ui.Plumbum && b.material == ui.Plumbum:
 				// 两铅弹拦截后弹性碰撞变换轨道，落下砸中战车依然具有破坏性
 				elasticCollision3D(a, b)
 				glog.Infof("[tick %d] mid-air collision: plumbum vs plumbum -> elastic bounce", self.tick)
+				self.recordEvent(FrameEvent{
+					Type:   "bounce",
+					Pos:    toVec3(a.pos),
+					Detail: "plumbum vs plumbum",
+				})
 
 			default:
 				// 铅弹可击碎石弹，击碎后的碎片无伤害，铅弹动能减弱，轨道改变
@@ -229,6 +239,11 @@ func (self *Ground) resolveMidAirCollisions() {
 				pb.speed.Y = (mPb*pb.speed.Y + 0.5*mSt*st.speed.Y) / denom
 				pb.speed.Z = (mPb*pb.speed.Z + 0.5*mSt*st.speed.Z) / denom
 				glog.Infof("[tick %d] mid-air collision: plumbum shattered stone", self.tick)
+				self.recordEvent(FrameEvent{
+					Type:   "shatter",
+					Pos:    toVec3(st.pos),
+					Detail: "plumbum shattered stone",
+				})
 			}
 		}
 	}
@@ -306,8 +321,20 @@ func (self *Ground) resolveCatapultHits() {
 				ball.owner = nil
 
 				glog.Infof("[tick %d] HIT! %s took %d kinetic damage (life=%d)", self.tick, cataName, damage, remainingLife)
+				self.recordEvent(FrameEvent{
+					Type:   "hit",
+					Target: cataName,
+					Pos:    toVec3(ball.pos),
+					Damage: damage,
+					Detail: materialName(ball.material),
+				})
 				if remainingLife <= 0 {
 					glog.Infof("[tick %d] %s destroyed!", self.tick, cataName)
+					self.recordEvent(FrameEvent{
+						Type:   "destroy",
+						Target: cataName,
+						Pos:    toVec3(ball.pos),
+					})
 					cata.kill()
 				}
 				break
@@ -372,5 +399,6 @@ func (self *Ground) Refresh_ground() {
 		cata.mu.Unlock()
 	}
 
+	self.clearEvents()
 	self.tick++
 }
