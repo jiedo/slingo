@@ -15,9 +15,18 @@
 
 ---
 
-## 三、Step 2：帧快照协议 + 2D Canvas Web 观战/回放器
+## 三、Step 2：帧快照协议 + 2D Canvas Web 观战/回放器（Commit `298657f`）
 
 * 新增 `core/snapshot.go`，定义 3D 兼容 `FrameSnapshot` 与事件采集（`fire`/`hit`/`shatter`/`bounce`/`destroy`/`scan`）。
 * 新增 `viz/server.go`（`Recorder` + HTTP/SSE `Hub`）与 `web/embed.go`、`web/index.html`（默认纯 2D 正交俯视）。
 * `cmd/slingo/main.go` 集成 `-record` 与 `-serve` 参数。
 * 验证：`go build ./...`、`go vet`、`go run -race -record` 录制完整 JSONL 与 `-serve` 启动/优雅退出均通过。
+
+---
+
+## 四、Step 3：3D 起伏地形、可变地面摩擦与动态风场
+
+* 新增 `core/terrain.go`，实现基于 `-seed` 的确定性 3D 高斯丘陵高度场（解析坡度 `SlopeAt`）与空间可变摩擦场 `FrictionAt`。
+* 升级 `core/physics.go`、`core/instruction.go`、`core/utils.go`：接入坡道重力加减速、局部摩擦阻尼、战车与弹药实时贴合地形海拔 `Z`、炮弹山丘地形遮挡落地，以及每 tick 平滑演化的动态风场（`AirDrag = 0.02`）。
+* 升级 `core/snapshot.go`、`web/index.html`、`cmd/slingo/main.go`：首帧附带 `41×41` 地形采样网格、每帧附带 `wind`；2D 视图新增离屏缓存的地形高度等高线底图与左上角实时风向罗盘；CLI 新增 `-terrain=hills|flat` 与 `-wind=true|false`。
+* 验证：`go build ./...`、`go vet`、`go run -race -terrain=hills -wind=true -record`（194 帧完整录制与胜负结算）及 `-terrain=flat -wind=false` 回归测试均通过。

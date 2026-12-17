@@ -25,8 +25,27 @@ func dist3D(a, b ui.Vector) float64 {
 	return math.Sqrt(dx*dx + dy*dy + dz*dz)
 }
 
+func (self *Ground) updateWind() {
+	if !self.windEnabled {
+		self.wind = ui.Vector{}
+		return
+	}
+	// Smooth random walk for wind direction and speed
+	self.windAngle = normalizeAngle(self.windAngle + (self.rng.Float64()*2.0-1.0)*4.0)
+	self.windSpeed = clampFloat(self.windSpeed+(self.rng.Float64()*2.0-1.0)*WindChangeRate, 0.5, MaxWindSpeed)
+	rad := self.windAngle * math.Pi / 180.0
+	self.wind = ui.Vector{
+		X: self.windSpeed * math.Cos(rad),
+		Y: self.windSpeed * math.Sin(rad),
+		Z: 0,
+	}
+}
+
 func (self *Ground) Update_ground() {
 	dt := TickDT
+
+	// 0. Evolve dynamic wind field
+	self.updateWind()
 
 	// 1. Update catapult kinematics & dynamics
 	for _, cata := range self.catapults {
@@ -109,18 +128,24 @@ func (self *Ground) updateCatapultPhysics(cata *Catapult, dt float64) {
 	v := (cata.left_speed_scalar + cata.right_speed_scalar) / 2.0
 	omega := (cata.right_speed_scalar - cata.left_speed_scalar) / WheelBase
 
-	aLinear := (fl + fr) / mass
+	dirRadBefore := cata.direction * math.Pi / 180.0
+	dhdx, dhdy := self.SlopeAt(cata.pos.X, cata.pos.Y)
+	slopeAlong := dhdx*math.Cos(dirRadBefore) + dhdy*math.Sin(dirRadBefore)
+	aSlope := -self.gravity * SlopeGravityScale * slopeAlong / math.Sqrt(1.0+slopeAlong*slopeAlong)
+
+	aLinear := (fl+fr)/mass + aSlope
 	aAngular := (fr - fl) / (mass * WheelBase)
 
 	v += aLinear * dt
 	omega += aAngular * dt
 
-	// Apply flat ground friction damping
-	damping := math.Exp(-self.friction * dt)
+	// Apply spatially varying ground friction damping
+	localFriction := self.FrictionAt(cata.pos.X, cata.pos.Y)
+	damping := math.Exp(-localFriction * dt)
 	v *= damping
 	omega *= damping
 
-	if math.Abs(v) < 1e-3 {
+	if math.Abs(v) < 1e-3 && math.Abs(slopeAlong) < 1e-2 {
 		v = 0
 	}
 	if math.Abs(omega) < 1e-3 {
@@ -133,9 +158,9 @@ func (self *Ground) updateCatapultPhysics(cata *Catapult, dt float64) {
 	cosd := math.Cos(dirRad)
 	sind := math.Sin(dirRad)
 
+	prevZ := cata.pos.Z
 	cata.pos.X += v * cosd * dt
 	cata.pos.Y += v * sind * dt
-	cata.pos.Z = 0
 
 	// Clamp to arena boundaries
 	hitWall := false
@@ -158,18 +183,21 @@ func (self *Ground) updateCatapultPhysics(cata *Catapult, dt float64) {
 		omega = 0
 	}
 
+	cata.pos.Z = self.HeightAt(cata.pos.X, cata.pos.Y)
+	vz := (cata.pos.Z - prevZ) / dt
+
 	cata.left_speed_scalar = v - omega*WheelBase/2.0
 	cata.right_speed_scalar = v + omega*WheelBase/2.0
 
 	cata.left_wheel_speed = ui.Vector{
 		X: cata.left_speed_scalar * cosd,
 		Y: cata.left_speed_scalar * sind,
-		Z: 0,
+		Z: vz,
 	}
 	cata.right_wheel_speed = ui.Vector{
 		X: cata.right_speed_scalar * cosd,
 		Y: cata.right_speed_scalar * sind,
-		Z: 0,
+		Z: vz,
 	}
 
 	// Sync carried balls' positions with catapult
@@ -297,7 +325,7 @@ func (self *Ground) resolveCatapultHits() {
 			}
 
 			cata.mu.RLock()
-			targetCenter := ui.Vector{X: cata.pos.X, Y: cata.pos.Y, Z: MuzzleHeight * 0.5}
+			targetCenter := ui.Vector{X: cata.pos.X, Y: cata.pos.Y, Z: cata.pos.Z + MuzzleHeight*0.5}
 			hitDist := cata.radius + ball.radius
 			cata.mu.RUnlock()
 
@@ -317,7 +345,7 @@ func (self *Ground) resolveCatapultHits() {
 				// 砸中战车的石弹和铅弹完好
 				ball.in_flight = false
 				ball.speed = ui.Vector{}
-				ball.pos.Z = 0
+				ball.pos.Z = self.HeightAt(ball.pos.X, ball.pos.Y)
 				ball.owner = nil
 
 				glog.Infof("[tick %d] HIT! %s took %d kinetic damage (life=%d)", self.tick, cataName, damage, remainingLife)
@@ -348,11 +376,12 @@ func (self *Ground) resolveGroundImpacts() {
 		if ball == nil || ball.destroyed || !ball.in_flight {
 			continue
 		}
-		if ball.pos.Z > 0 {
+		terrainZ := self.HeightAt(ball.pos.X, ball.pos.Y)
+		if ball.pos.Z > terrainZ {
 			continue
 		}
 
-		ball.pos.Z = 0
+		ball.pos.Z = terrainZ
 		ball.in_flight = false
 		ball.speed = ui.Vector{}
 		ball.owner = nil

@@ -19,6 +19,8 @@ func main() {
 	tickInterval := flag.Duration("tick", 50*time.Millisecond, "sleep duration per simulation tick (0 for max speed)")
 	maxTicks := flag.Int("max-ticks", 2000, "maximum number of simulation ticks")
 	seed := flag.Int64("seed", time.Now().UnixNano(), "random seed for simulation")
+	terrainMode := flag.String("terrain", "hills", "terrain mode: hills or flat")
+	windEnabled := flag.Bool("wind", true, "enable dynamic wind field")
 	recordPath := flag.String("record", "", "optional path to record battle frames as .jsonl")
 	serveAddr := flag.String("serve", "", "optional HTTP address for live 2D viewer/replayer (e.g. :8080)")
 	flag.Parse()
@@ -50,9 +52,10 @@ func main() {
 		glog.Infof("2D viewer & replayer listening at http://%s", hub.Addr())
 	}
 
-	glog.Infof("This is a Catapults AI War platform (seed=%d, tick=%v, max-ticks=%d).",
-		*seed, *tickInterval, *maxTicks)
+	glog.Infof("This is a Catapults AI War platform (seed=%d, terrain=%s, wind=%v, tick=%v, max-ticks=%d).",
+		*seed, *terrainMode, *windEnabled, *tickInterval, *maxTicks)
 	core.G_battle_ground.SetSeed(*seed)
+	core.G_battle_ground.ConfigureEnvironment(*terrainMode, *windEnabled)
 
 	// Scatter a few neutral balls near the center of the arena
 	core.G_battle_ground.NewBall(ui.Stone, ui.Vector{X: -3, Y: 2, Z: 0}, false)

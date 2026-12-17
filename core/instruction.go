@@ -454,7 +454,7 @@ func (self *Catapult) throw_away(material ui.Material, number int) int {
 			ball.is_carried = false
 			ball.in_flight = false
 			ball.speed = ui.Vector{}
-			ball.pos = ui.Vector{X: self.pos.X, Y: self.pos.Y, Z: 0}
+			ball.pos = ui.Vector{X: self.pos.X, Y: self.pos.Y, Z: G_battle_ground.HeightAt(self.pos.X, self.pos.Y)}
 			thrown++
 			continue
 		}

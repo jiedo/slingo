@@ -153,14 +153,18 @@ type Ground struct {
 	balls     []*Ball
 
 	// simulation state & environment
-	tick       int
-	nextBallID int
-	gravity    float64
-	friction   float64
-	air_drag   float64
-	wind       ui.Vector
-	halfSize   float64
-	rng        *rand.Rand
+	tick        int
+	nextBallID  int
+	gravity     float64
+	friction    float64
+	air_drag    float64
+	wind        ui.Vector
+	windEnabled bool
+	windSpeed   float64
+	windAngle   float64
+	terrain     *Terrain
+	halfSize    float64
+	rng         *rand.Rand
 
 	eventMu sync.Mutex
 	events  []FrameEvent

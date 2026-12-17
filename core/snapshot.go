@@ -47,12 +47,22 @@ type FrameEvent struct {
 	Detail    string       `json:"detail,omitempty"`
 }
 
+type TerrainSnapshot struct {
+	GridSize  int       `json:"grid_size"`
+	MinHeight float64   `json:"min_height"`
+	MaxHeight float64   `json:"max_height"`
+	Heights   []float64 `json:"heights"`
+	Frictions []float64 `json:"frictions"`
+}
+
 type FrameSnapshot struct {
 	Tick          int                `json:"tick"`
 	TickDT        float64            `json:"tick_dt"`
 	ArenaHalfSize float64            `json:"arena_half_size"`
 	GameOver      bool               `json:"game_over"`
 	Winner        string             `json:"winner,omitempty"`
+	Wind          Vec3Snapshot       `json:"wind"`
+	Terrain       *TerrainSnapshot   `json:"terrain,omitempty"`
 	Catapults     []CatapultSnapshot `json:"catapults"`
 	Balls         []BallSnapshot     `json:"balls"`
 	Events        []FrameEvent       `json:"events,omitempty"`
@@ -155,12 +165,19 @@ func (self *Ground) Snapshot() FrameSnapshot {
 		}
 	}
 
+	var terrainSnap *TerrainSnapshot
+	if self.tick == 0 && self.terrain != nil {
+		terrainSnap = self.terrain.SampleGrid(self.halfSize, TerrainGridSize)
+	}
+
 	return FrameSnapshot{
 		Tick:          self.tick,
 		TickDT:        TickDT,
 		ArenaHalfSize: self.halfSize,
 		GameOver:      gameOver,
 		Winner:        winner,
+		Wind:          toVec3(self.wind),
+		Terrain:       terrainSnap,
 		Catapults:     catas,
 		Balls:         balls,
 		Events:        evs,

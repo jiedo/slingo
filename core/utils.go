@@ -28,12 +28,55 @@ func (self *Ground) SetSeed(seed int64) {
 	self.rng = rand.New(rand.NewSource(seed))
 }
 
+func (self *Ground) ConfigureEnvironment(terrainMode string, windEnabled bool) {
+	flat := terrainMode == "flat"
+	self.terrain = NewTerrain(self.rng, self.halfSize, flat)
+	self.windEnabled = windEnabled
+	if windEnabled {
+		self.windAngle = self.rng.Float64() * 360.0
+		self.windSpeed = 1.5 + self.rng.Float64()*(MaxWindSpeed*0.5)
+		rad := self.windAngle * math.Pi / 180.0
+		self.wind = ui.Vector{
+			X: self.windSpeed * math.Cos(rad),
+			Y: self.windSpeed * math.Sin(rad),
+			Z: 0,
+		}
+	} else {
+		self.windSpeed = 0
+		self.wind = ui.Vector{}
+	}
+}
+
+func (self *Ground) HeightAt(x, y float64) float64 {
+	if self.terrain == nil {
+		return 0
+	}
+	return self.terrain.HeightAt(x, y)
+}
+
+func (self *Ground) SlopeAt(x, y float64) (float64, float64) {
+	if self.terrain == nil {
+		return 0, 0
+	}
+	return self.terrain.SlopeAt(x, y)
+}
+
+func (self *Ground) FrictionAt(x, y float64) float64 {
+	if self.terrain == nil {
+		return self.friction
+	}
+	return self.terrain.FrictionAt(x, y)
+}
+
 func (self *Ground) Tick() int {
 	return self.tick
 }
 
 func (self *Ground) NewBall(material ui.Material, pos ui.Vector, carried bool) *Ball {
 	w, s, r := BallSpec(material)
+	if !carried {
+		pos.Z = self.HeightAt(pos.X, pos.Y)
+	}
 	self.nextBallID++
 	ball := &Ball{
 		id:         self.nextBallID,
@@ -63,6 +106,7 @@ func (self *Ground) New_catapult() (cata *Catapult) {
 		Y: spawnRadius * math.Sin(angle),
 		Z: 0,
 	}
+	spawnPos.Z = self.HeightAt(spawnPos.X, spawnPos.Y)
 
 	cata = &Catapult{
 		pos:              spawnPos,

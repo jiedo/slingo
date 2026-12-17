@@ -9,11 +9,15 @@ const (
 
 // Physics & arena defaults
 const (
-	TickDT         float64 = 0.1   // seconds per simulation tick
-	Gravity        float64 = 9.8   // m/s^2
-	GroundFriction float64 = 0.3   // flat ground friction coefficient
-	AirDrag        float64 = 0.005 // aerodynamic drag coefficient
-	ArenaHalfSize  float64 = 100.0 // arena spans [-ArenaHalfSize, ArenaHalfSize] on X and Y
+	TickDT            float64 = 0.1   // seconds per simulation tick
+	Gravity           float64 = 9.8   // m/s^2
+	GroundFriction    float64 = 0.3   // baseline ground friction coefficient
+	AirDrag           float64 = 0.02  // aerodynamic drag coefficient
+	ArenaHalfSize     float64 = 100.0 // arena spans [-ArenaHalfSize, ArenaHalfSize] on X and Y
+	TerrainGridSize   int     = 41    // terrain snapshot sample resolution (41x41)
+	MaxWindSpeed      float64 = 8.0   // max horizontal wind speed (m/s)
+	WindChangeRate    float64 = 0.25  // per-tick wind speed drift amplitude
+	SlopeGravityScale float64 = 1.0   // gravity scale along terrain slope
 )
 
 // Catapult defaults
