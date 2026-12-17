@@ -1,0 +1,376 @@
+package core
+
+import (
+	"math"
+
+	"slingo/glog"
+	"slingo/ui"
+)
+
+func normalizeAngle(deg float64) float64 {
+	deg = math.Mod(deg, 360.0)
+	if deg < 0 {
+		deg += 360.0
+	}
+	if deg >= 360.0 {
+		deg = 0
+	}
+	return deg
+}
+
+func dist3D(a, b ui.Vector) float64 {
+	dx := a.X - b.X
+	dy := a.Y - b.Y
+	dz := a.Z - b.Z
+	return math.Sqrt(dx*dx + dy*dy + dz*dz)
+}
+
+func (self *Ground) Update_ground() {
+	dt := TickDT
+
+	// 1. Update catapult kinematics & dynamics
+	for _, cata := range self.catapults {
+		self.updateCatapultPhysics(cata, dt)
+	}
+
+	// 2. Integrate in-flight ball trajectories
+	for _, ball := range self.balls {
+		if ball == nil || ball.destroyed || !ball.in_flight {
+			continue
+		}
+		if ball.graceTicks > 0 {
+			ball.graceTicks--
+		}
+
+		// Gravity + aerodynamic drag relative to wind
+		relVx := ball.speed.X - self.wind.X
+		relVy := ball.speed.Y - self.wind.Y
+		relVz := ball.speed.Z - self.wind.Z
+
+		ball.speed.X += (-self.air_drag * relVx) * dt
+		ball.speed.Y += (-self.air_drag * relVy) * dt
+		ball.speed.Z += (-self.air_drag*relVz - self.gravity) * dt
+
+		ball.pos.X += ball.speed.X * dt
+		ball.pos.Y += ball.speed.Y * dt
+		ball.pos.Z += ball.speed.Z * dt
+
+		// Out-of-bounds safeguard
+		limit := self.halfSize * 2.0
+		if math.Abs(ball.pos.X) > limit || math.Abs(ball.pos.Y) > limit {
+			ball.destroyed = true
+			ball.in_flight = false
+		}
+	}
+
+	// 3. Mid-air ball-vs-ball interception
+	self.resolveMidAirCollisions()
+
+	// 4. Ball-vs-catapult hits
+	self.resolveCatapultHits()
+
+	// 5. Ball-vs-ground & scattered ammo impacts
+	self.resolveGroundImpacts()
+}
+
+func (self *Ground) updateCatapultPhysics(cata *Catapult, dt float64) {
+	cata.mu.Lock()
+	defer cata.mu.Unlock()
+
+	if !cata.alive {
+		return
+	}
+
+	fl := cata.left_wheel_force
+	fr := cata.right_wheel_force
+
+	// Continuous wheel propulsion consumes energy
+	totalForce := math.Abs(fl) + math.Abs(fr)
+	if totalForce > 0 {
+		cost := int(math.Ceil(totalForce * WheelForceEnergyScale))
+		if cata.energy >= cost {
+			cata.energy -= cost
+		} else if cata.energy > 0 {
+			scale := float64(cata.energy) / float64(cost)
+			fl *= scale
+			fr *= scale
+			cata.energy = 0
+		} else {
+			fl = 0
+			fr = 0
+		}
+	}
+
+	mass := float64(cata.TotalWeight())
+	if mass <= 0 {
+		mass = float64(DefaultWeight)
+	}
+
+	v := (cata.left_speed_scalar + cata.right_speed_scalar) / 2.0
+	omega := (cata.right_speed_scalar - cata.left_speed_scalar) / WheelBase
+
+	aLinear := (fl + fr) / mass
+	aAngular := (fr - fl) / (mass * WheelBase)
+
+	v += aLinear * dt
+	omega += aAngular * dt
+
+	// Apply flat ground friction damping
+	damping := math.Exp(-self.friction * dt)
+	v *= damping
+	omega *= damping
+
+	if math.Abs(v) < 1e-3 {
+		v = 0
+	}
+	if math.Abs(omega) < 1e-3 {
+		omega = 0
+	}
+
+	// Update vehicle heading (turret aim_direction remains independent of chassis rotation)
+	cata.direction = normalizeAngle(cata.direction + omega*dt*180.0/math.Pi)
+	dirRad := cata.direction * math.Pi / 180.0
+	cosd := math.Cos(dirRad)
+	sind := math.Sin(dirRad)
+
+	cata.pos.X += v * cosd * dt
+	cata.pos.Y += v * sind * dt
+	cata.pos.Z = 0
+
+	// Clamp to arena boundaries
+	hitWall := false
+	if cata.pos.X > self.halfSize {
+		cata.pos.X = self.halfSize
+		hitWall = true
+	} else if cata.pos.X < -self.halfSize {
+		cata.pos.X = -self.halfSize
+		hitWall = true
+	}
+	if cata.pos.Y > self.halfSize {
+		cata.pos.Y = self.halfSize
+		hitWall = true
+	} else if cata.pos.Y < -self.halfSize {
+		cata.pos.Y = -self.halfSize
+		hitWall = true
+	}
+	if hitWall {
+		v = 0
+		omega = 0
+	}
+
+	cata.left_speed_scalar = v - omega*WheelBase/2.0
+	cata.right_speed_scalar = v + omega*WheelBase/2.0
+
+	cata.left_wheel_speed = ui.Vector{
+		X: cata.left_speed_scalar * cosd,
+		Y: cata.left_speed_scalar * sind,
+		Z: 0,
+	}
+	cata.right_wheel_speed = ui.Vector{
+		X: cata.right_speed_scalar * cosd,
+		Y: cata.right_speed_scalar * sind,
+		Z: 0,
+	}
+
+	// Sync carried balls' positions with catapult
+	for _, b := range cata.balls {
+		if b != nil && !b.destroyed {
+			b.pos = cata.pos
+		}
+	}
+	if cata.load_slot != nil && !cata.load_slot.destroyed {
+		cata.load_slot.pos = cata.pos
+	}
+}
+
+func (self *Ground) resolveMidAirCollisions() {
+	n := len(self.balls)
+	for i := 0; i < n; i++ {
+		a := self.balls[i]
+		if a == nil || a.destroyed || !a.in_flight {
+			continue
+		}
+		for j := i + 1; j < n; j++ {
+			b := self.balls[j]
+			if b == nil || b.destroyed || !b.in_flight {
+				continue
+			}
+			if dist3D(a.pos, b.pos) > a.radius+b.radius {
+				continue
+			}
+
+			switch {
+			case a.material == ui.Stone && b.material == ui.Stone:
+				// 石弹拦截石弹后两个石弹都粉碎
+				a.destroyed = true
+				a.in_flight = false
+				b.destroyed = true
+				b.in_flight = false
+				glog.Infof("[tick %d] mid-air collision: stone vs stone -> both shattered", self.tick)
+
+			case a.material == ui.Plumbum && b.material == ui.Plumbum:
+				// 两铅弹拦截后弹性碰撞变换轨道，落下砸中战车依然具有破坏性
+				elasticCollision3D(a, b)
+				glog.Infof("[tick %d] mid-air collision: plumbum vs plumbum -> elastic bounce", self.tick)
+
+			default:
+				// 铅弹可击碎石弹，击碎后的碎片无伤害，铅弹动能减弱，轨道改变
+				pb, st := a, b
+				if a.material == ui.Stone {
+					pb, st = b, a
+				}
+				st.destroyed = true
+				st.in_flight = false
+
+				mPb := float64(pb.weight)
+				mSt := float64(st.weight)
+				denom := mPb + mSt
+				pb.speed.X = (mPb*pb.speed.X + 0.5*mSt*st.speed.X) / denom
+				pb.speed.Y = (mPb*pb.speed.Y + 0.5*mSt*st.speed.Y) / denom
+				pb.speed.Z = (mPb*pb.speed.Z + 0.5*mSt*st.speed.Z) / denom
+				glog.Infof("[tick %d] mid-air collision: plumbum shattered stone", self.tick)
+			}
+		}
+	}
+}
+
+func elasticCollision3D(a, b *Ball) {
+	nx := b.pos.X - a.pos.X
+	ny := b.pos.Y - a.pos.Y
+	nz := b.pos.Z - a.pos.Z
+	dist := math.Sqrt(nx*nx + ny*ny + nz*nz)
+	if dist < 1e-6 {
+		nx, ny, nz = 1, 0, 0
+	} else {
+		nx /= dist
+		ny /= dist
+		nz /= dist
+	}
+
+	rvx := a.speed.X - b.speed.X
+	rvy := a.speed.Y - b.speed.Y
+	rvz := a.speed.Z - b.speed.Z
+	velAlongNormal := rvx*nx + rvy*ny + rvz*nz
+	if velAlongNormal <= 0 {
+		return
+	}
+
+	mA := float64(a.weight)
+	mB := float64(b.weight)
+	impulse := 2.0 * velAlongNormal / (1.0/mA + 1.0/mB)
+
+	a.speed.X -= (impulse / mA) * nx
+	a.speed.Y -= (impulse / mA) * ny
+	a.speed.Z -= (impulse / mA) * nz
+
+	b.speed.X += (impulse / mB) * nx
+	b.speed.Y += (impulse / mB) * ny
+	b.speed.Z += (impulse / mB) * nz
+}
+
+func (self *Ground) resolveCatapultHits() {
+	for _, ball := range self.balls {
+		if ball == nil || ball.destroyed || !ball.in_flight {
+			continue
+		}
+		for _, cata := range self.catapults {
+			if cata == nil || !cata.IsAlive() {
+				continue
+			}
+			if ball.owner == cata && ball.graceTicks > 0 {
+				continue
+			}
+
+			cata.mu.RLock()
+			targetCenter := ui.Vector{X: cata.pos.X, Y: cata.pos.Y, Z: MuzzleHeight * 0.5}
+			hitDist := cata.radius + ball.radius
+			cata.mu.RUnlock()
+
+			if dist3D(ball.pos, targetCenter) <= hitDist {
+				speedSq := ball.speed.X*ball.speed.X + ball.speed.Y*ball.speed.Y + ball.speed.Z*ball.speed.Z
+				damage := int(math.Round(0.5 * float64(ball.weight) * speedSq * DamageScale))
+				if damage < 1 {
+					damage = 1
+				}
+
+				cata.mu.Lock()
+				cata.life -= damage
+				remainingLife := cata.life
+				cataName := cata.name
+				cata.mu.Unlock()
+
+				// 砸中战车的石弹和铅弹完好
+				ball.in_flight = false
+				ball.speed = ui.Vector{}
+				ball.pos.Z = 0
+				ball.owner = nil
+
+				glog.Infof("[tick %d] HIT! %s took %d kinetic damage (life=%d)", self.tick, cataName, damage, remainingLife)
+				if remainingLife <= 0 {
+					glog.Infof("[tick %d] %s destroyed!", self.tick, cataName)
+					cata.kill()
+				}
+				break
+			}
+		}
+	}
+}
+
+func (self *Ground) resolveGroundImpacts() {
+	for _, ball := range self.balls {
+		if ball == nil || ball.destroyed || !ball.in_flight {
+			continue
+		}
+		if ball.pos.Z > 0 {
+			continue
+		}
+
+		ball.pos.Z = 0
+		ball.in_flight = false
+		ball.speed = ui.Vector{}
+		ball.owner = nil
+
+		// Check if it landed on any scattered ammo on the ground
+		hitScattered := false
+		for _, other := range self.balls {
+			if other == nil || other == ball || other.destroyed || other.is_carried || other.in_flight {
+				continue
+			}
+			if math.Hypot(ball.pos.X-other.pos.X, ball.pos.Y-other.pos.Y) <= ball.radius+other.radius {
+				hitScattered = true
+				// 砸中散落的弹药时，石弹都破碎，铅弹完好
+				if other.material == ui.Stone {
+					other.destroyed = true
+				}
+			}
+		}
+		if hitScattered && ball.material == ui.Stone {
+			ball.destroyed = true
+		}
+	}
+}
+
+func (self *Ground) Refresh_ground() {
+	// Compact destroyed balls
+	active := self.balls[:0]
+	for _, ball := range self.balls {
+		if ball != nil && !ball.destroyed {
+			active = append(active, ball)
+		}
+	}
+	self.balls = active
+
+	// Regenerate energy for alive catapults
+	for _, cata := range self.catapults {
+		cata.mu.Lock()
+		if cata.alive {
+			cata.energy += EnergyRegenPerTick
+			if cata.energy > cata.capacity_energy {
+				cata.energy = cata.capacity_energy
+			}
+		}
+		cata.mu.Unlock()
+	}
+
+	self.tick++
+}

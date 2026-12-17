@@ -1,67 +1,162 @@
 package core
 
-import "slingo/ui"
+import (
+	"math/rand"
+	"sync"
 
+	"slingo/ui"
+)
 
 type Ball struct {
-    is_carried bool
+	is_carried bool
+	in_flight  bool
+	destroyed  bool
 
-    // update by physics engine
-    speed ui.Vector
-    pos ui.Vector
+	// update by physics engine
+	speed ui.Vector
+	pos   ui.Vector
 
-    material ui.Material
-	weight int
-    size int
+	material ui.Material
+	weight   int
+	size     int
+	radius   float64
+
+	// shooter grace period to avoid instant self-hit at muzzle
+	owner      *Catapult
+	graceTicks int
 }
 
-
 type Instruction struct {
-    name string
-    stage int
-    parameter interface{}
-    result interface{}
+	name        string
+	stage       int
+	parameter   interface{}
+	result      interface{}
 	result_chan chan interface{}
 }
 
 type Catapult struct {
-    // update by physics engine
-    left_wheel_speed ui.Vector
-    right_wheel_speed ui.Vector
-    pos ui.Vector
-    // change with speed
-    direction float64
+	mu sync.RWMutex
 
-    // bot can set direct
-	left_wheel_force float64
-    right_wheel_force float64
-    aim_direction float64
-    aim_elevation float64
+	// update by physics engine
+	left_wheel_speed  ui.Vector
+	right_wheel_speed ui.Vector
+	pos               ui.Vector
+	// change with speed (degrees, [0, 360))
+	direction float64
+	// scalar wheel speeds along vehicle heading
+	left_speed_scalar  float64
+	right_speed_scalar float64
 
-    // communicate with bot
-	command_chan chan ui.Command
+	// bot can set direct
+	left_wheel_force  float64
+	right_wheel_force float64
+	aim_direction     float64
+	aim_elevation     float64
+
+	// communicate with bot
+	command_chan     chan ui.Command
 	instruction_chan chan Instruction
+	done_chan        chan struct{}
+	stopOnce         sync.Once
 
-    // control by bot
-    load_slot *Ball
-	balls []*Ball
+	// control by bot
+	load_slot *Ball
+	balls     []*Ball
 
-    // bot ai
-    life int
-    energy int
-    Bot ui.AI
+	// bot ai
+	life     int
+	max_life int
+	energy   int
+	alive    bool
+	Bot      ui.AI
 
-    // const
-    name string
-    weight int
-    capacity_energy int
-    capacity_weight int
-    capacity_size int
+	// const
+	name            string
+	weight          int
+	radius          float64
+	capacity_energy int
+	capacity_weight int
+	capacity_size   int
+}
+
+func (self *Catapult) IsAlive() bool {
+	self.mu.RLock()
+	defer self.mu.RUnlock()
+	return self.alive && self.life > 0
+}
+
+func (self *Catapult) UsedWeight() int {
+	total := 0
+	for _, b := range self.balls {
+		if b != nil && !b.destroyed {
+			total += b.weight
+		}
+	}
+	if self.load_slot != nil && !self.load_slot.destroyed {
+		total += self.load_slot.weight
+	}
+	return total
+}
+
+func (self *Catapult) UsedSize() int {
+	total := 0
+	for _, b := range self.balls {
+		if b != nil && !b.destroyed {
+			total += b.size
+		}
+	}
+	if self.load_slot != nil && !self.load_slot.destroyed {
+		total += self.load_slot.size
+	}
+	return total
+}
+
+func (self *Catapult) TotalWeight() int {
+	return self.weight + self.UsedWeight()
+}
+
+func (self *Catapult) stopGoroutines() {
+	self.mu.RLock()
+	bot := self.Bot
+	self.mu.RUnlock()
+
+	self.stopOnce.Do(func() {
+		if self.done_chan != nil {
+			close(self.done_chan)
+		}
+	})
+	if bot != nil {
+		bot.Stop()
+	}
+}
+
+func (self *Catapult) kill() {
+	self.mu.Lock()
+	if !self.alive {
+		self.mu.Unlock()
+		return
+	}
+	self.alive = false
+	self.life = 0
+	self.left_wheel_force = 0
+	self.right_wheel_force = 0
+	self.mu.Unlock()
+
+	self.stopGoroutines()
 }
 
 type Ground struct {
-    name string
+	name string
 
-    catapults []*Catapult
-    balls []*Ball
+	catapults []*Catapult
+	balls     []*Ball
+
+	// simulation state & environment
+	tick     int
+	gravity  float64
+	friction float64
+	air_drag float64
+	wind     ui.Vector
+	halfSize float64
+	rng      *rand.Rand
 }

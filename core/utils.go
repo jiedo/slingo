@@ -1,90 +1,224 @@
 package core
 
 import (
+	"fmt"
+	"math"
+	"math/rand"
+	"strings"
 	"time"
 
 	"slingo/glog"
 	"slingo/ui"
 )
 
-
-const (
-    GROUND_CAPACITY int = 100
-    CARTRIDGE_CAPACITY int = 100
-)
-
-
 var (
-    G_battle_ground = Ground {"ground", make([]*Catapult, 0, GROUND_CAPACITY), make([]*Ball, 0, GROUND_CAPACITY) }
+	G_battle_ground = Ground{
+		name:      "ground",
+		catapults: make([]*Catapult, 0, GROUND_CAPACITY),
+		balls:     make([]*Ball, 0, GROUND_CAPACITY),
+		gravity:   Gravity,
+		friction:  GroundFriction,
+		air_drag:  AirDrag,
+		halfSize:  ArenaHalfSize,
+		rng:       rand.New(rand.NewSource(time.Now().UnixNano())),
+	}
 )
 
+func (self *Ground) SetSeed(seed int64) {
+	self.rng = rand.New(rand.NewSource(seed))
+}
 
+func (self *Ground) Tick() int {
+	return self.tick
+}
+
+func (self *Ground) NewBall(material ui.Material, pos ui.Vector, carried bool) *Ball {
+	w, s, r := BallSpec(material)
+	ball := &Ball{
+		is_carried: carried,
+		in_flight:  false,
+		destroyed:  false,
+		pos:        pos,
+		material:   material,
+		weight:     w,
+		size:       s,
+		radius:     r,
+	}
+	self.balls = append(self.balls, ball)
+	return ball
+}
 
 func (self *Ground) New_catapult() (cata *Catapult) {
-	command_chan := make(chan ui.Command)
-	instruction_chan := make(chan Instruction)
-    glog.Infof("before new: %v", cata)
-    cata = &Catapult{}
-    glog.Infof("after new: %v", cata)
-	cata.command_chan = command_chan
-	cata.instruction_chan = instruction_chan
+	idx := len(self.catapults)
+	// Place initial spawns evenly spaced on a ring so bots do not overlap
+	spawnRadius := 30.0
+	angle := float64(idx) * math.Pi
+	if idx >= 2 {
+		angle = float64(idx) * (2.0 * math.Pi / 6.0)
+	}
+	spawnPos := ui.Vector{
+		X: spawnRadius * math.Cos(angle),
+		Y: spawnRadius * math.Sin(angle),
+		Z: 0,
+	}
+
+	cata = &Catapult{
+		pos:              spawnPos,
+		direction:        normalizeAngle((angle + math.Pi) * 180.0 / math.Pi),
+		aim_direction:    normalizeAngle((angle + math.Pi) * 180.0 / math.Pi),
+		aim_elevation:    45.0,
+		command_chan:     make(chan ui.Command),
+		instruction_chan: make(chan Instruction),
+		done_chan:        make(chan struct{}),
+		balls:            make([]*Ball, 0, CARTRIDGE_CAPACITY),
+		life:             DefaultLife,
+		max_life:         DefaultMaxLife,
+		energy:           DefaultEnergy,
+		alive:            true,
+		weight:           DefaultWeight,
+		radius:           CatapultRadius,
+		capacity_energy:  DefaultCapacityEnergy,
+		capacity_weight:  DefaultCapacityWeight,
+		capacity_size:    DefaultCapacitySize,
+	}
+
+	for i := 0; i < InitialStoneCount; i++ {
+		cata.balls = append(cata.balls, self.NewBall(ui.Stone, spawnPos, true))
+	}
+	for i := 0; i < InitialPlumbumCount; i++ {
+		cata.balls = append(cata.balls, self.NewBall(ui.Plumbum, spawnPos, true))
+	}
+
 	go cata.interprete()
 
-    self.catapults = append(self.catapults, cata)
-    glog.Infof("catapults: %d", len(self.catapults))
+	self.catapults = append(self.catapults, cata)
+	glog.Infof("catapult #%d spawned at (%.1f, %.1f), total=%d", idx, spawnPos.X, spawnPos.Y, len(self.catapults))
 	return cata
 }
 
-
 func (self *Ground) Start_all_catapults() {
-    for _, cata := range self.catapults {
-        cata.name = cata.Bot.GetName()
-        glog.Infof("bot(%s) start.", cata.name)
-        go cata.Bot.Start(cata.command_chan)
-    }
+	for _, cata := range self.catapults {
+		cata.name = cata.Bot.GetName()
+		glog.Infof("bot(%s) start.", cata.name)
+		go cata.Bot.Start(cata.command_chan)
+	}
 }
 
+func (self *Ground) Stop_all_catapults() {
+	for _, cata := range self.catapults {
+		if cata != nil {
+			cata.stopGoroutines()
+		}
+	}
+}
 
+// Step_all_catapults executes at most one instruction per alive catapult in randomized order.
 func (self *Ground) Step_all_catapults() {
-    for _, cata := range self.catapults {
-        select {
-        case insturction := <- cata.instruction_chan:
-            cata.execute(insturction)
-        case <- time.After(time.Second):
-            // todo optimize
-        }
-    }
+	n := len(self.catapults)
+	if n == 0 {
+		return
+	}
+	order := self.rng.Perm(n)
+	timeout := time.Duration(StepWaitTimeoutMs) * time.Millisecond
+
+	for _, idx := range order {
+		cata := self.catapults[idx]
+		if cata == nil || !cata.IsAlive() {
+			continue
+		}
+		select {
+		case instruction := <-cata.instruction_chan:
+			cata.execute(instruction)
+		case <-time.After(timeout):
+			// Bot has no instruction ready for this tick
+		}
+	}
 }
 
-func (self *Ground) Update_ground() {
-    glog.Info("Update...")
-    // to implement
-    for i, cata := range self.catapults {
-        glog.Infof("----------------bot%d(%s):----------------", i, cata.name)
-        glog.Infof("%v", cata)
+func (self *Ground) scan(scanner *Catapult, origin ui.Vector, direction float64, scope float64, distance float64) ([]*Ball, []*Catapult) {
+	if distance <= 0 || scope <= 0 {
+		return nil, nil
+	}
+	halfScope := scope / 2.0
+	if halfScope > 180.0 {
+		halfScope = 180.0
+	}
+	dir := normalizeAngle(direction)
 
-    }
+	inSector := func(target ui.Vector) bool {
+		dx := target.X - origin.X
+		dy := target.Y - origin.Y
+		dz := target.Z - origin.Z
+		d := math.Sqrt(dx*dx + dy*dy + dz*dz)
+		if d > distance {
+			return false
+		}
+		if d < 1e-6 {
+			return true
+		}
+		bearing := normalizeAngle(math.Atan2(dy, dx) * 180.0 / math.Pi)
+		return shortestAngleDiff(dir, bearing) <= halfScope
+	}
 
-    for i, ball := range self.balls {
-        glog.Infof("----------------ball%d:----------------", i)
-        glog.Infof("%v", ball)
+	foundBalls := make([]*Ball, 0)
+	for _, ball := range self.balls {
+		if ball == nil || ball.destroyed || ball.is_carried {
+			continue
+		}
+		if inSector(ball.pos) {
+			foundBalls = append(foundBalls, ball)
+		}
+	}
 
-    }
+	foundCatas := make([]*Catapult, 0)
+	for _, cata := range self.catapults {
+		if cata == nil || cata == scanner || !cata.IsAlive() {
+			continue
+		}
+		cata.mu.RLock()
+		pos := cata.pos
+		cata.mu.RUnlock()
+		if inSector(pos) {
+			foundCatas = append(foundCatas, cata)
+		}
+	}
 
+	return foundBalls, foundCatas
 }
 
-
-func (self *Ground) Refresh_ground() {
-    glog.Info("refresh...")
-    // to implement
-    for i, cata := range self.catapults {
-        glog.Infof("----------------bot%d(%s):----------------", i, cata.name)
-        glog.Infof("%v", cata)
-
-    }
+func (self *Ground) AliveCatapults() []*Catapult {
+	alive := make([]*Catapult, 0, len(self.catapults))
+	for _, cata := range self.catapults {
+		if cata != nil && cata.IsAlive() {
+			alive = append(alive, cata)
+		}
+	}
+	return alive
 }
 
-func (self *Ground) scan(position ui.Vector, direction float64, scope float64, distance float64) ([]*Ball, []*Catapult) {
-    // to implement
-    return self.balls, self.catapults
+func (self *Ground) IsGameOver() bool {
+	if len(self.catapults) <= 1 {
+		return len(self.AliveCatapults()) == 0
+	}
+	return len(self.AliveCatapults()) <= 1
+}
+
+func (self *Ground) Summary() string {
+	var b strings.Builder
+	alive := self.AliveCatapults()
+	if len(alive) == 1 {
+		fmt.Fprintf(&b, "Winner: %s (tick=%d)\n", alive[0].name, self.tick)
+	} else if len(alive) == 0 {
+		fmt.Fprintf(&b, "Draw: all catapults destroyed (tick=%d)\n", self.tick)
+	} else {
+		fmt.Fprintf(&b, "Draw / Max ticks reached (tick=%d, alive=%d)\n", self.tick, len(alive))
+	}
+	for _, cata := range self.catapults {
+		cata.mu.RLock()
+		fmt.Fprintf(&b, "  - %s: alive=%v life=%d/%d energy=%d/%d pos=(%.1f,%.1f) ammo=%d loaded=%v\n",
+			cata.name, cata.alive, cata.life, cata.max_life, cata.energy, cata.capacity_energy,
+			cata.pos.X, cata.pos.Y, len(cata.balls), cata.load_slot != nil)
+		cata.mu.RUnlock()
+	}
+	return b.String()
 }
