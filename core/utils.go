@@ -180,7 +180,7 @@ func (self *Ground) New_catapult() (cata *Catapult) {
 
 // New_catapult_at spawns a catapult evenly spaced around a ring when total > 0.
 func (self *Ground) New_catapult_at(idx, total int) (cata *Catapult) {
-	spawnRadius := 38.0
+	spawnRadius := 48.0
 	var angle float64
 	if total > 0 {
 		angle = float64(idx) * (2.0 * math.Pi / float64(total))

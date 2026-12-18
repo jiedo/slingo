@@ -11,7 +11,7 @@ const (
 const (
 	TickDT            float64 = 0.1   // seconds per simulation tick
 	Gravity           float64 = 9.8   // m/s^2
-	GroundFriction    float64 = 0.3   // baseline ground friction coefficient
+	GroundFriction    float64 = 0.34  // baseline ground friction coefficient
 	AirDrag           float64 = 0.02  // aerodynamic drag coefficient
 	ArenaHalfSize     float64 = 160.0 // arena spans [-ArenaHalfSize, ArenaHalfSize] on X and Y
 	TerrainGridSize   int     = 51    // terrain snapshot sample resolution (51x51)
@@ -22,11 +22,11 @@ const (
 
 // Catapult defaults
 const (
-	DefaultLife           int     = 100
-	DefaultMaxLife        int     = 100
-	DefaultEnergy         int     = 100
-	DefaultCapacityEnergy int     = 100
-	EnergyRegenPerTick    int     = 0
+	DefaultLife           int     = 150
+	DefaultMaxLife        int     = 150
+	DefaultEnergy         int     = 120
+	DefaultCapacityEnergy int     = 120
+	EnergyRegenPerTick    float64 = 0.25
 	DefaultWeight         int     = 200
 	DefaultCapacityWeight int     = 150
 	DefaultCapacitySize   int     = 100
@@ -35,8 +35,8 @@ const (
 	PickUpRadius          float64 = 5.0
 	MuzzleHeight          float64 = 1.0
 	MaxWheelForce         float64 = 200.0
-	WheelThrustScale      float64 = 2.8 // propulsion multiplier for snappier vehicle speed
-	WheelTurnScale        float64 = 1.8 // differential steering responsiveness multiplier
+	WheelThrustScale      float64 = 3.6 // propulsion multiplier for agile vehicle speed and dodging
+	WheelTurnScale        float64 = 3.0 // differential steering responsiveness multiplier
 	MaxFireSpeed          float64 = 75.0
 )
 
@@ -52,23 +52,23 @@ const (
 
 // Initial ammo per catapult
 const (
-	InitialStoneCount   int = 4
-	InitialPlumbumCount int = 2
+	InitialStoneCount   int = 5
+	InitialPlumbumCount int = 3
 )
 
 // Map energy packs defaults
 const (
-	DefaultEnergyPackCount        int     = 9
-	DefaultEnergyPackMax          int     = 12
-	DefaultEnergyPackAmount       int     = 20
-	DefaultEnergyPackRespawnTicks int     = 80
+	DefaultEnergyPackCount        int     = 12
+	DefaultEnergyPackMax          int     = 16
+	DefaultEnergyPackAmount       int     = 25
+	DefaultEnergyPackRespawnTicks int     = 60
 	EnergyPackRadius              float64 = 1.5
 )
 
 // Energy & damage scaling
 const (
-	DamageScale            float64 = 0.01  // damage = 0.5 * weight * speed^2 * DamageScale
-	WheelForceEnergyScale  float64 = 0.0005 // energy per tick per unit force (accumulated smoothly)
+	DamageScale            float64 = 0.0055 // damage = 0.5 * weight * speed^2 * DamageScale (avoids instant one-shots)
+	WheelForceEnergyScale  float64 = 0.0003 // energy per tick per unit force (enables sustained high-speed maneuvering)
 	AimEnergyPerDeg        float64 = 0.05  // energy per degree of turret rotation/elevation
 	FireEnergyScale        float64 = 0.015 // energy = weight * speed * FireEnergyScale
 	ReloadEnergyPerWeight  float64 = 0.2   // energy per unit ball weight

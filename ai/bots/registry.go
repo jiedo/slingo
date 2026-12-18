@@ -17,28 +17,33 @@ type Spec struct {
 var registry = []Spec{
 	{
 		Name:        "sniper",
-		Description: "精准狙击手：3D高差+运动提前量预判，优先铅弹，保持中远距离拉扯",
+		Description: "隐蔽狙击手：远距生存与高速风筝，主动躲弹与脱离集火，3D提前量精准狙击",
 		Factory:     func(name string) ui.AI { return NewSniper(name) },
 	},
 	{
 		Name:        "brawler",
-		Description: "重装突击手：主动差速冲锋贴脸，低仰角高速平射压制",
+		Description: "重装突击手：高速差速冲锋贴脸，低仰角平射压制，残血短暂拉扯修复",
 		Factory:     func(name string) ui.AI { return NewBrawler(name) },
 	},
 	{
 		Name:        "dodger",
-		Description: "闪避游侠：预测来袭炮弹落点并垂直侧移闪避，高机动游击反击",
+		Description: "闪避游侠（生存向）：全速倒车/侧移躲弹、规避交叉火力与高频游走反击",
 		Factory:     func(name string) ui.AI { return NewDodger(name) },
 	},
 	{
 		Name:        "interceptor",
-		Description: "防空拦截手：监测高威胁来弹并尝试用石弹空中拦截，间隙对敌反击",
+		Description: "防空堡垒（防御生存向）：石弹空中拦截结合高速闪避，保留能量优先自保",
 		Factory:     func(name string) ui.AI { return NewInterceptor(name) },
 	},
 	{
 		Name:        "scavenger",
-		Description: "拾荒续航流：主动导航拾取场上完好弹药（含敌方落地铅弹），持久消耗",
+		Description: "拾荒续航者（长期生存向）：远离混战区搜集能量包与弹药，靠修复与续航拖垮对手",
 		Factory:     func(name string) ui.AI { return NewScavenger(name) },
+	},
+	{
+		Name:        "survivor",
+		Description: "终局生存者（极致生存向）：生存绝对优先，避开多敌集火与消耗战，伺机收割残血并在残局控场",
+		Factory:     func(name string) ui.AI { return NewSurvivor(name) },
 	},
 	{
 		Name:        "ibot",
