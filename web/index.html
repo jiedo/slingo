@@ -322,7 +322,23 @@
     justify-content: flex-end;
     gap: 8px;
   }
+  .sfx-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 4px;
+  }
+  .sfx-btn.sfx-active {
+    border-color: #34d39988;
+    color: var(--ok);
+  }
+  .sfx-vol {
+    width: 64px;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
 </style>
+<script src="audio.js"></script>
 </head>
 <body>
 <header>
@@ -335,6 +351,10 @@
     <label><input type="checkbox" id="chkTrails" checked /> 弹道尾迹</label>
     <label><input type="checkbox" id="chkScan" checked /> 扫描扇区</label>
     <label><input type="checkbox" id="chkHeight" /> 高度投影</label>
+    <span class="sfx-group">
+      <button id="btnSfx" class="sfx-btn" title="音效开关 (M)">🔊 音效</button>
+      <input type="range" id="volSfx" class="sfx-vol" min="0" max="100" value="75" title="音量" />
+    </span>
     <input type="file" id="fileInput" accept=".jsonl,.ndjson,.json" style="display:none" />
     <span class="server-only" id="serverControls">
       <button id="btnRematch" class="success" title="使用当前阵容与随机新种子立即重开">再来一局</button>
@@ -613,11 +633,13 @@
     rawLines = [];
     curIdx = 0;
     lastRenderedIdx = -1;
+    lastAudioIdx = -1;
     playing = true;
     followLive = true;
     terrainData = null;
     terrainCanvas = null;
     botColorMap.clear();
+    if (sfx) sfx.resetState();
     setStatus('LIVE', 'live');
     updateControls();
   }
@@ -769,6 +791,8 @@
       } catch (_) {}
     }
     curIdx = 0;
+    lastAudioIdx = -1;
+    if (sfx) sfx.resetState();
     followLive = false;
     playing = true;
     setStatus(label || `REPLAY (${frames.length} frames)`, '');
@@ -842,9 +866,11 @@
     updateControls();
   };
   window.addEventListener('keydown', (e) => {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA')) return;
     if (e.code === 'Space') { e.preventDefault(); btnPlay.click(); }
     if (e.code === 'ArrowLeft') { e.preventDefault(); btnPrev.click(); }
     if (e.code === 'ArrowRight') { e.preventDefault(); btnNext.click(); }
+    if (e.code === 'KeyM' && sfx) { e.preventDefault(); sfx.toggle(); }
   });
 
   function renderSidebar(frame) {
@@ -1264,7 +1290,13 @@
     }
   }
 
+  const sfx = window.SlingoAudio ? new window.SlingoAudio() : null;
+  if (sfx) {
+    sfx.bindUI(document.getElementById('btnSfx'), document.getElementById('volSfx'));
+  }
+
   let lastRenderedIdx = -1;
+  let lastAudioIdx = -1;
   function loop(now) {
     if (playing && !followLive && frames.length > 1) {
       const speed = parseFloat(selSpeed.value) || 1;
@@ -1287,6 +1319,18 @@
 
     const frame = frames[curIdx] || null;
     renderArena(frame);
+    if (sfx) {
+      const activePlay = playing || followLive;
+      if (frame && curIdx !== lastAudioIdx) {
+        sfx.processFrame(frame, {
+          playing: activePlay,
+          speed: followLive ? 1 : (parseFloat(selSpeed.value) || 1),
+        });
+        lastAudioIdx = curIdx;
+      } else if (!activePlay) {
+        sfx.setWindSpeed(0);
+      }
+    }
     if (curIdx !== lastRenderedIdx || (frame && followLive)) {
       renderSidebar(frame);
       lastRenderedIdx = curIdx;
