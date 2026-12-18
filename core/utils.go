@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"math/rand"
@@ -34,6 +35,7 @@ func NewGround() *Ground {
 		energyPackRespawnTicks: DefaultEnergyPackRespawnTicks,
 		halfSize:               ArenaHalfSize,
 		rng:                 rand.New(rand.NewSource(time.Now().UnixNano())),
+		doneCh:              make(chan struct{}),
 	}
 }
 
@@ -282,11 +284,171 @@ func (self *Ground) Start_all_catapults() {
 }
 
 func (self *Ground) Stop_all_catapults() {
+	self.stopOnce.Do(func() {
+		if self.doneCh != nil {
+			close(self.doneCh)
+		}
+	})
+	self.spawnMu.Lock()
+	for _, req := range self.pendingSpawns {
+		if req.resultCh != nil {
+			close(req.resultCh)
+		}
+	}
+	self.pendingSpawns = nil
+	self.spawnMu.Unlock()
+
 	for _, cata := range self.catapults {
 		if cata != nil {
 			cata.stopGoroutines()
 		}
 	}
+}
+
+// EnqueueSpawn queues a new catapult to be spawned on the simulation goroutine at the next tick.
+func (self *Ground) EnqueueSpawn(ctx context.Context, bot ui.AI, controller, playerID string, pos *ui.Vector) (*Catapult, error) {
+	if bot == nil {
+		return nil, fmt.Errorf("bot is nil")
+	}
+	resCh := make(chan *Catapult, 1)
+	var posCopy *ui.Vector
+	if pos != nil {
+		p := *pos
+		posCopy = &p
+	}
+
+	self.spawnMu.Lock()
+	select {
+	case <-self.doneCh:
+		self.spawnMu.Unlock()
+		return nil, fmt.Errorf("match already stopped")
+	default:
+	}
+	self.pendingSpawns = append(self.pendingSpawns, spawnRequest{
+		bot:        bot,
+		controller: controller,
+		playerID:   playerID,
+		pos:        posCopy,
+		resultCh:   resCh,
+	})
+	self.spawnMu.Unlock()
+
+	select {
+	case cata, ok := <-resCh:
+		if !ok || cata == nil {
+			return nil, fmt.Errorf("match stopped before spawn completed")
+		}
+		return cata, nil
+	case <-self.doneCh:
+		return nil, fmt.Errorf("match stopped")
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// ProcessPendingSpawns instantiates and starts any dynamically queued catapults on the simulation goroutine.
+func (self *Ground) ProcessPendingSpawns() {
+	self.spawnMu.Lock()
+	if len(self.pendingSpawns) == 0 {
+		self.spawnMu.Unlock()
+		return
+	}
+	reqs := make([]spawnRequest, len(self.pendingSpawns))
+	copy(reqs, self.pendingSpawns)
+	self.pendingSpawns = self.pendingSpawns[:0]
+	self.spawnMu.Unlock()
+
+	for _, req := range reqs {
+		cata := self.spawnDynamicCatapult(req.bot, req.controller, req.playerID, req.pos)
+		if req.resultCh != nil {
+			req.resultCh <- cata
+		}
+	}
+}
+
+func (self *Ground) chooseSafeSpawnPos() ui.Vector {
+	// Try candidate points around a ring and pick the one farthest from existing alive catapults
+	bestPos := ui.Vector{X: 0, Y: 0}
+	bestMinDist := -1.0
+	for i := 0; i < 16; i++ {
+		angle := self.rng.Float64() * 2.0 * math.Pi
+		r := 25.0 + self.rng.Float64()*45.0
+		cand := ui.Vector{
+			X: clampFloat(r*math.Cos(angle), -self.halfSize*0.8, self.halfSize*0.8),
+			Y: clampFloat(r*math.Sin(angle), -self.halfSize*0.8, self.halfSize*0.8),
+		}
+		minDist := 1e9
+		for _, c := range self.catapults {
+			if c == nil || !c.IsAlive() {
+				continue
+			}
+			c.mu.RLock()
+			d := math.Hypot(cand.X-c.pos.X, cand.Y-c.pos.Y)
+			c.mu.RUnlock()
+			if d < minDist {
+				minDist = d
+			}
+		}
+		if minDist > bestMinDist {
+			bestMinDist = minDist
+			bestPos = cand
+		}
+	}
+	bestPos.Z = self.HeightAt(bestPos.X, bestPos.Y)
+	return bestPos
+}
+
+func (self *Ground) spawnDynamicCatapult(bot ui.AI, controller, playerID string, pos *ui.Vector) *Catapult {
+	bot.Init()
+	var spawnPos ui.Vector
+	if pos != nil {
+		x := clampFloat(pos.X, -self.halfSize*0.9, self.halfSize*0.9)
+		y := clampFloat(pos.Y, -self.halfSize*0.9, self.halfSize*0.9)
+		spawnPos = ui.Vector{X: x, Y: y, Z: self.HeightAt(x, y)}
+	} else {
+		spawnPos = self.chooseSafeSpawnPos()
+	}
+
+	facing := normalizeAngle(math.Atan2(-spawnPos.Y, -spawnPos.X) * 180.0 / math.Pi)
+	cata := &Catapult{
+		ground:           self,
+		name:             bot.GetName(),
+		controller:       controller,
+		playerID:         playerID,
+		pos:              spawnPos,
+		direction:        facing,
+		aim_direction:    facing,
+		aim_elevation:    45.0,
+		command_chan:     make(chan ui.Command),
+		instruction_chan: make(chan Instruction),
+		done_chan:        make(chan struct{}),
+		balls:            make([]*Ball, 0, CARTRIDGE_CAPACITY),
+		life:             DefaultLife,
+		max_life:         DefaultMaxLife,
+		energy:           DefaultEnergy,
+		alive:            true,
+		Bot:              bot,
+		weight:           DefaultWeight,
+		radius:           CatapultRadius,
+		capacity_energy:  DefaultCapacityEnergy,
+		capacity_weight:  DefaultCapacityWeight,
+		capacity_size:    DefaultCapacitySize,
+	}
+
+	for i := 0; i < InitialStoneCount; i++ {
+		cata.balls = append(cata.balls, self.NewBall(ui.Stone, spawnPos, true))
+	}
+	for i := 0; i < InitialPlumbumCount; i++ {
+		cata.balls = append(cata.balls, self.NewBall(ui.Plumbum, spawnPos, true))
+	}
+
+	go cata.interprete()
+	go bot.Start(cata.command_chan)
+
+	self.catapults = append(self.catapults, cata)
+	glog.Infof("dynamic catapult(%s, controller=%s, player_id=%s) spawned at (%.1f, %.1f), total=%d",
+		cata.name, controller, playerID, spawnPos.X, spawnPos.Y, len(self.catapults))
+	return cata
 }
 
 // Step_all_catapults executes at most one instruction per alive catapult in randomized order.
