@@ -923,7 +923,8 @@
         let desc = `[t${f.tick}] `;
         if (ev.type === 'fire') desc += `${ev.actor} fired ${ev.detail}`;
         else if (ev.type === 'hit') desc += `HIT ${ev.target} -${ev.damage} (${ev.detail})`;
-        else if (ev.type === 'destroy') desc += `${ev.target} DESTROYED!`;
+        else if (ev.type === 'lava_damage') desc += `LAVA ${ev.target} -${ev.damage} HP`;
+        else if (ev.type === 'destroy') desc += `${ev.target} DESTROYED${ev.detail === 'lava' ? ' (LAVA)' : '!'}`;
         else if (ev.type === 'shatter') desc += `SHATTER (${ev.detail})`;
         else if (ev.type === 'bounce') desc += `BOUNCE (${ev.detail})`;
         else if (ev.type === 'pickup_energy') desc += `${ev.actor} ENERGY +${ev.damage}`;
@@ -992,6 +993,40 @@
     ctx.strokeStyle = '#475569';
     ctx.lineWidth = 2;
     ctx.strokeRect(toX(-half), toY(half), half * 2 * scale, half * 2 * scale);
+
+    // 0.5. Draw terrain obstacle pools (lava & water)
+    if (terrainData && Array.isArray(terrainData.obstacles)) {
+      for (const ob of terrainData.obstacles) {
+        const ox = toX(ob.x);
+        const oy = toY(ob.y);
+        const r = Math.max(4, ob.radius * scale);
+        ctx.save();
+        const grad = ctx.createRadialGradient(ox, oy, r * 0.1, ox, oy, r);
+        if (ob.kind === 'lava') {
+          grad.addColorStop(0, 'rgba(254, 240, 138, 0.92)');
+          grad.addColorStop(0.55, 'rgba(249, 115, 22, 0.85)');
+          grad.addColorStop(1, 'rgba(153, 27, 27, 0.78)');
+        } else {
+          grad.addColorStop(0, 'rgba(14, 116, 144, 0.85)');
+          grad.addColorStop(0.7, 'rgba(56, 189, 248, 0.72)');
+          grad.addColorStop(1, 'rgba(125, 211, 252, 0.45)');
+        }
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(ox, oy, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = ob.kind === 'lava' ? 'rgba(251, 146, 60, 0.9)' : 'rgba(125, 211, 252, 0.8)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.fillStyle = ob.kind === 'lava' ? '#fef3c7' : '#e0f2fe';
+        ctx.font = 'bold 9px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(ob.kind === 'lava' ? 'LAVA' : 'WATER', ox, oy);
+        ctx.restore();
+      }
+    }
 
     // 1. Draw recent scan sectors
     if (chkScan.checked) {
@@ -1215,6 +1250,9 @@
         if (ev.type === 'hit' || ev.type === 'destroy') {
           ctx.strokeStyle = `rgba(248, 113, 113, ${alpha})`;
           ctx.lineWidth = ev.type === 'destroy' ? 3 : 2;
+        } else if (ev.type === 'lava_damage') {
+          ctx.strokeStyle = `rgba(249, 115, 22, ${alpha})`;
+          ctx.lineWidth = 2;
         } else if (ev.type === 'shatter') {
           ctx.strokeStyle = `rgba(251, 191, 36, ${alpha})`;
           ctx.lineWidth = 2;
@@ -1227,8 +1265,10 @@
         }
         ctx.stroke();
 
-        if (ev.type === 'hit' && ev.damage) {
-          ctx.fillStyle = `rgba(248, 113, 113, ${alpha})`;
+        if ((ev.type === 'hit' || ev.type === 'lava_damage') && ev.damage) {
+          ctx.fillStyle = ev.type === 'lava_damage'
+            ? `rgba(251, 146, 60, ${alpha})`
+            : `rgba(248, 113, 113, ${alpha})`;
           ctx.font = 'bold 12px ui-monospace, monospace';
           ctx.textAlign = 'center';
           ctx.fillText(`-${ev.damage}`, ex, ey - 8 - age * 1.2);

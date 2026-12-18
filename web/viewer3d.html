@@ -235,6 +235,7 @@
   }
   .ev-item { line-height: 1.35; color: var(--muted); }
   .ev-hit { color: #f87171; }
+  .ev-lava_damage { color: #fb923c; font-weight: 600; }
   .ev-destroy { color: #fb7185; font-weight: 700; }
   .ev-shatter { color: #fbbf24; }
   .ev-bounce { color: #38bdf8; }
@@ -389,7 +390,8 @@
   </div>
   <div class="header-actions">
     <label><input type="checkbox" id="chkTrails" checked /> 3D 弹道尾迹</label>
-    <label><input type="checkbox" id="chkWire" checked /> 地形网格</label>
+    <label><input type="checkbox" id="chkWire" /> 地形网格</label>
+    <label><input type="checkbox" id="chkShadows" checked /> 阴影</label>
     <button id="btnResetCam">重置视角</button>
     <button id="btnTopCam">俯视视角</button>
     <span class="sfx-group">
@@ -543,6 +545,7 @@ const btnTopCam = document.getElementById('btnTopCam');
 const selSpeed = document.getElementById('selSpeed');
 const chkTrails = document.getElementById('chkTrails');
 const chkWire = document.getElementById('chkWire');
+const chkShadows = document.getElementById('chkShadows');
 const fileInput = document.getElementById('fileInput');
 const btnLoad = document.getElementById('btnLoad');
 const btnExport = document.getElementById('btnExport');
@@ -551,35 +554,209 @@ const dropOverlay = document.getElementById('dropOverlay');
 
 // Three.js scene setup (mapping Slingo (x, y, z) -> Three (x, z, -y))
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0b1120);
-scene.fog = new THREE.FogExp2(0x0b1120, 0.0014);
+scene.background = new THREE.Color(0x9fc4de);
+scene.fog = new THREE.FogExp2(0xc4d9e8, 0.00068);
 
-let currentArenaHalf = 160;
-const camera = new THREE.PerspectiveCamera(48, sceneRoot.clientWidth / Math.max(1, sceneRoot.clientHeight), 0.5, 1600);
-camera.position.set(0, 115, 185);
+let currentArenaHalf = 260;
+const camera = new THREE.PerspectiveCamera(48, sceneRoot.clientWidth / Math.max(1, sceneRoot.clientHeight), 0.5, 3600);
+camera.position.set(0, 175, 290);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(window.devicePixelRatio || 1);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(sceneRoot.clientWidth, sceneRoot.clientHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.06;
 sceneRoot.appendChild(renderer.domElement);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
-controls.maxPolarAngle = Math.PI * 0.49;
+controls.maxPolarAngle = Math.PI * 0.485;
+controls.maxDistance = 1200;
 
-// Lighting
-scene.add(new THREE.AmbientLight(0x94a3b8, 0.75));
-const dirLight = new THREE.DirectionalLight(0xffffff, 1.15);
-dirLight.position.set(80, 140, 60);
-scene.add(dirLight);
-const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.35);
-fillLight.position.set(-70, 50, -80);
+// Sun direction (warm afternoon angle so hills, tanks & projectiles cast long, crisp shadows)
+const sunDir = new THREE.Vector3(0.66, 0.54, 0.52).normalize();
+
+// Realistic atmospheric sky dome with glowing sun disc & horizon haze
+function createSkyDome() {
+  const skyGeo = new THREE.SphereGeometry(2000, 32, 20);
+  const skyMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    uniforms: {
+      uSunDir: { value: sunDir.clone() },
+      uZenithColor: { value: new THREE.Color(0x1e5799) },
+      uMidSkyColor: { value: new THREE.Color(0x6bb3e0) },
+      uHorizonColor: { value: new THREE.Color(0xdbe9f4) },
+      uGroundHazeColor: { value: new THREE.Color(0x9fb4c2) },
+      uSunColor: { value: new THREE.Color(0xfff5d6) },
+    },
+    vertexShader: `
+      varying vec3 vWorldDir;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldDir = normalize(position);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uSunDir;
+      uniform vec3 uZenithColor;
+      uniform vec3 uMidSkyColor;
+      uniform vec3 uHorizonColor;
+      uniform vec3 uGroundHazeColor;
+      uniform vec3 uSunColor;
+      varying vec3 vWorldDir;
+      void main() {
+        vec3 dir = normalize(vWorldDir);
+        float h = dir.y;
+        vec3 col;
+        if (h >= 0.0) {
+          float t1 = pow(clamp(h, 0.0, 1.0), 0.48);
+          float t2 = pow(clamp(h, 0.0, 1.0), 1.35);
+          col = mix(uHorizonColor, uMidSkyColor, t1);
+          col = mix(col, uZenithColor, t2);
+        } else {
+          col = mix(uHorizonColor, uGroundHazeColor, clamp(-h * 4.0, 0.0, 1.0));
+        }
+        // Mie scattering halo + solar disc
+        float sunCos = max(dot(dir, normalize(uSunDir)), 0.0);
+        float haloWide = pow(sunCos, 6.0) * 0.28;
+        float haloTight = pow(sunCos, 64.0) * 0.65;
+        float disc = smoothstep(0.9982, 0.9994, sunCos) * 2.2;
+        col += vec3(1.0, 0.86, 0.62) * haloWide;
+        col += uSunColor * (haloTight + disc);
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+  return new THREE.Mesh(skyGeo, skyMat);
+}
+scene.add(createSkyDome());
+
+// Visible 3D Sun mesh + soft corona glow sprite in the sky
+function createSunVisual() {
+  const g = new THREE.Group();
+  const dist = 1350;
+  g.position.copy(sunDir).multiplyScalar(dist);
+
+  const core = new THREE.Mesh(
+    new THREE.SphereGeometry(42, 24, 24),
+    new THREE.MeshBasicMaterial({ color: 0xfffbe6, fog: false })
+  );
+  g.add(core);
+
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx2d = c.getContext('2d');
+  const grad = ctx2d.createRadialGradient(128, 128, 8, 128, 128, 128);
+  grad.addColorStop(0.0, 'rgba(255, 253, 232, 1.0)');
+  grad.addColorStop(0.22, 'rgba(255, 232, 168, 0.78)');
+  grad.addColorStop(0.55, 'rgba(255, 198, 108, 0.25)');
+  grad.addColorStop(1.0, 'rgba(255, 180, 90, 0.0)');
+  ctx2d.fillStyle = grad;
+  ctx2d.fillRect(0, 0, 256, 256);
+  const coronaTex = new THREE.CanvasTexture(c);
+  const corona = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: coronaTex,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    })
+  );
+  corona.scale.set(340, 340, 1);
+  g.add(corona);
+  return g;
+}
+scene.add(createSunVisual());
+
+// Realistic outdoor lighting: sky/earth hemisphere bounce + shadow-casting sun + cool rim fill
+const hemiLight = new THREE.HemisphereLight(0x9bd0f5, 0x6b5a42, 0.72);
+scene.add(hemiLight);
+
+const sunLight = new THREE.DirectionalLight(0xfff4dc, 2.55);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.bias = -0.00045;
+sunLight.shadow.normalBias = 0.09;
+scene.add(sunLight);
+scene.add(sunLight.target);
+
+const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.32);
+fillLight.position.set(-140, 90, -160);
 scene.add(fillLight);
+
+function updateSunShadowFrustum(half) {
+  const h = half || currentArenaHalf || 260;
+  sunLight.position.copy(sunDir).multiplyScalar(h * 1.95);
+  sunLight.target.position.set(0, 0, 0);
+  const extent = h * 1.18;
+  sunLight.shadow.camera.left = -extent;
+  sunLight.shadow.camera.right = extent;
+  sunLight.shadow.camera.top = extent;
+  sunLight.shadow.camera.bottom = -extent;
+  sunLight.shadow.camera.near = 20;
+  sunLight.shadow.camera.far = h * 4.8;
+  sunLight.shadow.camera.updateProjectionMatrix();
+}
+updateSunShadowFrustum(currentArenaHalf);
+
+chkShadows.onchange = () => {
+  renderer.shadowMap.enabled = chkShadows.checked;
+  sunLight.castShadow = chkShadows.checked;
+  renderer.shadowMap.needsUpdate = true;
+};
+
+// Procedural micro-detail canvas texture for realistic terrain soil/grass grain
+function createGroundDetailTexture() {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const g = c.getContext('2d');
+  const img = g.createImageData(size, size);
+  let seed = 1337;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let i = 0; i < img.data.length; i += 4) {
+    const n = 226 + Math.floor((rand() - 0.5) * 34);
+    img.data[i] = n;
+    img.data[i + 1] = n;
+    img.data[i + 2] = n;
+    img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  // Subtle organic speckles
+  for (let k = 0; k < 220; k++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const r = 1 + rand() * 3.5;
+    g.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(30,25,20,0.07)';
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(30, 30);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+const groundDetailTex = createGroundDetailTexture();
 
 // Scene layers
 let terrainGroup = new THREE.Group();
 let terrainWire = null;
+let poolUniforms = [];
 scene.add(terrainGroup);
 
 const catapultMeshes = new Map();
@@ -628,8 +805,8 @@ function resize() {
 window.addEventListener('resize', resize);
 
 function setDefaultCamera(half) {
-  const h = half || currentArenaHalf || 160;
-  camera.position.set(0, h * 0.72, h * 1.15);
+  const h = half || currentArenaHalf || 260;
+  camera.position.set(0, h * 0.66, h * 1.08);
   controls.target.set(0, 4, 0);
   controls.update();
 }
@@ -638,20 +815,224 @@ btnResetCam.onclick = () => {
   setDefaultCamera(currentArenaHalf);
 };
 btnTopCam.onclick = () => {
-  const h = currentArenaHalf || 160;
-  camera.position.set(0, h * 1.9, 0.1);
+  const h = currentArenaHalf || 260;
+  camera.position.set(0, h * 1.85, 0.1);
   controls.target.set(0, 0, 0);
   controls.update();
 };
 
+function createLavaPoolMesh(ob) {
+  const uniforms = {
+    uTime: { value: 0 },
+    uSeed: { value: ob.id * 1.73 },
+  };
+  poolUniforms.push(uniforms);
+
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vPos;
+      void main() {
+        vUv = uv;
+        vPos = position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uSeed;
+      varying vec2 vUv;
+      varying vec3 vPos;
+
+      float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+      }
+      float noise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+          mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+      float fbm(vec2 p) {
+        float v = 0.0;
+        float a = 0.5;
+        for (int i = 0; i < 4; i++) {
+          v += a * noise(p);
+          p = p * 2.04 + vec2(1.7, 9.2);
+          a *= 0.5;
+        }
+        return v;
+      }
+
+      void main() {
+        vec2 centered = (vUv - 0.5) * 2.0;
+        float r = length(centered);
+        float t = uTime * 0.42 + uSeed;
+
+        vec2 p = centered * 3.4;
+        float q = fbm(p + vec2(t * 0.35, -t * 0.25));
+        float n = fbm(p + vec2(q * 2.1 - t * 0.2, q * 1.8 + t * 0.3));
+
+        // Molten glowing veins vs cooling dark basalt crust
+        float crust = smoothstep(0.46, 0.72, n + r * 0.22);
+        float pulse = 0.88 + 0.12 * sin(uTime * 2.4 + n * 8.0 + uSeed);
+
+        vec3 coreHot = vec3(1.0, 0.94, 0.58) * 1.35;
+        vec3 magma = vec3(1.0, 0.36, 0.04) * 1.15;
+        vec3 darkCrust = vec3(0.16, 0.06, 0.04);
+
+        vec3 col = mix(coreHot, magma, smoothstep(0.22, 0.54, n));
+        col = mix(col, darkCrust, crust * 0.88);
+        col *= pulse;
+
+        // Fiery rim glow
+        float edgeGlow = smoothstep(0.82, 1.0, r);
+        col = mix(col, vec3(0.22, 0.08, 0.05), edgeGlow * 0.75);
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+
+  const geo = new THREE.CircleGeometry(ob.radius * 1.04, 48);
+  geo.rotateX(-Math.PI / 2);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(ob.x, ob.z, -ob.y);
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+function createWaterPoolMesh(ob) {
+  const uniforms = {
+    uTime: { value: 0 },
+    uSeed: { value: ob.id * 2.31 },
+    uSunDir: { value: sunDir.clone() },
+  };
+  poolUniforms.push(uniforms);
+
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vWorldPos;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uSeed;
+      uniform vec3 uSunDir;
+      varying vec2 vUv;
+      varying vec3 vWorldPos;
+
+      void main() {
+        vec2 c = (vUv - 0.5) * 2.0;
+        float r = length(c);
+        float t = uTime * 1.35 + uSeed;
+
+        // Layered ripples for realistic surface normal perturbation
+        float w1 = sin(vWorldPos.x * 0.55 + t * 1.2) * cos(vWorldPos.z * 0.5 - t * 0.9);
+        float w2 = sin((vWorldPos.x * 0.85 - vWorldPos.z * 0.7) + t * 1.7);
+        float w3 = cos(r * 16.0 - t * 2.0) * (1.0 - r * 0.5);
+        float ripple = (w1 + w2 * 0.6 + w3 * 0.35) * 0.06;
+
+        vec3 N = normalize(vec3(
+          cos(vWorldPos.x * 0.55 + t * 1.2) * 0.08 + cos((vWorldPos.x * 0.85 - vWorldPos.z * 0.7) + t * 1.7) * 0.05,
+          1.0,
+          -sin(vWorldPos.z * 0.5 - t * 0.9) * 0.08 - cos((vWorldPos.x * 0.85 - vWorldPos.z * 0.7) + t * 1.7) * 0.05
+        ));
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        vec3 L = normalize(uSunDir);
+        vec3 H = normalize(L + V);
+
+        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.2);
+        float spec = pow(max(dot(N, H), 0.0), 72.0) * 1.35;
+
+        vec3 deepWater = vec3(0.04, 0.24, 0.42);
+        vec3 shallowWater = vec3(0.14, 0.52, 0.62);
+        vec3 skyReflect = vec3(0.68, 0.84, 0.96);
+
+        vec3 baseCol = mix(deepWater, shallowWater, smoothstep(0.35, 0.95, r));
+        baseCol += vec3(0.06, 0.14, 0.16) * (ripple * 4.0 + 0.5) * 0.25;
+        vec3 col = mix(baseCol, skyReflect, clamp(fresnel * 0.72 + 0.08, 0.0, 0.85));
+        col += vec3(1.0, 0.97, 0.86) * spec;
+
+        // Subtle shoreline foam highlight
+        float foam = smoothstep(0.88, 0.98, r + sin(atan(c.y, c.x) * 7.0 + t) * 0.025);
+        col = mix(col, vec3(0.88, 0.95, 0.98), foam * 0.45);
+
+        float alpha = mix(0.90, 0.58, smoothstep(0.75, 1.0, r));
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+
+  const geo = new THREE.CircleGeometry(ob.radius * 1.04, 48);
+  geo.rotateX(-Math.PI / 2);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(ob.x, ob.z, -ob.y);
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+function addPoolRimRocks(ob) {
+  const isLava = ob.kind === 'lava';
+  const rockMat = new THREE.MeshStandardMaterial({
+    color: isLava ? 0x2b211f : 0x7a766c,
+    roughness: isLava ? 0.95 : 0.78,
+    metalness: 0.05,
+  });
+  const count = Math.max(8, Math.round(ob.radius * 0.65));
+  let s = ob.id * 97 + 13;
+  const rnd = () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+  for (let i = 0; i < count; i++) {
+    const angle = (i / count) * Math.PI * 2 + (rnd() - 0.5) * 0.25;
+    const dist = ob.radius * (1.02 + rnd() * 0.14);
+    const rx = ob.x + Math.cos(angle) * dist;
+    const ry = ob.y + Math.sin(angle) * dist;
+    const sz = 0.85 + rnd() * 1.55;
+    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(sz, 0), rockMat);
+    rock.scale.set(1.2, 0.55 + rnd() * 0.4, 1.0);
+    rock.rotation.set(rnd() * Math.PI, rnd() * Math.PI, rnd() * Math.PI);
+    rock.position.set(rx, ob.z + sz * 0.18, -ry);
+    rock.castShadow = true;
+    rock.receiveShadow = true;
+    terrainGroup.add(rock);
+  }
+}
+
 function buildTerrain3D(t, halfSize) {
-  terrainGroup.clear();
+  for (const child of [...terrainGroup.children]) {
+    if (child.geometry) child.geometry.dispose();
+    if (child.material && child.material !== groundDetailTex) {
+      if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
+      else child.material.dispose();
+    }
+    terrainGroup.remove(child);
+  }
   terrainWire = null;
-  const half = halfSize || 160;
+  poolUniforms = [];
+
+  const half = halfSize || 260;
   if (Math.abs(half - currentArenaHalf) > 1) {
     currentArenaHalf = half;
     setDefaultCamera(half);
   }
+  updateSunShadowFrustum(half);
+
   const span = half * 2;
   const n = (t && t.grid_size >= 2) ? t.grid_size : 21;
   const geo = new THREE.PlaneGeometry(span, span, n - 1, n - 1);
@@ -663,27 +1044,81 @@ function buildTerrain3D(t, halfSize) {
   const maxH = t ? (t.max_height || 0) : 0;
   const spanH = Math.max(0.001, maxH - minH);
   const isFlat = !t || (maxH - minH) < 0.05;
+  const obstacles = (t && Array.isArray(t.obstacles)) ? t.obstacles : [];
+  const cellSize = span / Math.max(1, n - 1);
+
+  const getH = (gRow, col) => {
+    const rClamped = Math.max(0, Math.min(n - 1, gRow));
+    const cClamped = Math.max(0, Math.min(n - 1, col));
+    return (t && t.heights) ? (t.heights[rClamped * n + cClamped] || 0) : 0;
+  };
 
   for (let i = 0; i < pos.count; i++) {
     const col = i % n;
     const rowThree = Math.floor(i / n); // 0 is z = -half (y = +half), n-1 is z = +half (y = -half)
     const gRow = (n - 1) - rowThree;
-    const h = (t && t.heights) ? (t.heights[gRow * n + col] || 0) : 0;
+    const h = getH(gRow, col);
     pos.setY(i, h);
 
-    const norm = isFlat ? 0 : Math.max(0, Math.min(1, (h - minH) / spanH));
+    // World coordinates in Slingo (x, y)
+    const wx = -half + (col / Math.max(1, n - 1)) * span;
+    const wy = -half + (gRow / Math.max(1, n - 1)) * span;
+
+    // Estimate local slope magnitude for rocky cliff shading
+    const dhdx = (getH(gRow, col + 1) - getH(gRow, col - 1)) / (2 * cellSize);
+    const dhdy = (getH(gRow + 1, col) - getH(gRow - 1, col)) / (2 * cellSize);
+    const slope = Math.hypot(dhdx, dhdy);
+
+    const norm = isFlat ? 0.15 : Math.max(0, Math.min(1, (h - minH) / spanH));
     let r, g, b;
-    if (norm < 0.5) {
-      const k = norm * 2;
-      r = (15 + k * 16) / 255;
-      g = (28 + k * 46) / 255;
-      b = (48 + k * 14) / 255;
+    if (norm < 0.45) {
+      // Sunlit lowland meadow grass -> warm olive grass
+      const k = norm / 0.45;
+      r = (76 + k * 42) / 255;
+      g = (118 + k * 24) / 255;
+      b = (64 + k * 14) / 255;
+    } else if (norm < 0.78) {
+      // Mid upland dry grass -> sandy ochre hillside
+      const k = (norm - 0.45) / 0.33;
+      r = (118 + k * 48) / 255;
+      g = (142 - k * 4) / 255;
+      b = (78 + k * 24) / 255;
     } else {
-      const k = (norm - 0.5) * 2;
-      r = (31 + k * 82) / 255;
-      g = (74 + k * 42) / 255;
-      b = (62 + k * 6) / 255;
+      // Highland ridges: sunlit limestone / warm granite
+      const k = (norm - 0.78) / 0.22;
+      r = (166 + k * 28) / 255;
+      g = (138 + k * 34) / 255;
+      b = (102 + k * 42) / 255;
     }
+
+    // Blend rocky grey-brown on steeper slopes
+    const rockFactor = Math.max(0, Math.min(0.75, (slope - 0.18) * 2.2));
+    if (rockFactor > 0) {
+      r = r * (1 - rockFactor) + (126 / 255) * rockFactor;
+      g = g * (1 - rockFactor) + (118 / 255) * rockFactor;
+      b = b * (1 - rockFactor) + (108 / 255) * rockFactor;
+    }
+
+    // Pool shoreline & volcanic rim tinting
+    for (const ob of obstacles) {
+      const dist = Math.hypot(wx - ob.x, wy - ob.y);
+      const rimOuter = ob.radius * 1.42;
+      if (dist < rimOuter) {
+        const tPool = 1 - Math.max(0, Math.min(1, (dist - ob.radius * 0.85) / (rimOuter - ob.radius * 0.85)));
+        if (ob.kind === 'lava') {
+          // Scorched dark volcanic rock & ash around lava crater
+          r = r * (1 - tPool) + (46 / 255) * tPool;
+          g = g * (1 - tPool) + (30 / 255) * tPool;
+          b = b * (1 - tPool) + (28 / 255) * tPool;
+        } else {
+          // Wet sandy / pebble shore around water pool
+          r = r * (1 - tPool) + (148 / 255) * tPool;
+          g = g * (1 - tPool) + (134 / 255) * tPool;
+          b = b * (1 - tPool) + (104 / 255) * tPool;
+        }
+      }
+    }
+
     colors[i * 3] = r;
     colors[i * 3 + 1] = g;
     colors[i * 3 + 2] = b;
@@ -693,20 +1128,46 @@ function buildTerrain3D(t, halfSize) {
 
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.9,
-    metalness: 0.05,
+    map: groundDetailTex,
+    roughness: 0.92,
+    metalness: 0.02,
     flatShading: false,
   });
-  terrainGroup.add(new THREE.Mesh(geo, mat));
+  const terrainMesh = new THREE.Mesh(geo, mat);
+  terrainMesh.receiveShadow = true;
+  terrainMesh.castShadow = true;
+  terrainGroup.add(terrainMesh);
+
+  // Subtle solid earth base skirt under the terrain perimeter
+  const baseGeo = new THREE.BoxGeometry(span + 2, 16, span + 2);
+  const baseMat = new THREE.MeshStandardMaterial({ color: 0x4b4238, roughness: 0.96, metalness: 0.02 });
+  const baseMesh = new THREE.Mesh(baseGeo, baseMat);
+  baseMesh.position.y = minH - 8.2;
+  baseMesh.receiveShadow = true;
+  terrainGroup.add(baseMesh);
+
+  // Render lava pools & water pools
+  for (const ob of obstacles) {
+    if (ob.kind === 'lava') {
+      terrainGroup.add(createLavaPoolMesh(ob));
+      const lavaGlow = new THREE.PointLight(0xff5a14, 18, ob.radius * 2.8, 1.5);
+      lavaGlow.position.set(ob.x, ob.z + 2.8, -ob.y);
+      terrainGroup.add(lavaGlow);
+      addPoolRimRocks(ob);
+    } else if (ob.kind === 'water') {
+      terrainGroup.add(createWaterPoolMesh(ob));
+      addPoolRimRocks(ob);
+    }
+  }
 
   const wireMat = new THREE.MeshBasicMaterial({
-    color: 0x334155,
+    color: 0x1e293b,
     wireframe: true,
     transparent: true,
-    opacity: 0.25,
+    opacity: 0.22,
   });
   terrainWire = new THREE.Mesh(geo, wireMat);
-  terrainWire.position.y = 0.05;
+  terrainWire.position.y = 0.06;
   terrainWire.visible = chkWire.checked;
   terrainGroup.add(terrainWire);
   terrainBuilt = true;
@@ -819,37 +1280,59 @@ function getOrCreateCatapult(name) {
   // Chassis group (rotated by vehicle direction)
   const chassis = new THREE.Group();
   const body = new THREE.Mesh(
-    new THREE.BoxGeometry(4.2, 1.2, 3.0),
-    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6, metalness: 0.3 })
+    new THREE.BoxGeometry(4.4, 1.25, 2.8),
+    new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.52, metalness: 0.38 })
   );
-  body.position.y = 0.7;
+  body.position.y = 0.85;
+  body.castShadow = true;
+  body.receiveShadow = true;
   chassis.add(body);
 
+  // Left & right armored treads/tracks
+  const treadMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85, metalness: 0.25 });
+  const treadGeo = new THREE.BoxGeometry(4.6, 0.72, 0.65);
+  const leftTread = new THREE.Mesh(treadGeo, treadMat);
+  leftTread.position.set(0, 0.36, -1.55);
+  leftTread.castShadow = true;
+  leftTread.receiveShadow = true;
+  chassis.add(leftTread);
+  const rightTread = new THREE.Mesh(treadGeo, treadMat);
+  rightTread.position.set(0, 0.36, 1.55);
+  rightTread.castShadow = true;
+  rightTread.receiveShadow = true;
+  chassis.add(rightTread);
+
   const trim = new THREE.Mesh(
-    new THREE.BoxGeometry(1.0, 0.4, 2.2),
-    new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.25 })
+    new THREE.BoxGeometry(1.1, 0.38, 2.3),
+    new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.25, roughness: 0.4, metalness: 0.3 })
   );
-  trim.position.set(1.5, 1.35, 0);
+  trim.position.set(1.55, 1.55, 0);
+  trim.castShadow = true;
+  trim.receiveShadow = true;
   chassis.add(trim);
   root.add(chassis);
 
   // Independent turret group (yaw by aim_direction)
   const turretYaw = new THREE.Group();
-  turretYaw.position.y = 1.4;
+  turretYaw.position.y = 1.6;
   const dome = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.1, 1.3, 0.8, 16),
-    new THREE.MeshStandardMaterial({ color, roughness: 0.4, metalness: 0.4 })
+    new THREE.CylinderGeometry(1.15, 1.38, 0.85, 18),
+    new THREE.MeshStandardMaterial({ color, roughness: 0.38, metalness: 0.45 })
   );
+  dome.castShadow = true;
+  dome.receiveShadow = true;
   turretYaw.add(dome);
 
   // Barrel pitch group (pitch by aim_elevation around +Z)
   const barrelPitch = new THREE.Group();
   const barrel = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.24, 0.3, 4.2, 10),
-    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.7, roughness: 0.3 })
+    new THREE.CylinderGeometry(0.24, 0.32, 4.4, 12),
+    new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.72, roughness: 0.28 })
   );
   barrel.rotation.z = -Math.PI / 2;
-  barrel.position.x = 2.1;
+  barrel.position.x = 2.2;
+  barrel.castShadow = true;
+  barrel.receiveShadow = true;
   barrelPitch.add(barrel);
   turretYaw.add(barrelPitch);
   root.add(turretYaw);
@@ -949,9 +1432,13 @@ function resetMatchState() {
   packMeshes.clear();
   for (const child of [...terrainGroup.children]) {
     if (child.geometry) child.geometry.dispose();
-    if (child.material) child.material.dispose();
+    if (child.material) {
+      if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
+      else child.material.dispose();
+    }
     terrainGroup.remove(child);
   }
+  poolUniforms = [];
   for (const child of [...trailGroup.children]) {
     if (child.geometry) child.geometry.dispose();
     if (child.material) child.material.dispose();
@@ -1216,7 +1703,8 @@ function renderSidebar(frame) {
       let desc = `[t${f.tick}] `;
       if (ev.type === 'fire') desc += `${ev.actor} fired ${ev.detail}`;
       else if (ev.type === 'hit') desc += `HIT ${ev.target} -${ev.damage} (${ev.detail})`;
-      else if (ev.type === 'destroy') desc += `${ev.target} DESTROYED!`;
+      else if (ev.type === 'lava_damage') desc += `LAVA ${ev.target} -${ev.damage} HP`;
+      else if (ev.type === 'destroy') desc += `${ev.target} DESTROYED${ev.detail === 'lava' ? ' (LAVA)' : '!'} `;
       else if (ev.type === 'shatter') desc += `SHATTER (${ev.detail})`;
       else if (ev.type === 'bounce') desc += `BOUNCE (${ev.detail})`;
       else if (ev.type === 'pickup_energy') desc += `${ev.actor} ENERGY +${ev.damage}`;
@@ -1246,7 +1734,7 @@ function syncScene(frame) {
     obj.chassis.rotation.y = c.direction * Math.PI / 180;
     obj.turretYaw.rotation.y = c.aim_direction * Math.PI / 180;
     obj.barrelPitch.rotation.z = c.aim_elevation * Math.PI / 180;
-    obj.bodyMat.color.setHex(c.alive ? 0x1e293b : 0x451a1a);
+    obj.bodyMat.color.setHex(c.alive ? 0x334155 : 0x451a1a);
     obj.labelMat.opacity = c.alive ? 1.0 : 0.45;
     const totalAmmo = c.plumbum_count + c.stone_count + (c.loaded ? 1 : 0);
     const ammoText = `铅${c.plumbum_count} 石${c.stone_count}${c.loaded ? '+1' : ''}`;
@@ -1265,6 +1753,8 @@ function syncScene(frame) {
     let mesh = ballMeshes.get(b.id);
     if (!mesh) {
       mesh = new THREE.Mesh(b.material === 'plumbum' ? pbGeo : stoneGeo, b.material === 'plumbum' ? pbMat : stoneMat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
       scene.add(mesh);
       ballMeshes.set(b.id, mesh);
     }
@@ -1282,6 +1772,7 @@ function syncScene(frame) {
     let mesh = packMeshes.get(ep.id);
     if (!mesh) {
       mesh = new THREE.Mesh(packGeo, packMat);
+      mesh.castShadow = true;
       scene.add(mesh);
       packMeshes.set(ep.id, mesh);
     }
@@ -1338,7 +1829,9 @@ function syncScene(frame) {
       if (ev.type === 'scan' || ev.type === 'fire') continue;
       const color = ev.type === 'hit' || ev.type === 'destroy'
         ? 0xf87171
-        : (ev.type === 'shatter' ? 0xfbbf24 : (ev.type === 'pickup_energy' ? 0x34d399 : 0x38bdf8));
+        : (ev.type === 'lava_damage'
+          ? 0xf97316
+          : (ev.type === 'shatter' ? 0xfbbf24 : (ev.type === 'pickup_energy' ? 0x34d399 : 0x38bdf8)));
       const radius = 1.2 + age * 0.9;
       const geo = new THREE.SphereGeometry(radius, 12, 12);
       const mat = new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: alpha });
@@ -1408,6 +1901,10 @@ function animate(now) {
     syncScene(frame);
     renderSidebar(frame);
     lastRenderedIdx = curIdx;
+  }
+  const elapsedSec = now * 0.001;
+  for (const u of poolUniforms) {
+    u.uTime.value = elapsedSec;
   }
   for (const mesh of packMeshes.values()) {
     if (mesh.visible) {

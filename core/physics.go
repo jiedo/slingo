@@ -93,6 +93,9 @@ func (self *Ground) Update_ground() {
 
 	// 6. Catapult touch-collects map energy packs
 	self.resolveEnergyPackPickups()
+
+	// 7. Apply terrain pool hazards (lava damage)
+	self.resolveTerrainHazards()
 }
 
 func (self *Ground) updateCatapultPhysics(cata *Catapult, dt float64) {
@@ -453,6 +456,55 @@ func (self *Ground) resolveEnergyPackPickups() {
 				Damage: gained,
 			})
 			break
+		}
+	}
+}
+
+func (self *Ground) resolveTerrainHazards() {
+	if self.terrain == nil {
+		return
+	}
+	for _, cata := range self.catapults {
+		if cata == nil || !cata.IsAlive() {
+			continue
+		}
+		cata.mu.Lock()
+		if !cata.alive {
+			cata.mu.Unlock()
+			continue
+		}
+		pos := cata.pos
+		ob := self.terrain.ObstacleAt(pos.X, pos.Y)
+		if ob == nil || ob.Kind != ObstacleLava {
+			cata.mu.Unlock()
+			continue
+		}
+		dmg := LavaDamagePerTick
+		if dmg < 1 {
+			dmg = 1
+		}
+		cata.life -= dmg
+		remainingLife := cata.life
+		cataName := cata.name
+		cata.mu.Unlock()
+
+		glog.Infof("[tick %d] LAVA! %s took %d burn damage (life=%d)", self.tick, cataName, dmg, remainingLife)
+		self.recordEvent(FrameEvent{
+			Type:   "lava_damage",
+			Target: cataName,
+			Pos:    toVec3(pos),
+			Damage: dmg,
+			Detail: "lava",
+		})
+		if remainingLife <= 0 {
+			glog.Infof("[tick %d] %s destroyed by lava!", self.tick, cataName)
+			self.recordEvent(FrameEvent{
+				Type:   "destroy",
+				Target: cataName,
+				Pos:    toVec3(pos),
+				Detail: "lava",
+			})
+			cata.kill()
 		}
 	}
 }

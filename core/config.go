@@ -13,8 +13,8 @@ const (
 	Gravity           float64 = 9.8   // m/s^2
 	GroundFriction    float64 = 0.3   // baseline ground friction coefficient
 	AirDrag           float64 = 0.02  // aerodynamic drag coefficient
-	ArenaHalfSize     float64 = 160.0 // arena spans [-ArenaHalfSize, ArenaHalfSize] on X and Y
-	TerrainGridSize   int     = 51    // terrain snapshot sample resolution (51x51)
+	ArenaHalfSize     float64 = 260.0 // arena spans [-ArenaHalfSize, ArenaHalfSize] on X and Y
+	TerrainGridSize   int     = 81    // terrain snapshot sample resolution (81x81)
 	MaxWindSpeed      float64 = 8.0   // max horizontal wind speed (m/s)
 	WindChangeRate    float64 = 0.25  // per-tick wind speed drift amplitude
 	SlopeGravityScale float64 = 0.25  // gravity scale along terrain slope (felt on hills without stalling)
@@ -58,11 +58,20 @@ const (
 
 // Map energy packs defaults
 const (
-	DefaultEnergyPackCount        int     = 9
-	DefaultEnergyPackMax          int     = 12
+	DefaultEnergyPackCount        int     = 12
+	DefaultEnergyPackMax          int     = 16
 	DefaultEnergyPackAmount       int     = 20
 	DefaultEnergyPackRespawnTicks int     = 80
 	EnergyPackRadius              float64 = 1.5
+)
+
+// Terrain obstacle pools (lava & water)
+const (
+	DefaultLavaPoolCount  int     = 4
+	DefaultWaterPoolCount int     = 4
+	LavaDamagePerTick     int     = 2    // HP lost per tick while inside a lava pool
+	LavaFrictionBonus     float64 = 0.35 // viscous magma drag bonus
+	WaterFrictionBonus    float64 = 0.85 // water drag bonus slowing vehicles
 )
 
 // Energy & damage scaling

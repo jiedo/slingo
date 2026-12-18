@@ -47,12 +47,23 @@ type FrameEvent struct {
 	Detail    string       `json:"detail,omitempty"`
 }
 
+type ObstacleSnapshot struct {
+	ID     int     `json:"id"`
+	Kind   string  `json:"kind"` // "lava" or "water"
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Z      float64 `json:"z"`      // liquid surface height
+	Radius float64 `json:"radius"` // pool radius
+	Depth  float64 `json:"depth"`  // basin depth
+}
+
 type TerrainSnapshot struct {
-	GridSize  int       `json:"grid_size"`
-	MinHeight float64   `json:"min_height"`
-	MaxHeight float64   `json:"max_height"`
-	Heights   []float64 `json:"heights"`
-	Frictions []float64 `json:"frictions"`
+	GridSize  int                `json:"grid_size"`
+	MinHeight float64            `json:"min_height"`
+	MaxHeight float64            `json:"max_height"`
+	Heights   []float64          `json:"heights"`
+	Frictions []float64          `json:"frictions"`
+	Obstacles []ObstacleSnapshot `json:"obstacles,omitempty"`
 }
 
 type EnergyPackSnapshot struct {

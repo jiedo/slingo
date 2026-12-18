@@ -123,9 +123,26 @@ func (self *Ground) SpawnEnergyPack(pos ui.Vector, amount int) *EnergyPack {
 
 func (self *Ground) spawnRandomEnergyPack() *EnergyPack {
 	span := self.halfSize * 0.78
-	x := (self.rng.Float64()*2.0 - 1.0) * span
-	y := (self.rng.Float64()*2.0 - 1.0) * span
+	var x, y float64
+	for attempt := 0; attempt < 25; attempt++ {
+		x = (self.rng.Float64()*2.0 - 1.0) * span
+		y = (self.rng.Float64()*2.0 - 1.0) * span
+		if ob := self.ObstacleAt(x, y); ob == nil || ob.Kind != ObstacleLava {
+			break
+		}
+	}
 	return self.SpawnEnergyPack(ui.Vector{X: x, Y: y}, self.energyPackAmount)
+}
+
+func (self *Ground) ObstacleAt(x, y float64) *TerrainObstacle {
+	if self.terrain == nil {
+		return nil
+	}
+	return self.terrain.ObstacleAt(x, y)
+}
+
+func (self *Ground) Terrain() *Terrain {
+	return self.terrain
 }
 
 func (self *Ground) HeightAt(x, y float64) float64 {
@@ -180,20 +197,43 @@ func (self *Ground) New_catapult() (cata *Catapult) {
 
 // New_catapult_at spawns a catapult evenly spaced around a ring when total > 0.
 func (self *Ground) New_catapult_at(idx, total int) (cata *Catapult) {
-	spawnRadius := 38.0
+	spawnRadius := 65.0
+	if self.halfSize > 0 && spawnRadius > self.halfSize*0.45 {
+		spawnRadius = self.halfSize * 0.45
+	}
 	var angle float64
 	if total > 0 {
 		angle = float64(idx) * (2.0 * math.Pi / float64(total))
 	} else {
-		spawnRadius = 30.0
+		spawnRadius = 50.0
 		angle = float64(idx) * math.Pi
 		if idx >= 2 {
 			angle = float64(idx) * (2.0 * math.Pi / 6.0)
 		}
 	}
+	spawnX := spawnRadius * math.Cos(angle)
+	spawnY := spawnRadius * math.Sin(angle)
+
+	// Ensure catapults do not spawn inside a lava or water pool
+	if self.terrain != nil {
+		for attempt := 0; attempt < 24; attempt++ {
+			if ob := self.terrain.ObstacleAt(spawnX, spawnY); ob == nil {
+				break
+			}
+			// Nudge outward along spawn angle or rotate slightly
+			r := spawnRadius + float64((attempt/4)+1)*14.0
+			a := angle + float64(attempt%4)*0.18
+			if r > self.halfSize*0.82 {
+				r = self.halfSize * 0.82
+			}
+			spawnX = r * math.Cos(a)
+			spawnY = r * math.Sin(a)
+		}
+	}
+
 	spawnPos := ui.Vector{
-		X: spawnRadius * math.Cos(angle),
-		Y: spawnRadius * math.Sin(angle),
+		X: spawnX,
+		Y: spawnY,
 		Z: 0,
 	}
 	spawnPos.Z = self.HeightAt(spawnPos.X, spawnPos.Y)
