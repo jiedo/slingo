@@ -21,15 +21,17 @@ const (
 
 // ActionRequest represents a one-shot player command (fire, reload, pick_up, etc.).
 type ActionRequest struct {
-	Name       string  `json:"name"`
-	Speed      float64 `json:"speed,omitempty"`
-	Material   string  `json:"material,omitempty"`
-	Number     int     `json:"number,omitempty"`
-	LifePoint  int     `json:"life_point,omitempty"`
-	AutoReload *bool   `json:"auto_reload,omitempty"`
-	Direction  float64 `json:"direction,omitempty"`
-	Scope      float64 `json:"scope,omitempty"`
-	Distance   float64 `json:"distance,omitempty"`
+	Name         string   `json:"name"`
+	Speed        float64  `json:"speed,omitempty"`
+	Material     string   `json:"material,omitempty"`
+	Number       int      `json:"number,omitempty"`
+	LifePoint    int      `json:"life_point,omitempty"`
+	AutoReload   *bool    `json:"auto_reload,omitempty"`
+	AimDirection *float64 `json:"aim_direction,omitempty"`
+	AimElevation *float64 `json:"aim_elevation,omitempty"`
+	Direction    float64  `json:"direction,omitempty"`
+	Scope        float64  `json:"scope,omitempty"`
+	Distance     float64  `json:"distance,omitempty"`
 }
 
 // InputPayload carries continuous control state (overwritten) and discrete actions (queued).
@@ -308,16 +310,34 @@ func (b *HumanBot) executeAction(commandChan chan ui.Command, act ActionRequest)
 		if speed > core.MaxFireSpeed {
 			speed = core.MaxFireSpeed
 		}
-		// Apply any pending aim update right before firing so the shot goes where the player aims
-		if dir, elev, ok := b.takeAimDelta(); ok {
-			res, alive := b.sendCmd(commandChan, "aim", ui.ParaAim{Direction: dir, Elevation: elev})
+		// Apply exact aim right before firing (prefer explicit action aim, fallback to desired aim with tight precision)
+		var targetDir, targetElev float64
+		needAim := false
+		b.mu.Lock()
+		if act.AimDirection != nil && act.AimElevation != nil {
+			targetDir = normalizeAngle(*act.AimDirection)
+			targetElev = clampFloat(*act.AimElevation, 0.0, 89.0)
+			if !b.hasSentAim || shortestAngleDiff(targetDir, b.lastSentAimDir) >= 0.15 || math.Abs(targetElev-b.lastSentAimElev) >= 0.15 {
+				needAim = true
+			}
+		} else if b.hasAimDesired {
+			targetDir = b.desiredAimDir
+			targetElev = b.desiredAimElev
+			if !b.hasSentAim || shortestAngleDiff(targetDir, b.lastSentAimDir) >= 0.15 || math.Abs(targetElev-b.lastSentAimElev) >= 0.15 {
+				needAim = true
+			}
+		}
+		b.mu.Unlock()
+
+		if needAim {
+			res, alive := b.sendCmd(commandChan, "aim", ui.ParaAim{Direction: targetDir, Elevation: targetElev})
 			if !alive {
 				return false
 			}
 			if okBool, _ := res.(bool); okBool {
 				b.mu.Lock()
-				b.lastSentAimDir = dir
-				b.lastSentAimElev = elev
+				b.lastSentAimDir = targetDir
+				b.lastSentAimElev = targetElev
 				b.hasSentAim = true
 				b.mu.Unlock()
 			}

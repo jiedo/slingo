@@ -21,6 +21,147 @@
     return r;
   }
 
+  function signedAngleDiff(a, b) {
+    let d = (a - b) % 360;
+    if (d > 180) d -= 360;
+    if (d <= -180) d += 360;
+    return d;
+  }
+
+  function sampleTerrainHeight(terrain, halfSize, x, y) {
+    if (!terrain || !Array.isArray(terrain.heights) || !terrain.grid_size) return 0;
+    const n = terrain.grid_size;
+    const half = halfSize || 260;
+    const u = clamp((x + half) / (2 * half), 0, 1) * (n - 1);
+    const v = clamp((y + half) / (2 * half), 0, 1) * (n - 1);
+    const i0 = Math.floor(u), j0 = Math.floor(v);
+    const i1 = Math.min(n - 1, i0 + 1), j1 = Math.min(n - 1, j0 + 1);
+    const fu = u - i0, fv = v - j0;
+    const h00 = terrain.heights[j0 * n + i0] || 0;
+    const h10 = terrain.heights[j0 * n + i1] || 0;
+    const h01 = terrain.heights[j1 * n + i0] || 0;
+    const h11 = terrain.heights[j1 * n + i1] || 0;
+    return (h00 * (1 - fu) + h10 * fu) * (1 - fv) + (h01 * (1 - fu) + h11 * fu) * fv;
+  }
+
+  /**
+   * Simulates a projectile under exact Slingo physics (dt=0.1, g=9.8, airDrag=0.02, wind)
+   * until it crosses horizontal distance targetDist along baseDirRad.
+   */
+  function simulateBallisticToDist(mx, my, mz, dirDeg, elevDeg, speed, wind, targetDist, baseDirRad) {
+    const dirRad = (dirDeg * Math.PI) / 180;
+    const elevRad = (elevDeg * Math.PI) / 180;
+    const cosE = Math.cos(elevRad);
+    let x = mx, y = my, z = mz + 1.0;
+    let vx = speed * cosE * Math.cos(dirRad);
+    let vy = speed * cosE * Math.sin(dirRad);
+    let vz = speed * Math.sin(elevRad);
+    const wx = (wind && wind.x) || 0;
+    const wy = (wind && wind.y) || 0;
+    const wz = (wind && wind.z) || 0;
+    const fwdX = Math.cos(baseDirRad), fwdY = Math.sin(baseDirRad);
+    const rightX = Math.sin(baseDirRad), rightY = -Math.cos(baseDirRad); // CW right
+    const dt = 0.1, g = 9.8, drag = 0.02;
+
+    let prevAlong = 0, prevZ = z, prevLat = 0, prevT = 0;
+    for (let step = 1; step <= 110; step++) {
+      vx += -drag * (vx - wx) * dt;
+      vy += -drag * (vy - wy) * dt;
+      vz += (-drag * (vz - wz) - g) * dt;
+      x += vx * dt;
+      y += vy * dt;
+      z += vz * dt;
+      const dx = x - mx, dy = y - my;
+      const along = dx * fwdX + dy * fwdY;
+      const lat = dx * rightX + dy * rightY;
+      const t = step * dt;
+      if (along >= targetDist) {
+        const frac = (targetDist - prevAlong) / Math.max(1e-5, along - prevAlong);
+        return {
+          reached: true,
+          zAtDist: prevZ + (z - prevZ) * frac,
+          lateralErr: prevLat + (lat - prevLat) * frac,
+          time: prevT + (t - prevT) * frac,
+        };
+      }
+      prevAlong = along; prevZ = z; prevLat = lat; prevT = t;
+      if (z < mz - 60) break;
+    }
+    return { reached: false, zAtDist: -999, lateralErr: prevLat, time: prevT };
+  }
+
+  /**
+   * Solves exact (aim_direction, aim_elevation, fire_speed) to hit a moving target with wind compensation.
+   */
+  function solveBallisticShot(mine, target, wind, terrain, halfSize) {
+    const mx = mine.pos.x, my = mine.pos.y, mz = mine.pos.z;
+    const tvx = (target.speed && target.speed.x) || 0;
+    const tvy = (target.speed && target.speed.y) || 0;
+    const half = halfSize || 260;
+
+    let estTime = Math.hypot(target.pos.x - mx, target.pos.y - my) / 42;
+    let aimX = target.pos.x, aimY = target.pos.y, aimZ = target.pos.z;
+    let bestDir = 0, bestElev = 30, bestSpeed = 45, inRange = false, dist = 0;
+
+    for (let leadPass = 0; leadPass < 2; leadPass++) {
+      const leadT = Math.min(2.6, estTime * 0.82);
+      aimX = clamp(target.pos.x + tvx * leadT, -half * 0.96, half * 0.96);
+      aimY = clamp(target.pos.y + tvy * leadT, -half * 0.96, half * 0.96);
+      aimZ = terrain ? sampleTerrainHeight(terrain, half, aimX, aimY) : target.pos.z;
+
+      const dx = aimX - mx, dy = aimY - my;
+      dist = Math.max(2.0, Math.hypot(dx, dy));
+      const dz = (aimZ + 0.85) - (mz + 1.0);
+      const baseDirRad = Math.atan2(dy, dx);
+      const baseDirDeg = normDeg((baseDirRad * 180) / Math.PI);
+
+      // Choose elevation: flatter & faster up close, higher arc at long distance / uphill
+      const slopeDeg = (Math.atan2(Math.max(0, dz), Math.max(8, dist)) * 180) / Math.PI;
+      bestElev = clamp(15 + dist * 0.14 + slopeDeg * 0.85, 14, 48);
+
+      // Binary search speed in [14, 75]
+      let lo = 14, hi = MAX_FIRE_SPEED;
+      const targetZ = aimZ + 0.85;
+      let sim = simulateBallisticToDist(mx, my, mz, baseDirDeg, bestElev, hi, wind, dist, baseDirRad);
+      if (!sim.reached || sim.zAtDist < targetZ - 1.5) {
+        // Try higher optimal range angle (43 deg) before declaring out of range
+        bestElev = 43;
+        sim = simulateBallisticToDist(mx, my, mz, baseDirDeg, bestElev, hi, wind, dist, baseDirRad);
+        inRange = sim.reached && sim.zAtDist >= targetZ - 2.0;
+        bestSpeed = hi;
+      } else {
+        inRange = true;
+        for (let iter = 0; iter < 12; iter++) {
+          const mid = (lo + hi) * 0.5;
+          const s = simulateBallisticToDist(mx, my, mz, baseDirDeg, bestElev, mid, wind, dist, baseDirRad);
+          if (s.reached && s.zAtDist >= targetZ) {
+            hi = mid;
+            sim = s;
+          } else {
+            lo = mid;
+          }
+        }
+        bestSpeed = hi;
+      }
+
+      // Compensate wind lateral drift
+      const latDeg = (Math.atan2(sim.lateralErr, Math.max(4, dist)) * 180) / Math.PI;
+      bestDir = normDeg(baseDirDeg + latDeg);
+      estTime = sim.time || estTime;
+    }
+
+    return {
+      dir: bestDir,
+      elev: bestElev,
+      speed: clamp(bestSpeed, MIN_FIRE_SPEED, MAX_FIRE_SPEED),
+      dist,
+      flightTime: estTime,
+      inRange,
+      target,
+      aimPoint: { x: aimX, y: aimY, z: aimZ },
+    };
+  }
+
   function applyDeadzone(v, dz = DEADZONE) {
     const av = Math.abs(v);
     if (av < dz) return 0;
@@ -47,7 +188,13 @@
 
       this.driveMode = 'arcade'; // 'arcade' | 'tank'
       this.cameraMode = 'free';  // 'free' | 'follow'
+      this.scopeEnabled = true;  // First-person gunner auto-aim scope (optional / toggleable)
       this.preferredAmmo = 'stone';
+
+      this.terrain = null;
+      this.arenaHalf = 260;
+      this.lockedSolution = null;
+      this.scopeProjectedTargets = [];
 
       this.leftForce = 0;
       this.rightForce = 0;
@@ -78,6 +225,10 @@
 
       this._rafId = null;
       this._lastFrameTs = performance.now();
+      this._dockRoot = null;
+      this._scopeRoot = null;
+      this._scopeCanvas = null;
+      this._scopeCtx = null;
       this._hudRoot = null;
 
       this._bindEvents();
@@ -137,6 +288,8 @@
             this.flashStatus('修复生命 +10');
           } else if (code === 'KeyC') {
             this.toggleCameraMode();
+          } else if (code === 'KeyV') {
+            this.toggleScope();
           }
         }
       });
@@ -182,6 +335,13 @@
       this._renderHUD();
     }
 
+    toggleScope() {
+      this.scopeEnabled = !this.scopeEnabled;
+      this.flashStatus(this.scopeEnabled ? '第一人称自动瞄准镜: 开启' : '第一人称自动瞄准镜: 关闭（手动瞄准）');
+      this._renderHUD();
+      this._renderGunnerScope(this.lastSnap, this.getMyCatapult(this.lastSnap));
+    }
+
     toggleDriveMode() {
       this.driveMode = this.driveMode === 'arcade' ? 'tank' : 'arcade';
       this.flashStatus(this.driveMode === 'arcade' ? '驾驶: 单摇杆街机' : '驾驶: 双摇杆坦克');
@@ -197,15 +357,17 @@
 
     _beginCharge() {
       if (!this.playerId || !this.alive) return;
+      // In Auto-Aim Scope mode with a locked enemy, fire immediately on trigger press!
+      if (this.scopeEnabled && this.lockedSolution) {
+        this._fireLockedOrManual(true);
+        return;
+      }
       this.charging = true;
       this.chargeStartTs = performance.now();
       this.chargeSpeed = MIN_FIRE_SPEED;
     }
 
-    _releaseChargeFire() {
-      if (!this.charging) return;
-      this.charging = false;
-      const heldMs = performance.now() - this.chargeStartTs;
+    _fireLockedOrManual(fromAutoLock) {
       const mine = this.getMyCatapult(this.lastSnap);
       if (mine && !mine.loaded && mine.stone_count === 0 && mine.plumbum_count === 0) {
         this.flashStatus('弹药耗尽！靠近地面炮弹按 A / F 拾取', 2600);
@@ -215,7 +377,27 @@
         this.flashStatus('能量不足，无法发射！请拾取绿色能量包', 2600);
         return;
       }
-      // Quick tap (<150ms) fires at lastFireSpeed (default 45 m/s); hold charges 18..75 m/s
+
+      if (fromAutoLock && this.scopeEnabled && this.lockedSolution) {
+        const sol = this.lockedSolution;
+        if (!sol.inRange) {
+          this.flashStatus(`目标 ${sol.target.name} 超出射程 (${sol.dist.toFixed(0)}m)，请靠近后再射`, 2400);
+        }
+        this.aimElev = clamp(sol.elev, 5, 85);
+        this.lastFireSpeed = sol.speed;
+        this.enqueueAction({
+          name: 'fire',
+          speed: Number(sol.speed.toFixed(1)),
+          aim_direction: Number(sol.dir.toFixed(2)),
+          aim_elevation: Number(sol.elev.toFixed(2)),
+          material: this.preferredAmmo,
+          auto_reload: true,
+        });
+        this.flashStatus(`🎯 自动锁定发射 → ${sol.target.name} (${sol.dist.toFixed(0)}m)`);
+        return;
+      }
+
+      const heldMs = performance.now() - this.chargeStartTs;
       const spd = heldMs < 150
         ? clamp(this.lastFireSpeed, MIN_FIRE_SPEED, MAX_FIRE_SPEED)
         : clamp(this.chargeSpeed, MIN_FIRE_SPEED, MAX_FIRE_SPEED);
@@ -227,6 +409,12 @@
         auto_reload: true,
       });
       this.flashStatus(`发射! 初速 ${spd.toFixed(0)} m/s`);
+    }
+
+    _releaseChargeFire() {
+      if (!this.charging) return;
+      this.charging = false;
+      this._fireLockedOrManual(false);
     }
 
     enqueueAction(act) {
@@ -301,6 +489,8 @@
       this.charging = false;
       this.leftForce = 0;
       this.rightForce = 0;
+      this.terrain = null;
+      this.lockedSolution = null;
       // Keep playerId empty until auto-bound from snapshot or new spawn
       this.playerId = '';
       this.playerName = '';
@@ -326,6 +516,8 @@
     onFrame(frame) {
       if (!frame) return;
       this.lastSnap = frame;
+      if (frame.terrain) this.terrain = frame.terrain;
+      if (frame.arena_half_size) this.arenaHalf = frame.arena_half_size;
 
       // Auto-bind to the first human catapult if a match started with human_players
       if (!this.playerId && Array.isArray(frame.catapults)) {
@@ -347,11 +539,46 @@
         this.alive = false;
       }
 
+      this._updateAutoLock(frame, mine);
+
       if (frame.tick !== this.lastProcessedTick) {
         this.lastProcessedTick = frame.tick;
         this._triggerHapticsFromEvents(frame);
       }
       this._renderHUD();
+      this._renderGunnerScope(frame, mine);
+    }
+
+    _updateAutoLock(frame, mine) {
+      if (!this.scopeEnabled || !mine || !mine.alive || !frame || !Array.isArray(frame.catapults)) {
+        this.lockedSolution = null;
+        return;
+      }
+      const LOCK_CONE_DEG = 14.0;
+      let bestTarget = null;
+      let bestAbsYaw = LOCK_CONE_DEG;
+
+      for (const c of frame.catapults) {
+        if (!c || !c.alive || c.name === mine.name || (this.playerId && c.player_id === this.playerId)) continue;
+        const dx = c.pos.x - mine.pos.x;
+        const dy = c.pos.y - mine.pos.y;
+        const bearing = normDeg((Math.atan2(dy, dx) * 180) / Math.PI);
+        const absYaw = Math.abs(signedAngleDiff(bearing, this.aimDir));
+        if (absYaw <= bestAbsYaw) {
+          bestAbsYaw = absYaw;
+          bestTarget = c;
+        }
+      }
+
+      if (bestTarget) {
+        const sol = solveBallisticShot(mine, bestTarget, frame.wind, this.terrain, this.arenaHalf);
+        this.lockedSolution = sol;
+        // Keep HUD/trajectory preview synced with the auto-solved elevation & speed
+        this.aimElev = clamp(sol.elev, 5, 85);
+        this.lastFireSpeed = sol.speed;
+      } else {
+        this.lockedSolution = null;
+      }
     }
 
     _getActiveGamepad() {
@@ -443,6 +670,10 @@
         // Select/Back button (8): toggle camera mode
         if (justPressed(8)) {
           this.toggleCameraMode();
+        }
+        // LT/L2 (6) or R3 (11): toggle first-person auto-aim scope
+        if (justPressed(6) || justPressed(11)) {
+          this.toggleScope();
         }
 
         if (this.playerId && this.alive) {
@@ -548,6 +779,11 @@
       if (this.charging && this._hudRoot) {
         this._updateChargeBarOnly();
       }
+      if (this.scopeEnabled && this.playerId && this.lastSnap) {
+        const mine = this.getMyCatapult(this.lastSnap);
+        this._updateAutoLock(this.lastSnap, mine);
+        this._renderGunnerScope(this.lastSnap, mine);
+      }
     }
 
     async _sendInput(immediate) {
@@ -590,9 +826,13 @@
       const mine = this.getMyCatapult(frame);
       if (!mine || !mine.alive) return null;
 
-      const speed = this.charging ? this.chargeSpeed : this.lastFireSpeed;
-      const dirRad = (this.aimDir * Math.PI) / 180;
-      const elevRad = (this.aimElev * Math.PI) / 180;
+      const speed = this.charging
+        ? this.chargeSpeed
+        : (this.scopeEnabled && this.lockedSolution ? this.lockedSolution.speed : this.lastFireSpeed);
+      const useDir = (this.scopeEnabled && this.lockedSolution) ? this.lockedSolution.dir : this.aimDir;
+      const useElev = (this.scopeEnabled && this.lockedSolution) ? this.lockedSolution.elev : this.aimElev;
+      const dirRad = (useDir * Math.PI) / 180;
+      const elevRad = (useElev * Math.PI) / 180;
       const cosE = Math.cos(elevRad);
 
       let x = mine.pos.x;
@@ -619,7 +859,9 @@
         y += vy * dt;
         z += vz * dt;
 
-        const groundZ = typeof heightAtFn === 'function' ? heightAtFn(x, y) : 0;
+        const groundZ = typeof heightAtFn === 'function'
+          ? heightAtFn(x, y)
+          : sampleTerrainHeight(this.terrain, this.arenaHalf, x, y);
         if (z <= groundZ) {
           pts.push({ x, y, z: groundZ });
           return { points: pts, landing: { x, y, z: groundZ }, speed, charging: this.charging };
@@ -635,9 +877,40 @@
         const style = document.createElement('style');
         style.id = 'slingo-player-hud-style';
         style.textContent = `
+          .player-left-dock {
+            position: absolute; left: 12px; top: 12px; bottom: 12px; z-index: 14;
+            width: clamp(290px, 25vw, 400px);
+            display: flex; flex-direction: column; justify-content: flex-end; gap: 10px;
+            pointer-events: none;
+          }
+          .gunner-scope {
+            pointer-events: auto;
+            background: rgba(6, 15, 22, 0.92);
+            border: 1.5px solid rgba(34, 197, 94, 0.55);
+            border-radius: 10px; overflow: hidden;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), inset 0 0 24px rgba(16, 185, 129, 0.12);
+            display: none; flex-direction: column;
+            backdrop-filter: blur(8px);
+            user-select: none;
+          }
+          .gunner-scope.visible { display: flex; }
+          .gs-head {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 6px 10px; background: rgba(15, 23, 42, 0.92);
+            border-bottom: 1px solid rgba(34, 197, 94, 0.28);
+            font-size: 11px; color: #86efac; font-weight: 700; letter-spacing: 0.3px;
+          }
+          .gs-canvas-wrap { position: relative; width: 100%; height: 228px; cursor: crosshair; }
+          .gs-canvas { width: 100%; height: 100%; display: block; }
+          .gs-foot {
+            display: flex; align-items: center; justify-content: space-between; gap: 6px;
+            padding: 5px 10px; background: rgba(10, 18, 28, 0.94);
+            border-top: 1px solid rgba(34, 197, 94, 0.22);
+            font-size: 10.5px; color: #94a3b8;
+          }
           .player-hud {
-            position: absolute; left: 12px; bottom: 12px; z-index: 12;
-            width: 310px; background: rgba(15, 23, 42, 0.88);
+            pointer-events: auto;
+            width: 100%; background: rgba(15, 23, 42, 0.88);
             border: 1px solid rgba(56, 189, 248, 0.45);
             border-radius: 10px; padding: 10px 12px;
             color: #e2e8f0; font-size: 12px;
@@ -658,9 +931,10 @@
           .ph-btn:hover { background: #334155; }
           .ph-btn.primary { background: #0284c7; border-color: #0284c7; color: #fff; font-weight: 600; }
           .ph-btn.primary:hover { background: #0369a1; }
+          .ph-btn.active { background: #14532d; border-color: #22c55e; color: #86efac; }
           .ph-btn.danger { background: #7f1d1d; border-color: #991b1b; color: #fecaca; }
           .ph-body { margin-top: 8px; display: flex; flex-direction: column; gap: 7px; }
-          .ph-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: #cbd5e1; }
+          .ph-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; color: #cbd5e1; }
           .ph-bar { height: 7px; background: #0f172a; border-radius: 4px; overflow: hidden; flex: 1; border: 1px solid #334155; }
           .ph-fill { height: 100%; transition: width 0.06s linear; }
           .ph-fill.hp { background: linear-gradient(90deg, #ef4444, #22c55e); }
@@ -674,11 +948,349 @@
         document.head.appendChild(style);
       }
 
-      const el = document.createElement('div');
-      el.className = 'player-hud';
-      parentEl.appendChild(el);
-      this._hudRoot = el;
+      const dock = document.createElement('div');
+      dock.className = 'player-left-dock';
+
+      const scope = document.createElement('div');
+      scope.className = 'gunner-scope';
+      scope.innerHTML = `
+        <div class="gs-head">
+          <span>🎯 第一人称炮手瞄准镜 (AUTO-AIM)</span>
+          <button class="ph-btn" data-scope-close="1" title="关闭瞄准镜 (V / LT)">关闭</button>
+        </div>
+        <div class="gs-canvas-wrap">
+          <canvas class="gs-canvas"></canvas>
+        </div>
+        <div class="gs-foot">
+          <span>右摇杆/方向键/点击搜敌 · 准心对准自动锁定</span>
+          <span style="color:#4ade80">RT/RB 一键击中</span>
+        </div>
+      `;
+      scope.querySelector('[data-scope-close]').onclick = () => this.toggleScope();
+      const scopeCanvas = scope.querySelector('.gs-canvas');
+
+      // Allow clicking/dragging inside the scope to pan or snap onto an enemy
+      scopeCanvas.addEventListener('click', (e) => {
+        if (!this.playerId || !this.alive) return;
+        const rect = scopeCanvas.getBoundingClientRect();
+        const cx = e.clientX - rect.left;
+        const cy = e.clientY - rect.top;
+        // If clicked near a projected enemy, snap directly to it
+        let clickedEnemy = null;
+        let bestD = 26;
+        for (const t of this.scopeProjectedTargets) {
+          const d = Math.hypot(cx - t.sx, cy - t.sy);
+          if (d < bestD) {
+            bestD = d;
+            clickedEnemy = t;
+          }
+        }
+        if (clickedEnemy) {
+          this.aimDir = clickedEnemy.bearing;
+          this._updateAutoLock(this.lastSnap, this.getMyCatapult(this.lastSnap));
+          this._sendInput(true);
+          this.flashStatus(`已瞄准目标: ${clickedEnemy.name}`);
+        } else {
+          // Pan crosshair toward clicked X inside 76-deg FOV
+          const hfov = 76;
+          const relYaw = -((cx - rect.width * 0.5) / (rect.width * 0.5)) * (hfov * 0.5);
+          this.aimDir = normDeg(this.aimDir + relYaw);
+          this._sendInput(true);
+        }
+      });
+
+      const hud = document.createElement('div');
+      hud.className = 'player-hud';
+
+      dock.appendChild(scope);
+      dock.appendChild(hud);
+      parentEl.appendChild(dock);
+
+      this._dockRoot = dock;
+      this._scopeRoot = scope;
+      this._scopeCanvas = scopeCanvas;
+      this._scopeCtx = scopeCanvas.getContext('2d');
+      this._hudRoot = hud;
       this._renderHUD();
+    }
+
+    _renderGunnerScope(frame, mine) {
+      if (!this._scopeRoot || !this._scopeCanvas || !this._scopeCtx) return;
+      const show = !!(this.scopeEnabled && this.playerId && mine && mine.alive);
+      this._scopeRoot.classList.toggle('visible', show);
+      if (!show) return;
+
+      const canvas = this._scopeCanvas;
+      const ctx = this._scopeCtx;
+      const dpr = window.devicePixelRatio || 1;
+      const W = canvas.clientWidth || 320;
+      const H = canvas.clientHeight || 228;
+      if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+        canvas.width = Math.round(W * dpr);
+        canvas.height = Math.round(H * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const HFOV = 76; // horizontal field of view in degrees
+      const VFOV = 44; // vertical field of view in degrees
+      const horizonY = H * 0.54;
+      const eyeZ = mine.pos.z + 2.2;
+
+      // 1. Sky & Ground tactical optic gradient
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
+      skyGrad.addColorStop(0, '#041019');
+      skyGrad.addColorStop(1, '#0b2530');
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, W, horizonY);
+
+      const gndGrad = ctx.createLinearGradient(0, horizonY, 0, H);
+      gndGrad.addColorStop(0, '#0c241d');
+      gndGrad.addColorStop(1, '#040d0a');
+      ctx.fillStyle = gndGrad;
+      ctx.fillRect(0, horizonY, W, H - horizonY);
+
+      // 2. First-person terrain contour ridges across FOV
+      const bands = [
+        { dist: 190, color: 'rgba(16, 185, 129, 0.14)', stroke: 'rgba(52, 211, 153, 0.24)' },
+        { dist: 110, color: 'rgba(16, 185, 129, 0.20)', stroke: 'rgba(52, 211, 153, 0.34)' },
+        { dist: 55,  color: 'rgba(6, 78, 59, 0.30)',   stroke: 'rgba(52, 211, 153, 0.45)' },
+      ];
+      const cols = 32;
+      for (const b of bands) {
+        ctx.beginPath();
+        for (let i = 0; i <= cols; i++) {
+          const sx = (i / cols) * W;
+          const relYaw = -((sx - W * 0.5) / (W * 0.5)) * (HFOV * 0.5);
+          const rayRad = (normDeg(this.aimDir + relYaw) * Math.PI) / 180;
+          const wx = mine.pos.x + Math.cos(rayRad) * b.dist;
+          const wy = mine.pos.y + Math.sin(rayRad) * b.dist;
+          const gz = sampleTerrainHeight(this.terrain, this.arenaHalf, wx, wy);
+          const pitchDeg = (Math.atan2(gz - eyeZ, b.dist) * 180) / Math.PI;
+          const sy = clamp(horizonY - (pitchDeg / (VFOV * 0.5)) * (H * 0.5), 18, H - 4);
+          if (i === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        }
+        ctx.strokeStyle = b.stroke;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.lineTo(W, H);
+        ctx.lineTo(0, H);
+        ctx.closePath();
+        ctx.fillStyle = b.color;
+        ctx.fill();
+      }
+
+      // Subtle horizon line
+      ctx.strokeStyle = 'rgba(74, 222, 128, 0.22)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, horizonY);
+      ctx.lineTo(W, horizonY);
+      ctx.stroke();
+
+      const project3D = (wx, wy, wz) => {
+        const dx = wx - mine.pos.x;
+        const dy = wy - mine.pos.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 0.8) return null;
+        const bearing = normDeg((Math.atan2(dy, dx) * 180) / Math.PI);
+        const relYaw = signedAngleDiff(bearing, this.aimDir); // +left, -right
+        const pitchDeg = (Math.atan2(wz - eyeZ, dist) * 180) / Math.PI;
+        const sx = W * 0.5 - (relYaw / (HFOV * 0.5)) * (W * 0.5);
+        const sy = horizonY - (pitchDeg / (VFOV * 0.5)) * (H * 0.5);
+        return { sx, sy, dist, bearing, relYaw, inFov: Math.abs(relYaw) <= HFOV * 0.5 + 3 };
+      };
+
+      // 3. Energy packs in perspective
+      if (Array.isArray(frame.energy_packs)) {
+        for (const p of frame.energy_packs) {
+          const pr = project3D(p.pos.x, p.pos.y, p.pos.z + 1.0);
+          if (!pr || !pr.inFov) continue;
+          const r = clamp(240 / pr.dist, 2.5, 7);
+          ctx.fillStyle = 'rgba(52, 211, 153, 0.85)';
+          ctx.beginPath();
+          ctx.moveTo(pr.sx, pr.sy - r);
+          ctx.lineTo(pr.sx + r, pr.sy);
+          ctx.lineTo(pr.sx, pr.sy + r);
+          ctx.lineTo(pr.sx - r, pr.sy);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+
+      // 4. In-flight shells in perspective
+      if (Array.isArray(frame.balls)) {
+        for (const b of frame.balls) {
+          if (!b.in_flight) continue;
+          const pr = project3D(b.pos.x, b.pos.y, b.pos.z);
+          if (!pr || !pr.inFov) continue;
+          const r = clamp(180 / pr.dist, 2, 6);
+          ctx.fillStyle = b.material === 'plumbum' ? '#38bdf8' : '#fbbf24';
+          ctx.beginPath();
+          ctx.arc(pr.sx, pr.sy, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 5. Enemy catapults in first-person view + off-screen directional hints
+      this.scopeProjectedTargets = [];
+      let leftHint = null, rightHint = null;
+      const lockedName = this.lockedSolution && this.lockedSolution.target ? this.lockedSolution.target.name : '';
+
+      if (Array.isArray(frame.catapults)) {
+        const enemies = frame.catapults
+          .filter((c) => c && c.alive && c.name !== mine.name && (!this.playerId || c.player_id !== this.playerId))
+          .map((c) => ({ c, pr: project3D(c.pos.x, c.pos.y, c.pos.z + 1.2) }))
+          .filter((item) => item.pr !== null)
+          .sort((a, b) => b.pr.dist - a.pr.dist); // back-to-front
+
+        for (const { c, pr } of enemies) {
+          if (!pr.inFov) {
+            if (pr.relYaw > 0 && (!leftHint || pr.dist < leftHint.dist)) {
+              leftHint = { name: c.name, dist: pr.dist };
+            } else if (pr.relYaw < 0 && (!rightHint || pr.dist < rightHint.dist)) {
+              rightHint = { name: c.name, dist: pr.dist };
+            }
+            continue;
+          }
+
+          const isLocked = c.name === lockedName;
+          const sz = clamp(820 / pr.dist, 9, 34);
+          const sy = clamp(pr.sy, 26, H - 20);
+          this.scopeProjectedTargets.push({ name: c.name, sx: pr.sx, sy, bearing: pr.bearing, dist: pr.dist });
+
+          // Tank silhouette
+          ctx.save();
+          ctx.fillStyle = isLocked ? '#ef4444' : '#f97316';
+          ctx.fillRect(pr.sx - sz * 0.55, sy - sz * 0.22, sz * 1.1, sz * 0.44);
+          ctx.fillStyle = isLocked ? '#fca5a5' : '#fdba74';
+          ctx.fillRect(pr.sx - sz * 0.28, sy - sz * 0.45, sz * 0.56, sz * 0.25);
+
+          // Target bracket
+          const pad = sz * 0.72 + (isLocked ? 5 : 2);
+          ctx.strokeStyle = isLocked ? (this.lockedSolution.inRange ? '#4ade80' : '#f59e0b') : 'rgba(248, 113, 113, 0.75)';
+          ctx.lineWidth = isLocked ? 2 : 1.2;
+          const corner = Math.max(4, pad * 0.38);
+          ctx.beginPath();
+          // 4 corners
+          ctx.moveTo(pr.sx - pad, sy - pad + corner); ctx.lineTo(pr.sx - pad, sy - pad); ctx.lineTo(pr.sx - pad + corner, sy - pad);
+          ctx.moveTo(pr.sx + pad - corner, sy - pad); ctx.lineTo(pr.sx + pad, sy - pad); ctx.lineTo(pr.sx + pad, sy - pad + corner);
+          ctx.moveTo(pr.sx - pad, sy + pad - corner); ctx.lineTo(pr.sx - pad, sy + pad); ctx.lineTo(pr.sx - pad + corner, sy + pad);
+          ctx.moveTo(pr.sx + pad - corner, sy + pad); ctx.lineTo(pr.sx + pad, sy + pad); ctx.lineTo(pr.sx + pad, sy + pad - corner);
+          ctx.stroke();
+
+          // HP bar & label
+          const hpRatio = clamp(c.life / Math.max(1, c.max_life || 100), 0, 1);
+          const bw = Math.max(24, sz * 1.3);
+          ctx.fillStyle = 'rgba(0,0,0,0.65)';
+          ctx.fillRect(pr.sx - bw * 0.5, sy - pad - 10, bw, 4);
+          ctx.fillStyle = hpRatio > 0.4 ? '#22c55e' : '#ef4444';
+          ctx.fillRect(pr.sx - bw * 0.5, sy - pad - 10, bw * hpRatio, 4);
+
+          ctx.fillStyle = isLocked ? '#86efac' : '#f8fafc';
+          ctx.font = 'bold 10px ui-monospace, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(`${c.name} ${pr.dist.toFixed(0)}m`, pr.sx, sy - pad - 13);
+          ctx.restore();
+        }
+      }
+
+      // 6. Off-screen enemy arrows
+      ctx.font = 'bold 10px ui-monospace, monospace';
+      if (leftHint) {
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.9)';
+        ctx.textAlign = 'left';
+        ctx.fillText(`◀ ${leftHint.name} ${leftHint.dist.toFixed(0)}m`, 6, horizonY - 10);
+      }
+      if (rightHint) {
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.9)';
+        ctx.textAlign = 'right';
+        ctx.fillText(`${rightHint.name} ${rightHint.dist.toFixed(0)}m ▶`, W - 6, horizonY - 10);
+      }
+
+      // 7. Top compass azimuth tape
+      ctx.fillStyle = 'rgba(4, 12, 18, 0.72)';
+      ctx.fillRect(0, 0, W, 20);
+      const startDeg = Math.floor((this.aimDir - HFOV * 0.5) / 15) * 15;
+      ctx.fillStyle = '#94a3b8';
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.4)';
+      ctx.font = '9px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      for (let d = startDeg; d <= this.aimDir + HFOV * 0.5 + 15; d += 15) {
+        const nd = normDeg(d);
+        const rel = signedAngleDiff(nd, this.aimDir);
+        const sx = W * 0.5 - (rel / (HFOV * 0.5)) * (W * 0.5);
+        if (sx < 4 || sx > W - 4) continue;
+        ctx.beginPath();
+        ctx.moveTo(sx, 14);
+        ctx.lineTo(sx, 20);
+        ctx.stroke();
+        const label = nd === 0 ? 'E' : nd === 90 ? 'N' : nd === 180 ? 'W' : nd === 270 ? 'S' : `${nd}`;
+        ctx.fillText(label, sx, 12);
+      }
+      // Chassis heading tick (cyan triangle on compass)
+      const hullRel = signedAngleDiff(mine.direction || 0, this.aimDir);
+      if (Math.abs(hullRel) <= HFOV * 0.5) {
+        const hx = W * 0.5 - (hullRel / (HFOV * 0.5)) * (W * 0.5);
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.moveTo(hx, 20);
+        ctx.lineTo(hx - 4, 14);
+        ctx.lineTo(hx + 4, 14);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // 8. Center Gunner Crosshair & Auto-Lock Status
+      const cx = W * 0.5;
+      const cy = horizonY;
+      const locked = !!this.lockedSolution;
+      const inRange = locked && this.lockedSolution.inRange;
+      const retColor = locked ? (inRange ? '#4ade80' : '#f59e0b') : 'rgba(56, 189, 248, 0.85)';
+
+      ctx.strokeStyle = retColor;
+      ctx.lineWidth = locked ? 1.8 : 1.2;
+      // Lock cone ring
+      const lockR = (14 / (HFOV * 0.5)) * (W * 0.5);
+      ctx.setLineDash(locked ? [] : [4, 4]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, lockR * 0.55, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Crosshair lines
+      ctx.beginPath();
+      ctx.moveTo(cx - 22, cy); ctx.lineTo(cx - 6, cy);
+      ctx.moveTo(cx + 6, cy); ctx.lineTo(cx + 22, cy);
+      ctx.moveTo(cx, cy - 18); ctx.lineTo(cx, cy - 6);
+      ctx.moveTo(cx, cy + 6); ctx.lineTo(cx, cy + 18);
+      ctx.stroke();
+      ctx.fillStyle = retColor;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Bottom telemetry bar inside scope
+      ctx.fillStyle = 'rgba(4, 12, 18, 0.78)';
+      ctx.fillRect(0, H - 22, W, 22);
+      ctx.font = 'bold 10.5px ui-monospace, monospace';
+      ctx.textAlign = 'left';
+      if (locked) {
+        const s = this.lockedSolution;
+        ctx.fillStyle = inRange ? '#4ade80' : '#fbbf24';
+        ctx.fillText(
+          inRange
+            ? `LOCKED ${s.target.name} · ${s.dist.toFixed(0)}m · 飞行${s.flightTime.toFixed(1)}s`
+            : `超射程 ${s.target.name} · ${s.dist.toFixed(0)}m (请靠近)`,
+          8, H - 7
+        );
+      } else {
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillText(`搜索目标中… 方位 ${this.aimDir.toFixed(0)}°`, 8, H - 7);
+      }
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillText(`风 ${Math.hypot((frame.wind && frame.wind.x) || 0, (frame.wind && frame.wind.y) || 0).toFixed(1)}m/s`, W - 8, H - 7);
     }
 
     _updateChargeBarOnly() {
@@ -741,6 +1353,7 @@
             </div>
             <div class="ph-row">
               <button class="ph-btn primary" data-act="fire">🔥 发射</button>
+              <button class="ph-btn ${this.scopeEnabled ? 'active' : ''}" data-act="scope">🎯 瞄准镜: ${this.scopeEnabled ? '开' : '关'}</button>
               <button class="ph-btn" data-act="camera">视角: ${this.cameraMode === 'follow' ? '跟随' : '全局'}</button>
               <button class="ph-btn" data-act="drive">模式: ${this.driveMode === 'arcade' ? '街机' : '坦克'}</button>
               <button class="ph-btn" data-act="ammo">弹种: ${this.preferredAmmo === 'plumbum' ? '铅弹' : '石弹'}</button>
@@ -750,8 +1363,8 @@
           `}
           ${showToast ? `<div class="ph-toast">${showToast}</div>` : ''}
           <div class="ph-help">
-            <b>手柄</b>: 左摇杆驾驶 · 右摇杆瞄准 · <b>RT/RB</b> 轻按快射/长按蓄力 · LB切弹 · A拾取 · Y修复 · Select切视角<br>
-            <b>键盘</b>: WASD驾驶 · 方向键瞄准 · <b>空格</b> 轻按快射/长按蓄力 · Q切弹 · F拾取 · R修复 · C切视角
+            <b>手柄</b>: 左摇杆驾驶 · 右摇杆瞄准 · <b>RT/RB</b> 发射 · <b>LT/R3</b> 开关瞄准镜 · LB切弹 · A拾取 · Y修复 · Select切视角<br>
+            <b>键盘</b>: WASD驾驶 · 方向键瞄准 · <b>空格</b> 发射 · <b>V</b> 开关瞄准镜 · Q切弹 · F拾取 · R修复 · C切视角
           </div>
         </div>
       `;
@@ -762,9 +1375,9 @@
           if (act === 'spawn') this.spawnPlayer();
           else if (act === 'leave') this.leavePlayer();
           else if (act === 'fire') {
-            this.enqueueAction({ name: 'fire', speed: Number(this.lastFireSpeed.toFixed(1)), material: this.preferredAmmo, auto_reload: true });
-            this.flashStatus(`发射! 初速 ${this.lastFireSpeed.toFixed(0)} m/s`);
+            this._fireLockedOrManual(true);
           }
+          else if (act === 'scope') this.toggleScope();
           else if (act === 'collapse') { this.hudCollapsed = !this.hudCollapsed; this._renderHUD(); }
           else if (act === 'camera') this.toggleCameraMode();
           else if (act === 'drive') this.toggleDriveMode();
