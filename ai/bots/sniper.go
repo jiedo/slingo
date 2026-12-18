@@ -7,7 +7,9 @@ import (
 	"slingo/ui"
 )
 
-// Sniper prioritizes plumbum rounds, 3D lead ballistics, and mid-to-long range kiting.
+// Sniper prioritizes long-range survival: actively evades incoming shells, kites rapidly away
+// from closing enemies, orbits at high speed instead of standing still, and picks off targets
+// with 3D lead ballistics from safe standoff range.
 type Sniper struct {
 	sdk.BaseBot
 }
@@ -18,16 +20,49 @@ func NewSniper(name string) *Sniper {
 
 func (s *Sniper) Start(commandChan chan ui.Command) {
 	s.Bind(commandChan)
+	step := 0
+	evadeHold := 0
+	var evadeGoal ui.Vector
 
 	for !s.IsStopped() {
+		step++
 		energy, life := s.GetState()
 		if s.IsStopped() || life <= 0 {
 			return
 		}
 
-		// Repair early when moderately damaged and energy allows
-		if life < 65 && energy >= 60 {
-			s.Repair(15)
+		pos := s.GetPosition()
+		dir := s.GetDirection()
+		pills, enemies, packs := s.ScanAll(0, 360, 290)
+		if s.IsStopped() {
+			return
+		}
+
+		// 1. Evade incoming shells at full thrust
+		threat, impact, _ := sdk.FindIncomingThreat(pos, pills, 13.5, 4.0)
+		if threat != nil {
+			evadeGoal = sdk.ComputeEvadePoint(pos, dir, threat, impact, enemies)
+			evadeHold = 2
+		}
+		if evadeHold > 0 {
+			evadeHold--
+			lf, rf := sdk.SteerTowards(pos, dir, evadeGoal, 195)
+			s.Run(lf, rf)
+			continue
+		}
+
+		// 2. Repair early when damaged and energy allows
+		if life < 105 && energy >= 60 {
+			s.Repair(18)
+			energy, life = s.GetState()
+			if s.IsStopped() || life <= 0 {
+				return
+			}
+		}
+
+		// 3. Collect energy packs before running low
+		if energy <= 50 && sdk.SeekEnergyPack(&s.BaseBot, pos, dir, packs, 180) {
+			continue
 		}
 
 		loaded := sdk.EnsureLoaded(&s.BaseBot, ui.Plumbum)
@@ -36,48 +71,48 @@ func (s *Sniper) Start(commandChan chan ui.Command) {
 				s.PickUp(ui.Stone, 2)
 			}
 		}
-
-		pos := s.GetPosition()
-		dir := s.GetDirection()
-		pills, enemies, packs := s.ScanAll(0, 360, 280)
-		if s.IsStopped() {
-			return
-		}
-
-		// When energy is low, prioritize collecting map energy packs
-		if energy <= 42 && sdk.SeekEnergyPack(&s.BaseBot, pos, dir, packs, 80) {
+		if !loaded && sdk.ForageGroundAmmo(&s.BaseBot, pos, dir, pills, 175) {
 			continue
 		}
 
-		if !loaded && sdk.ForageGroundAmmo(&s.BaseBot, pos, dir, pills, 75) {
-			continue
-		}
-
-		target, dist := sdk.ClosestEnemy(pos, enemies)
-		if target == nil {
-			// Slow patrol toward arena center
-			lf, rf := sdk.SteerTowards(pos, dir, ui.Vector{X: 0, Y: 0, Z: 0}, 35)
+		closest, closestDist := sdk.ClosestEnemy(pos, enemies)
+		if closest == nil {
+			lf, rf := sdk.SteerTowards(pos, dir, ui.Vector{}, 145)
 			s.Run(lf, rf)
 			continue
 		}
 
-		// Maintain optimal sniper distance [42m, 78m]
-		if dist < 42.0 {
-			// Kite away from enemy
-			awayDir := sdk.NormalizeAngle(sdk.Bearing(target.Pos, pos))
-			rad := awayDir * math.Pi / 180.0
-			kiteGoal := ui.Vector{X: pos.X + 25*math.Cos(rad), Y: pos.Y + 25*math.Sin(rad)}
-			lf, rf := sdk.SteerTowards(pos, dir, kiteGoal, 65)
+		// 4. Maintain safe sniper standoff [65m, 115m]; sprint away from close threats or crossfire
+		if closestDist < 65.0 || sdk.IsUnderCrossfire(pos, enemies, 75.0) || life < 75 {
+			retreatPt := sdk.ComputeSafeRetreatPoint(pos, enemies, packs)
+			lf, rf := sdk.SteerTowards(pos, dir, retreatPt, 190)
 			s.Run(lf, rf)
-		} else if dist > 78.0 {
-			lf, rf := sdk.SteerTowards(pos, dir, target.Pos, 55)
+		} else if closestDist > 115.0 {
+			lf, rf := sdk.SteerTowards(pos, dir, closest.Pos, 165)
 			s.Run(lf, rf)
 		} else {
-			// Gentle lateral drift to throw off enemy static shots
-			s.Run(12, 16)
+			// High-speed lateral strafing so enemies can't easily land return fire
+			toEnemy := sdk.Bearing(pos, closest.Pos)
+			strafeSign := 1.0
+			if (step/5)%2 == 0 {
+				strafeSign = -1.0
+			}
+			strafeAng := sdk.NormalizeAngle(toEnemy + 88.0*strafeSign)
+			rad := strafeAng * math.Pi / 180.0
+			strafePt := ui.Vector{
+				X: pos.X + 28.0*math.Cos(rad),
+				Y: pos.Y + 28.0*math.Sin(rad),
+			}
+			if math.Abs(strafePt.X) > 135.0 || math.Abs(strafePt.Y) > 135.0 {
+				strafePt = sdk.ComputeSafeRetreatPoint(pos, enemies, packs)
+			}
+			lf, rf := sdk.SteerTowards(pos, dir, strafePt, 160)
+			s.Run(lf, rf)
 		}
 
-		if s.IsLoaded() && energy >= 30 {
+		// Prefer weakened or mid-long range targets while keeping an evasion energy buffer
+		target, _ := sdk.PickOpportunisticTarget(pos, enemies, 60.0, 125.0)
+		if target != nil && s.IsLoaded() && energy >= 45 {
 			vel := sdk.SlingVelocity(target)
 			bearing, elev, speed, _, ok := sdk.SolveLeadShot(pos, target.Pos, vel, 42.0)
 			if ok && s.Aim(bearing, elev) {

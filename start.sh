@@ -9,7 +9,7 @@ BIN="$SCRIPT_DIR/slingo"
 # 默认配置
 MODE="serve"
 PORT="${PORT:-8080}"
-BOTS="${BOTS:-sniper,brawler,dodger,interceptor,scavenger}"
+BOTS="${BOTS:-sniper,brawler,dodger,interceptor,scavenger,survivor}"
 TERRAIN="${TERRAIN:-hills}"
 TICK="${TICK:-50ms}"
 MAX_TICKS="${MAX_TICKS:-2000}"

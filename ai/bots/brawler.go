@@ -7,7 +7,8 @@ import (
 	"slingo/ui"
 )
 
-// Brawler aggressively closes distance and fires flat, high-velocity direct shots.
+// Brawler aggressively closes distance at high speed and fires flat, high-velocity direct shots,
+// while dodging lethal incoming shells and briefly disengaging to repair when critically damaged.
 type Brawler struct {
 	sdk.BaseBot
 }
@@ -18,23 +19,16 @@ func NewBrawler(name string) *Brawler {
 
 func (b *Brawler) Start(commandChan chan ui.Command) {
 	b.Bind(commandChan)
+	step := 0
 	orbitSign := 1.0
+	evadeHold := 0
+	var evadeGoal ui.Vector
 
 	for !b.IsStopped() {
+		step++
 		energy, life := b.GetState()
 		if b.IsStopped() || life <= 0 {
 			return
-		}
-
-		if life < 40 && energy >= 55 {
-			b.Repair(15)
-		}
-
-		loaded := sdk.EnsureLoaded(&b.BaseBot, ui.Plumbum)
-		if !loaded {
-			if b.PickUp(ui.Plumbum, 2) == 0 {
-				b.PickUp(ui.Stone, 2)
-			}
 		}
 
 		pos := b.GetPosition()
@@ -44,38 +38,76 @@ func (b *Brawler) Start(commandChan chan ui.Command) {
 			return
 		}
 
-		if energy <= 42 && sdk.SeekEnergyPack(&b.BaseBot, pos, dir, packs, 85) {
+		// 1. Dodge incoming direct threats even while charging
+		threat, impact, _ := sdk.FindIncomingThreat(pos, pills, 11.5, 3.4)
+		if threat != nil {
+			evadeGoal = sdk.ComputeEvadePoint(pos, dir, threat, impact, enemies)
+			evadeHold = 1
+		}
+		if evadeHold > 0 {
+			evadeHold--
+			lf, rf := sdk.SteerTowards(pos, dir, evadeGoal, 195)
+			b.Run(lf, rf)
 			continue
 		}
 
-		if !loaded && sdk.ForageGroundAmmo(&b.BaseBot, pos, dir, pills, 90) {
+		// 2. Tactical repair when critically low
+		if life < 65 && energy >= 55 {
+			b.Repair(18)
+			energy, life = b.GetState()
+			if b.IsStopped() || life <= 0 {
+				return
+			}
+		}
+
+		if energy <= 42 && sdk.SeekEnergyPack(&b.BaseBot, pos, dir, packs, 185) {
+			continue
+		}
+
+		// Disengage briefly when critically hurt so it doesn't throw its life away
+		if life < 50 && len(enemies) > 0 {
+			retreatPt := sdk.ComputeSafeRetreatPoint(pos, enemies, packs)
+			lf, rf := sdk.SteerTowards(pos, dir, retreatPt, 195)
+			b.Run(lf, rf)
+			continue
+		}
+
+		loaded := sdk.EnsureLoaded(&b.BaseBot, ui.Plumbum)
+		if !loaded {
+			if b.PickUp(ui.Plumbum, 2) == 0 {
+				b.PickUp(ui.Stone, 2)
+			}
+		}
+		if !loaded && sdk.ForageGroundAmmo(&b.BaseBot, pos, dir, pills, 185) {
 			continue
 		}
 
 		target, dist := sdk.ClosestEnemy(pos, enemies)
 		if target == nil {
-			lf, rf := sdk.SteerTowards(pos, dir, ui.Vector{}, 60)
+			lf, rf := sdk.SteerTowards(pos, dir, ui.Vector{}, 165)
 			b.Run(lf, rf)
 			continue
 		}
 
-		// Charge aggressively until within 24m, then circle-strafe at close range
-		if dist > 24.0 {
-			lf, rf := sdk.SteerTowards(pos, dir, target.Pos, 95)
+		// High-speed charge until within 28m, then fast close-range circle-strafe
+		if dist > 28.0 {
+			lf, rf := sdk.SteerTowards(pos, dir, target.Pos, 195)
 			b.Run(lf, rf)
 		} else {
+			if step%8 == 0 {
+				orbitSign = -orbitSign
+			}
 			toEnemy := sdk.Bearing(pos, target.Pos)
-			tangent := sdk.NormalizeAngle(toEnemy + 80.0*orbitSign)
+			tangent := sdk.NormalizeAngle(toEnemy + 82.0*orbitSign)
 			rad := tangent * math.Pi / 180.0
-			orbitPt := ui.Vector{X: pos.X + 18*math.Cos(rad), Y: pos.Y + 18*math.Sin(rad)}
-			lf, rf := sdk.SteerTowards(pos, dir, orbitPt, 75)
+			orbitPt := ui.Vector{X: pos.X + 24*math.Cos(rad), Y: pos.Y + 24*math.Sin(rad)}
+			lf, rf := sdk.SteerTowards(pos, dir, orbitPt, 180)
 			b.Run(lf, rf)
 		}
 
-		if b.IsLoaded() && energy >= 25 {
+		if b.IsLoaded() && energy >= 32 {
 			preferredElev := 38.0
-			if dist < 35.0 {
-				// Flat low-angle fast shot at close range
+			if dist < 38.0 {
 				preferredElev = 24.0
 			}
 			vel := sdk.SlingVelocity(target)

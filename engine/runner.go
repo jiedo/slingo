@@ -205,19 +205,27 @@ func RunMatch(
 		cfg.EnergyPackRespawn,
 	)
 
-	// Scatter neutral ammo around the arena for foraging & ammo-hit mechanics
+	// Scatter neutral ammo across inner and mid rings for sustained foraging & ammo-hit mechanics
 	neutralAmmo := []struct {
 		mat ui.Material
 		x   float64
 		y   float64
 	}{
 		{ui.Plumbum, 0, 0},
-		{ui.Plumbum, -12, 10},
-		{ui.Plumbum, 12, -10},
-		{ui.Stone, -6, -8},
-		{ui.Stone, 6, 8},
-		{ui.Stone, -18, -14},
-		{ui.Stone, 18, 14},
+		{ui.Plumbum, -14, 12},
+		{ui.Plumbum, 14, -12},
+		{ui.Plumbum, 55, 45},
+		{ui.Plumbum, -55, -45},
+		{ui.Plumbum, -55, 45},
+		{ui.Plumbum, 55, -45},
+		{ui.Stone, -8, -10},
+		{ui.Stone, 8, 10},
+		{ui.Stone, -24, -18},
+		{ui.Stone, 24, 18},
+		{ui.Stone, 70, 0},
+		{ui.Stone, -70, 0},
+		{ui.Stone, 0, 70},
+		{ui.Stone, 0, -70},
 	}
 	for _, a := range neutralAmmo {
 		g.NewBall(a.mat, ui.Vector{X: a.x, Y: a.y, Z: 0}, false)
