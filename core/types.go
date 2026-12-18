@@ -87,11 +87,20 @@ type Catapult struct {
 
 	// const
 	name            string
+	controller      string // "ai" or "human"
+	playerID        string
 	weight          int
 	radius          float64
 	capacity_energy int
 	capacity_weight int
 	capacity_size   int
+}
+
+func (self *Catapult) SetController(controller, playerID string) {
+	self.mu.Lock()
+	self.controller = controller
+	self.playerID = playerID
+	self.mu.Unlock()
 }
 
 func (self *Catapult) IsAlive() bool {
@@ -225,4 +234,17 @@ type Ground struct {
 
 	eventMu sync.Mutex
 	events  []FrameEvent
+
+	spawnMu       sync.Mutex
+	pendingSpawns []spawnRequest
+	stopOnce      sync.Once
+	doneCh        chan struct{}
+}
+
+type spawnRequest struct {
+	bot        ui.AI
+	controller string
+	playerID   string
+	pos        *ui.Vector
+	resultCh   chan *Catapult
 }

@@ -372,6 +372,7 @@
   }
 </style>
 <script src="audio.js"></script>
+<script src="gamepad.js"></script>
 <script type="importmap">
 {
   "imports": {
@@ -398,6 +399,7 @@
     </span>
     <input type="file" id="fileInput" accept=".jsonl,.ndjson,.json" style="display:none" />
     <span class="server-only" id="serverControls">
+      <button id="btnJoinCar" class="primary" title="立即加入一辆由你手柄/键盘操控的战车">🎮 加入我的战车</button>
       <button id="btnRematch" class="success" title="使用当前阵容与随机新种子立即重开">再来一局</button>
       <button id="btnNewMatch" title="自定义阵容、地形与风场开启新对局">新开对局</button>
     </span>
@@ -420,6 +422,13 @@
         <div class="bot-add-row">
           <select id="selAddBot"></select>
           <button id="btnAddBot">+ 添加</button>
+        </div>
+      </div>
+      <div class="form-field full">
+        <span>玩家手控战车（手柄 / 键盘参与本局）</span>
+        <div class="bot-add-row">
+          <label style="white-space:nowrap;"><input type="checkbox" id="cfgJoinHuman" /> 本局加入我的战车</label>
+          <input type="text" id="cfgHumanName" value="Player-1" placeholder="战车名称" style="flex:1;" />
         </div>
       </div>
       <div class="form-field">
@@ -595,8 +604,10 @@ const packMat = new THREE.MeshStandardMaterial({
 });
 const trailGroup = new THREE.Group();
 const fxGroup = new THREE.Group();
+const aimPreviewGroup = new THREE.Group();
 scene.add(trailGroup);
 scene.add(fxGroup);
+scene.add(aimPreviewGroup);
 
 let frames = [];
 let rawLines = [];
@@ -635,9 +646,11 @@ function setDefaultCamera(half) {
 }
 
 btnResetCam.onclick = () => {
+  if (playerCtrl) playerCtrl.cameraMode = 'free';
   setDefaultCamera(currentArenaHalf);
 };
 btnTopCam.onclick = () => {
+  if (playerCtrl) playerCtrl.cameraMode = 'free';
   const h = currentArenaHalf || 160;
   camera.position.set(0, h * 1.9, 0.1);
   controls.target.set(0, 0, 0);
@@ -907,6 +920,9 @@ function pushFrame(rawLine) {
 }
 
 const serverControls = document.getElementById('serverControls');
+const btnJoinCar = document.getElementById('btnJoinCar');
+const cfgJoinHuman = document.getElementById('cfgJoinHuman');
+const cfgHumanName = document.getElementById('cfgHumanName');
 const btnRematch = document.getElementById('btnRematch');
 const btnNewMatch = document.getElementById('btnNewMatch');
 const matchModal = document.getElementById('matchModal');
@@ -937,6 +953,7 @@ function resetMatchState() {
   lastRenderedIdx = -1;
   lastAudioIdx = -1;
   if (sfx) sfx.resetState();
+  if (playerCtrl) playerCtrl.onMatchReset();
   playing = true;
   followLive = true;
   terrainBuilt = false;
@@ -1012,6 +1029,8 @@ async function openNewMatchModal() {
     ).join('');
     const cfg = (data.status && data.status.config) || data.default_config || {};
     modalRoster = Array.isArray(cfg.bots) && cfg.bots.length ? [...cfg.bots] : ['sniper', 'brawler'];
+    cfgJoinHuman.checked = Array.isArray(cfg.human_players) && cfg.human_players.length > 0;
+    if (cfgJoinHuman.checked) cfgHumanName.value = cfg.human_players[0] || 'Player-1';
     cfgTerrain.value = cfg.terrain || 'hills';
     cfgWind.value = String(cfg.wind !== false);
     cfgTickMs.value = cfg.tick_ms != null ? cfg.tick_ms : 50;
@@ -1051,6 +1070,9 @@ async function triggerStartMatch(payload) {
   }
 }
 
+btnJoinCar.onclick = () => {
+  if (playerCtrl) playerCtrl.spawnPlayer(cfgHumanName.value || 'Player-1');
+};
 btnRematch.onclick = () => triggerStartMatch({});
 btnNewMatch.onclick = () => openNewMatchModal();
 btnCloseModal.onclick = () => matchModal.classList.remove('open');
@@ -1065,8 +1087,9 @@ cfgRepairEnabled.onchange = () => {
   cfgRepairCost.disabled = cfgRepairEnabled.value !== 'true';
 };
 btnStartMatch.onclick = () => {
-  if (modalRoster.length === 0) {
-    modalError.textContent = '请至少添加一个 AI 战车';
+  const humanPlayers = cfgJoinHuman.checked ? [(cfgHumanName.value.trim() || 'Player-1')] : [];
+  if (modalRoster.length === 0 && humanPlayers.length === 0) {
+    modalError.textContent = '请至少添加一个 AI 或玩家战车';
     return;
   }
   const seedVal = parseInt(cfgSeed.value.trim(), 10);
@@ -1074,6 +1097,7 @@ btnStartMatch.onclick = () => {
   const repairCostVal = parseInt(cfgRepairCost.value, 10);
   const payload = {
     bots: modalRoster,
+    human_players: humanPlayers,
     remote_bots: 0,
     terrain: cfgTerrain.value,
     wind: cfgWind.value === 'true',
@@ -1353,6 +1377,75 @@ const sfx = window.SlingoAudio ? new window.SlingoAudio() : null;
 if (sfx) {
   sfx.bindUI(document.getElementById('btnSfx'), document.getElementById('volSfx'));
 }
+const playerCtrl = window.SlingoPlayerController ? new window.SlingoPlayerController() : null;
+if (playerCtrl) {
+  playerCtrl.mountHUD(document.getElementById('dropZone'));
+}
+
+const _chaseCamPos = new THREE.Vector3();
+const _chaseTarget = new THREE.Vector3();
+function updatePlayerVisuals3D(frame) {
+  for (const child of [...aimPreviewGroup.children]) {
+    if (child.geometry) child.geometry.dispose();
+    if (child.material) child.material.dispose();
+    aimPreviewGroup.remove(child);
+  }
+  if (!playerCtrl || !frame) return;
+  const mine = playerCtrl.getMyCatapult(frame);
+  if (!mine || !mine.alive) return;
+
+  // Cyan selection ring under player catapult
+  const haloGeo = new THREE.RingGeometry(2.6, 3.3, 32);
+  haloGeo.rotateX(-Math.PI / 2);
+  const haloMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
+  const halo = new THREE.Mesh(haloGeo, haloMat);
+  halo.position.set(mine.pos.x, mine.pos.z + 0.18, -mine.pos.y);
+  aimPreviewGroup.add(halo);
+
+  // Predicted ballistic trajectory arc & landing ring
+  const pred = playerCtrl.predictTrajectory(frame);
+  if (pred && pred.points.length >= 2) {
+    const pts = pred.points.map((p) => new THREE.Vector3(p.x, Math.max(0.2, p.z), -p.y));
+    const arcGeo = new THREE.BufferGeometry().setFromPoints(pts);
+    const arcMat = new THREE.LineBasicMaterial({
+      color: pred.charging ? 0xf97316 : 0x38bdf8,
+      transparent: true,
+      opacity: pred.charging ? 0.95 : 0.65,
+    });
+    aimPreviewGroup.add(new THREE.Line(arcGeo, arcMat));
+
+    const landGeo = new THREE.RingGeometry(1.6, 2.3, 24);
+    landGeo.rotateX(-Math.PI / 2);
+    const landMat = new THREE.MeshBasicMaterial({
+      color: pred.charging ? 0xf97316 : 0x38bdf8,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.9,
+    });
+    const landMesh = new THREE.Mesh(landGeo, landMat);
+    landMesh.position.set(pred.landing.x, Math.max(0.25, pred.landing.z + 0.2), -pred.landing.y);
+    aimPreviewGroup.add(landMesh);
+  }
+
+  // Smooth third-person chase camera
+  if (playerCtrl.cameraMode === 'follow') {
+    const dirRad = (mine.direction * Math.PI) / 180;
+    const dist = 26;
+    const height = 14;
+    _chaseCamPos.set(
+      mine.pos.x - Math.cos(dirRad) * dist,
+      mine.pos.z + height,
+      -(mine.pos.y - Math.sin(dirRad) * dist)
+    );
+    _chaseTarget.set(
+      mine.pos.x + Math.cos(dirRad) * 8,
+      mine.pos.z + 2.2,
+      -(mine.pos.y + Math.sin(dirRad) * 8)
+    );
+    camera.position.lerp(_chaseCamPos, 0.12);
+    controls.target.lerp(_chaseTarget, 0.18);
+  }
+}
 
 const _audioPos = new THREE.Vector3();
 const _audioDir = new THREE.Vector3();
@@ -1391,6 +1484,9 @@ function animate(now) {
   }
 
   const frame = frames[curIdx] || null;
+  if (playerCtrl && frame && followLive) {
+    playerCtrl.onFrame(frame);
+  }
   if (sfx) {
     const activePlay = playing || followLive;
     if (frame && curIdx !== lastAudioIdx) {
@@ -1414,6 +1510,7 @@ function animate(now) {
       mesh.rotation.y = now * 0.002;
     }
   }
+  updatePlayerVisuals3D(frame);
   controls.update();
   renderer.render(scene, camera);
 }

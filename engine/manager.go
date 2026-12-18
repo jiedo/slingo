@@ -10,10 +10,12 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"slingo/ai/bots"
 	"slingo/core"
 	"slingo/glog"
+	"slingo/player"
 	"slingo/remote"
 	"slingo/viz"
 )
@@ -39,6 +41,7 @@ type StartRequest struct {
 	Terrain       *string  `json:"terrain,omitempty"`
 	Wind          *bool    `json:"wind,omitempty"`
 	Bots          []string `json:"bots,omitempty"`
+	HumanPlayers  []string `json:"human_players,omitempty"`
 	RemoteBots    *int     `json:"remote_bots,omitempty"`
 	TickMs        *int     `json:"tick_ms,omitempty"`
 	MaxTicks      *int     `json:"max_ticks,omitempty"`
@@ -83,17 +86,51 @@ type SessionManager struct {
 
 	hub       *viz.Hub
 	remoteMgr *remote.Manager
+	playerMgr *player.Manager
 }
 
 func NewSessionManager(defaultCfg MatchConfig, hub *viz.Hub, remoteMgr *remote.Manager, recordBasePath string) *SessionManager {
-	return &SessionManager{
+	pm := player.NewManager()
+	sm := &SessionManager{
 		defaultCfg:     defaultCfg,
 		activeCfg:      defaultCfg,
 		state:          "idle",
 		recordBasePath: strings.TrimSpace(recordBasePath),
 		hub:            hub,
 		remoteMgr:      remoteMgr,
+		playerMgr:      pm,
 	}
+	pm.SetAutoStartHook(sm.autoStartWithHumanPlayer)
+	return sm
+}
+
+// PlayerManager returns the session's human player manager.
+func (m *SessionManager) PlayerManager() *player.Manager {
+	return m.playerMgr
+}
+
+func (m *SessionManager) autoStartWithHumanPlayer(name string) (*player.HumanBot, error) {
+	clean := strings.TrimSpace(name)
+	if clean == "" {
+		clean = "Player-1"
+	}
+	if _, err := m.StartMatch(StartRequest{
+		HumanPlayers: []string{clean},
+	}); err != nil {
+		return nil, err
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, info := range m.playerMgr.List() {
+			if info.Active {
+				if bot, ok := m.playerMgr.Get(info.PlayerID); ok {
+					return bot, nil
+				}
+			}
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	return nil, errors.New("timed out waiting for player spawn after auto-start")
 }
 
 // StartMatch cancels any running match, resets hub & remote state, and starts a new match.
@@ -131,6 +168,9 @@ func (m *SessionManager) StartMatch(req StartRequest) (MatchStatus, error) {
 
 	if m.remoteMgr != nil {
 		m.remoteMgr.Reset(normalized.RemoteBots)
+	}
+	if m.playerMgr != nil {
+		m.playerMgr.Reset()
 	}
 	if m.hub != nil {
 		m.hub.Reset(ResetEventPayload{
@@ -180,7 +220,7 @@ func (m *SessionManager) StartMatch(req StartRequest) (MatchStatus, error) {
 			m.mu.Unlock()
 		}
 
-		res, runErr := RunMatch(ctx, normalized, m.remoteMgr, onFrame, onState)
+		res, runErr := RunMatchWithPlayers(ctx, normalized, m.remoteMgr, m.playerMgr, onFrame, onState)
 		res.MatchID = matchID
 		if runErr != nil {
 			glog.Errorf("match #%d error: %v", matchID, runErr)
@@ -237,6 +277,7 @@ func (m *SessionManager) Status() MatchStatus {
 func (m *SessionManager) statusLocked() MatchStatus {
 	cfgCopy := m.activeCfg
 	cfgCopy.Bots = append([]string(nil), m.activeCfg.Bots...)
+	cfgCopy.HumanPlayers = append([]string(nil), m.activeCfg.HumanPlayers...)
 	var resCopy *MatchResult
 	if m.lastResult != nil {
 		r := *m.lastResult
@@ -258,6 +299,7 @@ func (m *SessionManager) mergeConfigLocked(req StartRequest) MatchConfig {
 	}
 	out := base
 	out.Bots = append([]string(nil), base.Bots...)
+	out.HumanPlayers = append([]string(nil), base.HumanPlayers...)
 	// Default to a fresh random seed on each new match unless explicitly specified.
 	out.Seed = 0
 
@@ -272,6 +314,9 @@ func (m *SessionManager) mergeConfigLocked(req StartRequest) MatchConfig {
 	}
 	if req.Bots != nil {
 		out.Bots = append([]string(nil), req.Bots...)
+	}
+	if req.HumanPlayers != nil {
+		out.HumanPlayers = append([]string(nil), req.HumanPlayers...)
 	}
 	if req.RemoteBots != nil {
 		out.RemoteBots = *req.RemoteBots
@@ -304,11 +349,14 @@ func (m *SessionManager) mergeConfigLocked(req StartRequest) MatchConfig {
 	return out
 }
 
-// RegisterRoutes attaches match control endpoints to the HTTP server.
+// RegisterRoutes attaches match control and player control endpoints to the HTTP server.
 func (m *SessionManager) RegisterRoutes(register func(pattern string, handler http.HandlerFunc)) {
 	register("/api/meta", m.handleMeta)
 	register("/api/match/start", m.handleStart)
 	register("/api/match/stop", m.handleStop)
+	if m.playerMgr != nil {
+		m.playerMgr.RegisterRoutes(register)
+	}
 }
 
 func (m *SessionManager) handleMeta(w http.ResponseWriter, r *http.Request) {
@@ -327,11 +375,16 @@ func (m *SessionManager) handleMeta(w http.ResponseWriter, r *http.Request) {
 	st := m.statusLocked()
 	m.mu.Unlock()
 
+	var players []player.PlayerInfo
+	if m.playerMgr != nil {
+		players = m.playerMgr.List()
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":             true,
 		"bots":           botList,
 		"default_config": defCfg,
 		"status":         st,
+		"players":        players,
 	})
 }
 

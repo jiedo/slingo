@@ -339,6 +339,7 @@
   }
 </style>
 <script src="audio.js"></script>
+<script src="gamepad.js"></script>
 </head>
 <body>
 <header>
@@ -357,6 +358,7 @@
     </span>
     <input type="file" id="fileInput" accept=".jsonl,.ndjson,.json" style="display:none" />
     <span class="server-only" id="serverControls">
+      <button id="btnJoinCar" class="primary" title="立即加入一辆由你手柄/键盘操控的战车">🎮 加入我的战车</button>
       <button id="btnRematch" class="success" title="使用当前阵容与随机新种子立即重开">再来一局</button>
       <button id="btnNewMatch" title="自定义阵容、地形与风场开启新对局">新开对局</button>
     </span>
@@ -379,6 +381,13 @@
         <div class="bot-add-row">
           <select id="selAddBot"></select>
           <button id="btnAddBot">+ 添加</button>
+        </div>
+      </div>
+      <div class="form-field full">
+        <span>玩家手控战车（手柄 / 键盘参与本局）</span>
+        <div class="bot-add-row">
+          <label style="white-space:nowrap;"><input type="checkbox" id="cfgJoinHuman" /> 本局加入我的战车</label>
+          <input type="text" id="cfgHumanName" value="Player-1" placeholder="战车名称" style="flex:1;" />
         </div>
       </div>
       <div class="form-field">
@@ -493,6 +502,9 @@
   const dropOverlay = document.getElementById('dropOverlay');
   const serverControls = document.getElementById('serverControls');
   const btnRematch = document.getElementById('btnRematch');
+  const btnJoinCar = document.getElementById('btnJoinCar');
+  const cfgJoinHuman = document.getElementById('cfgJoinHuman');
+  const cfgHumanName = document.getElementById('cfgHumanName');
   const btnNewMatch = document.getElementById('btnNewMatch');
   const matchModal = document.getElementById('matchModal');
   const btnCloseModal = document.getElementById('btnCloseModal');
@@ -640,6 +652,7 @@
     terrainCanvas = null;
     botColorMap.clear();
     if (sfx) sfx.resetState();
+    if (playerCtrl) playerCtrl.onMatchReset();
     setStatus('LIVE', 'live');
     updateControls();
   }
@@ -690,6 +703,8 @@
       ).join('');
       const cfg = (data.status && data.status.config) || data.default_config || {};
       modalRoster = Array.isArray(cfg.bots) && cfg.bots.length ? [...cfg.bots] : ['sniper', 'brawler'];
+      cfgJoinHuman.checked = Array.isArray(cfg.human_players) && cfg.human_players.length > 0;
+      if (cfgJoinHuman.checked) cfgHumanName.value = cfg.human_players[0] || 'Player-1';
       cfgTerrain.value = cfg.terrain || 'hills';
       cfgWind.value = String(cfg.wind !== false);
       cfgTickMs.value = cfg.tick_ms != null ? cfg.tick_ms : 50;
@@ -729,6 +744,9 @@
     }
   }
 
+  btnJoinCar.onclick = () => {
+    if (playerCtrl) playerCtrl.spawnPlayer(cfgHumanName.value || 'Player-1');
+  };
   btnRematch.onclick = () => triggerStartMatch({});
   btnNewMatch.onclick = () => openNewMatchModal();
   btnCloseModal.onclick = () => matchModal.classList.remove('open');
@@ -743,8 +761,9 @@
     cfgRepairCost.disabled = cfgRepairEnabled.value !== 'true';
   };
   btnStartMatch.onclick = () => {
-    if (modalRoster.length === 0) {
-      modalError.textContent = '请至少添加一个 AI 战车';
+    const humanPlayers = cfgJoinHuman.checked ? [(cfgHumanName.value.trim() || 'Player-1')] : [];
+    if (modalRoster.length === 0 && humanPlayers.length === 0) {
+      modalError.textContent = '请至少添加一个 AI 或玩家战车';
       return;
     }
     const seedVal = parseInt(cfgSeed.value.trim(), 10);
@@ -752,6 +771,7 @@
     const repairCostVal = parseInt(cfgRepairCost.value, 10);
     const payload = {
       bots: modalRoster,
+      human_players: humanPlayers,
       remote_bots: 0,
       terrain: cfgTerrain.value,
       wind: cfgWind.value === 'true',
@@ -949,10 +969,17 @@
 
     const half = frame.arena_half_size || 100;
     const pad = 34;
-    const size = Math.max(100, Math.min(w, h) - pad * 2);
-    const scale = size / (half * 2);
-    const cx = w / 2;
-    const cy = h / 2;
+    const baseSize = Math.max(100, Math.min(w, h) - pad * 2);
+    let scale = baseSize / (half * 2);
+    let cx = w / 2;
+    let cy = h / 2;
+
+    const myCata = playerCtrl ? playerCtrl.getMyCatapult(frame) : null;
+    if (playerCtrl && playerCtrl.cameraMode === 'follow' && myCata && myCata.alive) {
+      scale = (baseSize / (half * 2)) * 2.1;
+      cx = w / 2 - myCata.pos.x * scale;
+      cy = h / 2 + myCata.pos.y * scale;
+    }
 
     const toX = (x) => cx + x * scale;
     const toY = (y) => cy - y * scale;
@@ -1242,6 +1269,49 @@
       }
     }
 
+    // 5.5 Draw player highlight ring & ballistic trajectory preview
+    if (playerCtrl && myCata && myCata.alive) {
+      const mx = toX(myCata.pos.x);
+      const my = toY(myCata.pos.y);
+      ctx.save();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.arc(mx, my, Math.max(14, (myCata.radius || 2) * scale + 6), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const pred = playerCtrl.predictTrajectory(frame);
+      if (pred && pred.points.length >= 2) {
+        ctx.strokeStyle = pred.charging ? 'rgba(249, 115, 22, 0.92)' : 'rgba(56, 189, 248, 0.65)';
+        ctx.lineWidth = pred.charging ? 2.4 : 1.6;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        pred.points.forEach((pt, idx) => {
+          const px = toX(pt.x);
+          const py = toY(pt.y);
+          if (idx === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const lx = toX(pred.landing.x);
+        const ly = toY(pred.landing.y);
+        ctx.strokeStyle = pred.charging ? '#f97316' : '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(lx, ly, 7, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(lx - 10, ly); ctx.lineTo(lx + 10, ly);
+        ctx.moveTo(lx, ly - 10); ctx.lineTo(lx, ly + 10);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // 6. Draw Wind Compass HUD in top-left corner of canvas
     if (frame.wind) {
       const wx = frame.wind.x || 0;
@@ -1294,6 +1364,10 @@
   if (sfx) {
     sfx.bindUI(document.getElementById('btnSfx'), document.getElementById('volSfx'));
   }
+  const playerCtrl = window.SlingoPlayerController ? new window.SlingoPlayerController() : null;
+  if (playerCtrl) {
+    playerCtrl.mountHUD(document.getElementById('dropZone'));
+  }
 
   let lastRenderedIdx = -1;
   let lastAudioIdx = -1;
@@ -1318,6 +1392,9 @@
     }
 
     const frame = frames[curIdx] || null;
+    if (playerCtrl && frame && followLive) {
+      playerCtrl.onFrame(frame);
+    }
     renderArena(frame);
     if (sfx) {
       const activePlay = playing || followLive;

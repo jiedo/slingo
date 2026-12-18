@@ -10,6 +10,7 @@ import (
 	"slingo/ai/bots"
 	"slingo/core"
 	"slingo/glog"
+	"slingo/player"
 	"slingo/remote"
 	"slingo/ui"
 )
@@ -20,6 +21,7 @@ type MatchConfig struct {
 	Terrain       string   `json:"terrain"`
 	Wind          bool     `json:"wind"`
 	Bots          []string `json:"bots"`
+	HumanPlayers  []string `json:"human_players,omitempty"`
 	RemoteBots    int      `json:"remote_bots"`
 	TickMs        int      `json:"tick_ms"`
 	MaxTicks      int      `json:"max_ticks"`
@@ -97,8 +99,18 @@ func (c MatchConfig) Normalize() (MatchConfig, error) {
 	}
 	out.Bots = cleanedBots
 
-	if len(out.Bots)+out.RemoteBots == 0 {
-		return out, errors.New("at least 1 local or remote bot is required")
+	cleanedHumans := make([]string, 0, len(out.HumanPlayers))
+	for _, h := range out.HumanPlayers {
+		name := strings.TrimSpace(h)
+		if name == "" {
+			continue
+		}
+		cleanedHumans = append(cleanedHumans, name)
+	}
+	out.HumanPlayers = cleanedHumans
+
+	if len(out.Bots)+out.RemoteBots+len(out.HumanPlayers) == 0 {
+		return out, errors.New("at least 1 local, human, or remote bot is required")
 	}
 	if out.Seed == 0 {
 		out.Seed = time.Now().UnixNano()
@@ -182,6 +194,18 @@ func RunMatch(
 	onFrame func(core.FrameSnapshot),
 	onState func(state string),
 ) (MatchResult, error) {
+	return RunMatchWithPlayers(ctx, cfg, remoteMgr, nil, onFrame, onState)
+}
+
+// RunMatchWithPlayers executes a match with optional human-controlled browser players.
+func RunMatchWithPlayers(
+	ctx context.Context,
+	cfg MatchConfig,
+	remoteMgr *remote.Manager,
+	playerMgr *player.Manager,
+	onFrame func(core.FrameSnapshot),
+	onState func(state string),
+) (MatchResult, error) {
 	cfg, err := cfg.Normalize()
 	if err != nil {
 		return MatchResult{}, err
@@ -223,18 +247,34 @@ func RunMatch(
 		g.NewBall(a.mat, ui.Vector{X: a.x, Y: a.y, Z: 0}, false)
 	}
 
-	totalBots := len(localRoster) + cfg.RemoteBots
+	totalBots := len(localRoster) + cfg.RemoteBots + len(cfg.HumanPlayers)
 	spawnIdx := 0
 
-	glog.Infof("match starting (seed=%d, terrain=%s, wind=%v, energy_regen=%.2f, repair=%v, repair_cost=%d, tick=%dms, max-ticks=%d, local=%d, remote=%d)",
-		cfg.Seed, cfg.Terrain, cfg.Wind, cfg.EnergyRegen, cfg.RepairEnabled, cfg.RepairCost, cfg.TickMs, cfg.MaxTicks, len(localRoster), cfg.RemoteBots)
+	glog.Infof("match starting (seed=%d, terrain=%s, wind=%v, energy_regen=%.2f, repair=%v, repair_cost=%d, tick=%dms, max-ticks=%d, local=%d, human=%d, remote=%d)",
+		cfg.Seed, cfg.Terrain, cfg.Wind, cfg.EnergyRegen, cfg.RepairEnabled, cfg.RepairCost, cfg.TickMs, cfg.MaxTicks, len(localRoster), len(cfg.HumanPlayers), cfg.RemoteBots)
 
 	for _, bot := range localRoster {
 		bot.Init()
 		cata := g.New_catapult_at(spawnIdx, totalBots)
 		spawnIdx++
+		cata.SetController("ai", "")
 		cata.Bot = bot
 		glog.Infof("local bot(%s) in.", bot.GetName())
+	}
+
+	if len(cfg.HumanPlayers) > 0 {
+		if playerMgr == nil {
+			playerMgr = player.NewManager()
+		}
+		for _, pName := range cfg.HumanPlayers {
+			hb := playerMgr.CreateInitialPlayer(pName)
+			hb.Init()
+			cata := g.New_catapult_at(spawnIdx, totalBots)
+			spawnIdx++
+			cata.SetController("human", hb.ID())
+			cata.Bot = hb
+			glog.Infof("human player(%s, id=%s) in.", hb.GetName(), hb.ID())
+		}
 	}
 
 	// Ensure all catapult goroutines are cleaned up even if cancelled while waiting for remote bots
@@ -261,6 +301,10 @@ func RunMatch(
 	}
 
 	g.Start_all_catapults()
+	if playerMgr != nil {
+		playerMgr.AttachGround(g)
+		defer playerMgr.DetachGround(g)
+	}
 	if onState != nil {
 		onState("running")
 	}
@@ -285,6 +329,7 @@ func RunMatch(
 			break
 		}
 
+		g.ProcessPendingSpawns()
 		g.Step_all_catapults()
 		g.Update_ground()
 		emit()

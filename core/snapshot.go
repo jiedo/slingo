@@ -9,21 +9,26 @@ type Vec3Snapshot struct {
 }
 
 type CatapultSnapshot struct {
-	Name           string       `json:"name"`
-	Alive          bool         `json:"alive"`
-	Life           int          `json:"life"`
-	MaxLife        int          `json:"max_life"`
-	Energy         int          `json:"energy"`
-	CapacityEnergy int          `json:"capacity_energy"`
-	Pos            Vec3Snapshot `json:"pos"`
-	Speed          Vec3Snapshot `json:"speed"`
-	Direction      float64      `json:"direction"`
-	AimDirection   float64      `json:"aim_direction"`
-	AimElevation   float64      `json:"aim_elevation"`
-	Radius         float64      `json:"radius"`
-	StoneCount     int          `json:"stone_count"`
-	PlumbumCount   int          `json:"plumbum_count"`
-	Loaded         bool         `json:"loaded"`
+	Name            string       `json:"name"`
+	Controller      string       `json:"controller,omitempty"`
+	PlayerID        string       `json:"player_id,omitempty"`
+	Alive           bool         `json:"alive"`
+	Life            int          `json:"life"`
+	MaxLife         int          `json:"max_life"`
+	Energy          int          `json:"energy"`
+	CapacityEnergy  int          `json:"capacity_energy"`
+	Pos             Vec3Snapshot `json:"pos"`
+	Speed           Vec3Snapshot `json:"speed"`
+	Direction       float64      `json:"direction"`
+	LeftWheelForce  float64      `json:"left_wheel_force"`
+	RightWheelForce float64      `json:"right_wheel_force"`
+	AimDirection    float64      `json:"aim_direction"`
+	AimElevation    float64      `json:"aim_elevation"`
+	Radius          float64      `json:"radius"`
+	StoneCount      int          `json:"stone_count"`
+	PlumbumCount    int          `json:"plumbum_count"`
+	Loaded          bool         `json:"loaded"`
+	LoadedMaterial  string       `json:"loaded_material,omitempty"`
 }
 
 type BallSnapshot struct {
@@ -124,22 +129,35 @@ func (self *Ground) Snapshot() FrameSnapshot {
 		vx := (c.left_wheel_speed.X + c.right_wheel_speed.X) / 2
 		vy := (c.left_wheel_speed.Y + c.right_wheel_speed.Y) / 2
 		vz := (c.left_wheel_speed.Z + c.right_wheel_speed.Z) / 2
+		loadedMat := ""
+		if c.load_slot != nil {
+			loadedMat = materialName(c.load_slot.material)
+		}
+		ctrl := c.controller
+		if ctrl == "" {
+			ctrl = "ai"
+		}
 		catas = append(catas, CatapultSnapshot{
-			Name:           c.name,
-			Alive:          c.alive,
-			Life:           c.life,
-			MaxLife:        c.max_life,
-			Energy:         c.energy,
-			CapacityEnergy: c.capacity_energy,
-			Pos:            toVec3(c.pos),
-			Speed:          Vec3Snapshot{X: vx, Y: vy, Z: vz},
-			Direction:      c.direction,
-			AimDirection:   c.aim_direction,
-			AimElevation:   c.aim_elevation,
-			Radius:         c.radius,
-			StoneCount:     stoneCount,
-			PlumbumCount:   plumbumCount,
-			Loaded:         c.load_slot != nil,
+			Name:            c.name,
+			Controller:      ctrl,
+			PlayerID:        c.playerID,
+			Alive:           c.alive,
+			Life:            c.life,
+			MaxLife:         c.max_life,
+			Energy:          c.energy,
+			CapacityEnergy:  c.capacity_energy,
+			Pos:             toVec3(c.pos),
+			Speed:           Vec3Snapshot{X: vx, Y: vy, Z: vz},
+			Direction:       c.direction,
+			LeftWheelForce:  c.left_wheel_force,
+			RightWheelForce: c.right_wheel_force,
+			AimDirection:    c.aim_direction,
+			AimElevation:    c.aim_elevation,
+			Radius:          c.radius,
+			StoneCount:      stoneCount,
+			PlumbumCount:    plumbumCount,
+			Loaded:          c.load_slot != nil,
+			LoadedMaterial:  loadedMat,
 		})
 		c.mu.RUnlock()
 	}

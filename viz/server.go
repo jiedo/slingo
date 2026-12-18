@@ -139,6 +139,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("/", h.handleIndex)
 	mux.HandleFunc("/3d", h.handle3D)
 	mux.HandleFunc("/audio.js", h.handleAudioJS)
+	mux.HandleFunc("/gamepad.js", h.handleGamepadJS)
 	mux.HandleFunc("/api/events", h.handleSSE)
 	mux.HandleFunc("/api/replay", h.handleReplay)
 	h.mu.RLock()
@@ -201,6 +202,16 @@ func (h *Hub) handleAudioJS(w http.ResponseWriter, r *http.Request) {
 	data, err := web.FS.ReadFile("audio.js")
 	if err != nil {
 		http.Error(w, "audio module unavailable", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	_, _ = w.Write(data)
+}
+
+func (h *Hub) handleGamepadJS(w http.ResponseWriter, r *http.Request) {
+	data, err := web.FS.ReadFile("gamepad.js")
+	if err != nil {
+		http.Error(w, "gamepad module unavailable", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
