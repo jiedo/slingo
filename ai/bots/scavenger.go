@@ -66,7 +66,7 @@ func (sc *Scavenger) Start(commandChan chan ui.Command) {
 			totalAmmo++
 		}
 
-		pills, enemies, packs := sc.ScanAll(0, 360, 170)
+		pills, enemies, packs := sc.ScanAll(0, 360, 260)
 		if sc.IsStopped() {
 			return
 		}

@@ -32,7 +32,7 @@ func (ic *Interceptor) Start(commandChan chan ui.Command) {
 
 		pos := ic.GetPosition()
 		dir := ic.GetDirection()
-		pills, enemies, packs := ic.ScanAll(0, 360, 160)
+		pills, enemies, packs := ic.ScanAll(0, 360, 250)
 		if ic.IsStopped() {
 			return
 		}

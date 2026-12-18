@@ -552,10 +552,11 @@ const dropOverlay = document.getElementById('dropOverlay');
 // Three.js scene setup (mapping Slingo (x, y, z) -> Three (x, z, -y))
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0b1120);
-scene.fog = new THREE.FogExp2(0x0b1120, 0.0022);
+scene.fog = new THREE.FogExp2(0x0b1120, 0.0014);
 
-const camera = new THREE.PerspectiveCamera(48, sceneRoot.clientWidth / Math.max(1, sceneRoot.clientHeight), 0.5, 1000);
-camera.position.set(0, 75, 115);
+let currentArenaHalf = 160;
+const camera = new THREE.PerspectiveCamera(48, sceneRoot.clientWidth / Math.max(1, sceneRoot.clientHeight), 0.5, 1600);
+camera.position.set(0, 115, 185);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(window.devicePixelRatio || 1);
@@ -626,13 +627,19 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 
-btnResetCam.onclick = () => {
-  camera.position.set(0, 75, 115);
+function setDefaultCamera(half) {
+  const h = half || currentArenaHalf || 160;
+  camera.position.set(0, h * 0.72, h * 1.15);
   controls.target.set(0, 4, 0);
   controls.update();
+}
+
+btnResetCam.onclick = () => {
+  setDefaultCamera(currentArenaHalf);
 };
 btnTopCam.onclick = () => {
-  camera.position.set(0, 190, 0.1);
+  const h = currentArenaHalf || 160;
+  camera.position.set(0, h * 1.9, 0.1);
   controls.target.set(0, 0, 0);
   controls.update();
 };
@@ -640,7 +647,11 @@ btnTopCam.onclick = () => {
 function buildTerrain3D(t, halfSize) {
   terrainGroup.clear();
   terrainWire = null;
-  const half = halfSize || 100;
+  const half = halfSize || 160;
+  if (Math.abs(half - currentArenaHalf) > 1) {
+    currentArenaHalf = half;
+    setDefaultCamera(half);
+  }
   const span = half * 2;
   const n = (t && t.grid_size >= 2) ? t.grid_size : 21;
   const geo = new THREE.PlaneGeometry(span, span, n - 1, n - 1);
@@ -705,53 +716,94 @@ chkWire.onchange = () => {
   if (terrainWire) terrainWire.visible = chkWire.checked;
 };
 
-function drawLabelCanvas(c, name, hexColor, subText, ammoEmpty) {
+function fillRoundRect(g, x, y, w, h, r) {
+  const rad = Math.min(r, w / 2, h / 2);
+  g.beginPath();
+  g.moveTo(x + rad, y);
+  g.lineTo(x + w - rad, y);
+  g.quadraticCurveTo(x + w, y, x + w, y + rad);
+  g.lineTo(x + w, y + h - rad);
+  g.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+  g.lineTo(x + rad, y + h);
+  g.quadraticCurveTo(x, y + h, x, y + h - rad);
+  g.lineTo(x, y + rad);
+  g.quadraticCurveTo(x, y, x + rad, y);
+  g.closePath();
+}
+
+function drawLabelCanvas(c, name, hexColor, ammoText, ammoEmpty, life, maxLife, alive) {
   const g = c.getContext('2d');
   g.clearRect(0, 0, c.width, c.height);
 
-  // Rounded pill background
+  // Rounded HUD card background
   const pad = 6;
-  const r = 14;
-  g.fillStyle = 'rgba(15, 23, 42, 0.85)';
-  g.strokeStyle = hexColor;
-  g.lineWidth = 3;
-  g.beginPath();
-  g.moveTo(pad + r, pad);
-  g.lineTo(c.width - pad - r, pad);
-  g.quadraticCurveTo(c.width - pad, pad, c.width - pad, pad + r);
-  g.lineTo(c.width - pad, c.height - pad - r);
-  g.quadraticCurveTo(c.width - pad, c.height - pad, c.width - pad - r, c.height - pad);
-  g.lineTo(pad + r, c.height - pad);
-  g.quadraticCurveTo(pad, c.height - pad, pad, c.height - pad - r);
-  g.lineTo(pad, pad + r);
-  g.quadraticCurveTo(pad, pad, pad + r, pad);
-  g.closePath();
+  fillRoundRect(g, pad, pad, c.width - pad * 2, c.height - pad * 2, 14);
+  g.fillStyle = 'rgba(15, 23, 42, 0.88)';
   g.fill();
+  g.strokeStyle = alive ? hexColor : '#7f1d1d';
+  g.lineWidth = 3;
   g.stroke();
 
-  g.fillStyle = '#f8fafc';
-  g.font = 'bold 26px ui-monospace, SFMono-Regular, Menlo, monospace';
+  // Bot name
+  g.fillStyle = alive ? '#f8fafc' : '#94a3b8';
+  g.font = 'bold 24px ui-monospace, SFMono-Regular, Menlo, monospace';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText(name, c.width / 2, 29);
+  g.fillText(name, c.width / 2, 26);
 
+  // Health bar track
+  const hpMax = Math.max(1, maxLife || 100);
+  const hpCur = Math.max(0, alive ? (life || 0) : 0);
+  const hpPct = Math.max(0, Math.min(1, hpCur / hpMax));
+  const barX = 20;
+  const barY = 44;
+  const barW = c.width - 40;
+  const barH = 22;
+
+  fillRoundRect(g, barX, barY, barW, barH, 7);
+  g.fillStyle = '#0f172a';
+  g.fill();
+  g.strokeStyle = '#334155';
+  g.lineWidth = 2;
+  g.stroke();
+
+  // Health bar fill
+  if (hpPct > 0) {
+    const fillW = Math.max(6, (barW - 4) * hpPct);
+    const barColor = hpPct > 0.5 ? '#22c55e' : (hpPct > 0.25 ? '#f59e0b' : '#ef4444');
+    fillRoundRect(g, barX + 2, barY + 2, fillW, barH - 4, 5);
+    g.fillStyle = barColor;
+    g.fill();
+
+    // Subtle top gloss highlight
+    fillRoundRect(g, barX + 2, barY + 2, fillW, (barH - 4) * 0.45, 4);
+    g.fillStyle = 'rgba(255, 255, 255, 0.22)';
+    g.fill();
+  }
+
+  // Health numeric overlay
+  g.fillStyle = '#ffffff';
+  g.font = 'bold 15px ui-monospace, SFMono-Regular, Menlo, monospace';
+  g.fillText(alive ? `HP ${hpCur}/${hpMax}` : 'DESTROYED', c.width / 2, barY + barH / 2 + 1);
+
+  // Ammo status line
   g.fillStyle = ammoEmpty ? '#f87171' : '#93c5fd';
-  g.font = 'bold 20px ui-monospace, SFMono-Regular, Menlo, monospace';
-  g.fillText(subText, c.width / 2, 58);
+  g.font = 'bold 18px ui-monospace, SFMono-Regular, Menlo, monospace';
+  g.fillText(ammoText, c.width / 2, 86);
 }
 
 function createNameSprite(name, hexColor) {
   const c = document.createElement('canvas');
   c.width = 280;
-  c.height = 84;
-  drawLabelCanvas(c, name, hexColor, '铅0 石0', false);
+  c.height = 108;
+  drawLabelCanvas(c, name, hexColor, '铅0 石0', false, 100, 100, true);
 
   const tex = new THREE.CanvasTexture(c);
   tex.needsUpdate = true;
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(12.5, 3.75, 1);
-  sprite.position.set(0, 4.9, 0);
+  sprite.scale.set(15.5, 6.0, 1);
+  sprite.position.set(0, 6.2, 0);
   sprite.renderOrder = 10;
   return { sprite, mat, canvas: c, tex, hexColor };
 }
@@ -1197,11 +1249,12 @@ function syncScene(frame) {
     obj.bodyMat.color.setHex(c.alive ? 0x1e293b : 0x451a1a);
     obj.labelMat.opacity = c.alive ? 1.0 : 0.45;
     const totalAmmo = c.plumbum_count + c.stone_count + (c.loaded ? 1 : 0);
-    const subText = `铅${c.plumbum_count} 石${c.stone_count}${c.loaded ? '+1' : ''} | HP:${c.life}`;
-    if (obj.labelKey !== subText) {
-      drawLabelCanvas(obj.labelCanvas, c.name, obj.labelColor, subText, totalAmmo === 0);
+    const ammoText = `铅${c.plumbum_count} 石${c.stone_count}${c.loaded ? '+1' : ''}`;
+    const labelKey = `${ammoText}|${c.life}/${c.max_life}|${c.alive}`;
+    if (obj.labelKey !== labelKey) {
+      drawLabelCanvas(obj.labelCanvas, c.name, obj.labelColor, ammoText, totalAmmo === 0, c.life, c.max_life, c.alive);
       obj.labelTex.needsUpdate = true;
-      obj.labelKey = subText;
+      obj.labelKey = labelKey;
     }
   }
 

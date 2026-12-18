@@ -13,8 +13,8 @@ const (
 	Gravity           float64 = 9.8   // m/s^2
 	GroundFriction    float64 = 0.3   // baseline ground friction coefficient
 	AirDrag           float64 = 0.02  // aerodynamic drag coefficient
-	ArenaHalfSize     float64 = 100.0 // arena spans [-ArenaHalfSize, ArenaHalfSize] on X and Y
-	TerrainGridSize   int     = 41    // terrain snapshot sample resolution (41x41)
+	ArenaHalfSize     float64 = 160.0 // arena spans [-ArenaHalfSize, ArenaHalfSize] on X and Y
+	TerrainGridSize   int     = 51    // terrain snapshot sample resolution (51x51)
 	MaxWindSpeed      float64 = 8.0   // max horizontal wind speed (m/s)
 	WindChangeRate    float64 = 0.25  // per-tick wind speed drift amplitude
 	SlopeGravityScale float64 = 0.25  // gravity scale along terrain slope (felt on hills without stalling)
@@ -35,7 +35,9 @@ const (
 	PickUpRadius          float64 = 5.0
 	MuzzleHeight          float64 = 1.0
 	MaxWheelForce         float64 = 200.0
-	MaxFireSpeed          float64 = 60.0
+	WheelThrustScale      float64 = 2.8 // propulsion multiplier for snappier vehicle speed
+	WheelTurnScale        float64 = 1.8 // differential steering responsiveness multiplier
+	MaxFireSpeed          float64 = 75.0
 )
 
 // Ball material properties (stone vs plumbum)
@@ -56,8 +58,8 @@ const (
 
 // Map energy packs defaults
 const (
-	DefaultEnergyPackCount        int     = 6
-	DefaultEnergyPackMax          int     = 8
+	DefaultEnergyPackCount        int     = 9
+	DefaultEnergyPackMax          int     = 12
 	DefaultEnergyPackAmount       int     = 20
 	DefaultEnergyPackRespawnTicks int     = 80
 	EnergyPackRadius              float64 = 1.5

@@ -39,7 +39,7 @@ func (s *Sniper) Start(commandChan chan ui.Command) {
 
 		pos := s.GetPosition()
 		dir := s.GetDirection()
-		pills, enemies, packs := s.ScanAll(0, 360, 180)
+		pills, enemies, packs := s.ScanAll(0, 360, 280)
 		if s.IsStopped() {
 			return
 		}

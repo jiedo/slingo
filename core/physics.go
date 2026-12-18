@@ -142,8 +142,8 @@ func (self *Ground) updateCatapultPhysics(cata *Catapult, dt float64) {
 	slopeAlong := dhdx*math.Cos(dirRadBefore) + dhdy*math.Sin(dirRadBefore)
 	aSlope := -self.gravity * SlopeGravityScale * slopeAlong / math.Sqrt(1.0+slopeAlong*slopeAlong)
 
-	aLinear := (fl+fr)/mass + aSlope
-	aAngular := (fr - fl) / (mass * WheelBase)
+	aLinear := (fl+fr)*WheelThrustScale/mass + aSlope
+	aAngular := (fr - fl) * WheelTurnScale / (mass * WheelBase)
 
 	v += aLinear * dt
 	omega += aAngular * dt

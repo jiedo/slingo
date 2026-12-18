@@ -29,7 +29,7 @@ func (d *Dodger) Start(commandChan chan ui.Command) {
 
 		pos := d.GetPosition()
 		dir := d.GetDirection()
-		pills, enemies, packs := d.ScanAll(0, 360, 160)
+		pills, enemies, packs := d.ScanAll(0, 360, 250)
 		if d.IsStopped() {
 			return
 		}

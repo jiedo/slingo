@@ -39,7 +39,7 @@ func (b *Brawler) Start(commandChan chan ui.Command) {
 
 		pos := b.GetPosition()
 		dir := b.GetDirection()
-		pills, enemies, packs := b.ScanAll(0, 360, 180)
+		pills, enemies, packs := b.ScanAll(0, 360, 280)
 		if b.IsStopped() {
 			return
 		}
