@@ -55,8 +55,11 @@
       this.aimElev = 38;
 
       this.charging = false;
+      this.chargeStartTs = 0;
       this.chargeSpeed = 42;
-      this.lastFireSpeed = 42;
+      this.lastFireSpeed = 45;
+      this.prevFireTrigger = false;
+      this.lastButtonText = '';
 
       this.gamepadIndex = null;
       this.gamepadName = '';
@@ -195,13 +198,27 @@
     _beginCharge() {
       if (!this.playerId || !this.alive) return;
       this.charging = true;
+      this.chargeStartTs = performance.now();
       this.chargeSpeed = MIN_FIRE_SPEED;
     }
 
     _releaseChargeFire() {
       if (!this.charging) return;
       this.charging = false;
-      const spd = clamp(this.chargeSpeed, MIN_FIRE_SPEED, MAX_FIRE_SPEED);
+      const heldMs = performance.now() - this.chargeStartTs;
+      const mine = this.getMyCatapult(this.lastSnap);
+      if (mine && !mine.loaded && mine.stone_count === 0 && mine.plumbum_count === 0) {
+        this.flashStatus('弹药耗尽！靠近地面炮弹按 A / F 拾取', 2600);
+        return;
+      }
+      if (mine && mine.energy < 5) {
+        this.flashStatus('能量不足，无法发射！请拾取绿色能量包', 2600);
+        return;
+      }
+      // Quick tap (<150ms) fires at lastFireSpeed (default 45 m/s); hold charges 18..75 m/s
+      const spd = heldMs < 150
+        ? clamp(this.lastFireSpeed, MIN_FIRE_SPEED, MAX_FIRE_SPEED)
+        : clamp(this.chargeSpeed, MIN_FIRE_SPEED, MAX_FIRE_SPEED);
       this.lastFireSpeed = spd;
       this.enqueueAction({
         name: 'fire',
@@ -405,10 +422,16 @@
         const ax2 = applyDeadzone(gp.axes[2] || 0); // Right Stick X (+right)
         const ax3 = applyDeadzone(gp.axes[3] || 0); // Right Stick Y (+down)
 
-        const btn = (i) => (gp.buttons[i] ? !!gp.buttons[i].pressed : false);
+        const btn = (i) => (gp.buttons[i] ? (!!gp.buttons[i].pressed || Number(gp.buttons[i].value || 0) > 0.35) : false);
         const btnVal = (i) => (gp.buttons[i] ? Number(gp.buttons[i].value || 0) : 0);
         const justPressed = (i) => btn(i) && !this.prevButtons[i];
-        const justReleased = (i) => !btn(i) && !!this.prevButtons[i];
+
+        // Track last pressed button for user visibility
+        for (let i = 0; i < gp.buttons.length; i++) {
+          if (btn(i) && !this.prevButtons[i]) {
+            this.lastButtonText = `B${i}`;
+          }
+        }
 
         // Start button (9): quick spawn / respawn
         if (justPressed(9)) {
@@ -426,13 +449,10 @@
           if (this.driveMode === 'tank') {
             leftF = clamp(-ax1, -1, 1) * MAX_WHEEL_FORCE;
             rightF = clamp(-ax3, -1, 1) * MAX_WHEEL_FORCE;
-            // In tank mode, LB/RB triggers or D-pad can still aim
             aimDirDelta -= ax2 * AIM_DIR_SPEED * dt;
           } else {
-            // Arcade mode: Left Stick Y + RT/LT triggers for throttle, Left Stick X for steer
-            const rt = btnVal(7);
-            const lt = btnVal(6);
-            const throttle = clamp(-ax1 + (rt - lt), -1, 1);
+            // Arcade mode: Left Stick Y drives forward/back, Left Stick X steers
+            const throttle = clamp(-ax1, -1, 1);
             const steer = ax0; // +1 = right, -1 = left
             // Slingo physics: omega = (fr - fl) / WheelBase -> right turn needs fl > fr
             const turnMix = 0.85;
@@ -450,11 +470,13 @@
           if (btn(12)) aimElevDelta += 25 * dt; // Up
           if (btn(13)) aimElevDelta -= 25 * dt; // Down
 
-          // RB (5): hold to charge, release to fire
-          if (justPressed(5)) this._beginCharge();
-          if (justReleased(5) && this.charging) this._releaseChargeFire();
+          // RT/R2 (7) OR RB/R1 (5): tap to quick-fire, hold to charge & release to fire
+          const fireDown = btn(7) || btn(5);
+          if (fireDown && !this.prevFireTrigger) this._beginCharge();
+          if (!fireDown && this.prevFireTrigger && this.charging) this._releaseChargeFire();
+          this.prevFireTrigger = fireDown;
 
-          // LB (4): toggle ammo & reload
+          // LB/L1 (4): toggle ammo & reload
           if (justPressed(4)) this.toggleAmmoAndReload();
           // X (2): manual reload
           if (justPressed(2)) {
@@ -476,9 +498,11 @@
             this.enqueueAction({ name: 'repair', life_point: 10 });
             this.flashStatus('修复生命 +10');
           }
+        } else {
+          this.prevFireTrigger = false;
         }
 
-        this.prevButtons = gp.buttons.map((b) => !!b.pressed);
+        this.prevButtons = gp.buttons.map((b) => !!b.pressed || Number(b.value || 0) > 0.35);
       }
 
       // 2. Keyboard fallback (combines cleanly when gamepad is idle or absent)
@@ -691,7 +715,7 @@
         </div>
         <div class="ph-body">
           <div class="ph-row" style="font-size:11px;">
-            <span>手柄: <b style="color:${gpConnected ? '#4ade80' : '#94a3b8'}">${gpConnected ? this.shortGamepadName() : '未连接 (可用键鼠)'}</b></span>
+            <span>手柄: <b style="color:${gpConnected ? '#4ade80' : '#94a3b8'}">${gpConnected ? this.shortGamepadName() : '未连接 (可用键鼠)'}</b>${this.lastButtonText ? ` <span style="color:#38bdf8">[${this.lastButtonText}]</span>` : ''}</span>
           </div>
           ${mine ? `
             <div class="ph-row">
@@ -716,6 +740,7 @@
               <div>炮膛: <b>${mine.loaded ? (mine.loaded_material === 'plumbum' ? '已装铅弹' : '已装石弹') : '空膛'}</b></div>
             </div>
             <div class="ph-row">
+              <button class="ph-btn primary" data-act="fire">🔥 发射</button>
               <button class="ph-btn" data-act="camera">视角: ${this.cameraMode === 'follow' ? '跟随' : '全局'}</button>
               <button class="ph-btn" data-act="drive">模式: ${this.driveMode === 'arcade' ? '街机' : '坦克'}</button>
               <button class="ph-btn" data-act="ammo">弹种: ${this.preferredAmmo === 'plumbum' ? '铅弹' : '石弹'}</button>
@@ -725,8 +750,8 @@
           `}
           ${showToast ? `<div class="ph-toast">${showToast}</div>` : ''}
           <div class="ph-help">
-            <b>手柄</b>: 左摇杆/RT-LT驾驶 · 右摇杆瞄准 · <b>RB</b>蓄力发射 · LB切弹 · A拾取 · Y修复 · Select切视角<br>
-            <b>键盘</b>: WASD驾驶 · 方向键瞄准 · <b>空格</b>蓄力发射 · Q切弹 · F拾取 · R修复 · C切视角
+            <b>手柄</b>: 左摇杆驾驶 · 右摇杆瞄准 · <b>RT/RB</b> 轻按快射/长按蓄力 · LB切弹 · A拾取 · Y修复 · Select切视角<br>
+            <b>键盘</b>: WASD驾驶 · 方向键瞄准 · <b>空格</b> 轻按快射/长按蓄力 · Q切弹 · F拾取 · R修复 · C切视角
           </div>
         </div>
       `;
@@ -736,6 +761,10 @@
           const act = btn.getAttribute('data-act');
           if (act === 'spawn') this.spawnPlayer();
           else if (act === 'leave') this.leavePlayer();
+          else if (act === 'fire') {
+            this.enqueueAction({ name: 'fire', speed: Number(this.lastFireSpeed.toFixed(1)), material: this.preferredAmmo, auto_reload: true });
+            this.flashStatus(`发射! 初速 ${this.lastFireSpeed.toFixed(0)} m/s`);
+          }
           else if (act === 'collapse') { this.hudCollapsed = !this.hudCollapsed; this._renderHUD(); }
           else if (act === 'camera') this.toggleCameraMode();
           else if (act === 'drive') this.toggleDriveMode();
