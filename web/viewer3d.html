@@ -111,13 +111,137 @@
     position: absolute;
     bottom: 12px;
     left: 12px;
-    background: rgba(15, 23, 42, 0.72);
+    background: rgba(15, 23, 42, 0.78);
     border: 1px solid var(--border);
     border-radius: 6px;
-    padding: 4px 8px;
+    padding: 5px 10px;
     font-size: 11px;
     color: var(--muted);
     pointer-events: none;
+    backdrop-filter: blur(6px);
+  }
+  .cam-mode-group {
+    display: inline-flex;
+    background: #0f172a;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .cam-mode-btn {
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    color: var(--muted);
+    padding: 5px 9px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+  }
+  .cam-mode-btn:hover { color: var(--text); background: #1e293b; }
+  .cam-mode-btn.active {
+    background: #0284c7;
+    color: #f8fafc;
+    font-weight: 600;
+  }
+  .hud-compass {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    background: rgba(15, 23, 42, 0.84);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    backdrop-filter: blur(6px);
+    user-select: none;
+    min-width: 126px;
+  }
+  .compass-ring {
+    position: relative;
+    width: 54px;
+    height: 54px;
+    border-radius: 50%;
+    border: 1px solid #475569;
+    background: radial-gradient(circle, rgba(30,41,59,0.9) 0%, rgba(15,23,42,0.95) 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .compass-cardinal {
+    position: absolute;
+    font-size: 9px;
+    font-weight: 700;
+    color: #94a3b8;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    line-height: 1;
+  }
+  .compass-cardinal.n { top: 3px; color: #38bdf8; }
+  .compass-cardinal.s { bottom: 3px; }
+  .compass-cardinal.e { right: 4px; }
+  .compass-cardinal.w { left: 4px; }
+  .compass-needle {
+    width: 0;
+    height: 0;
+    border-left: 5px solid transparent;
+    border-right: 5px solid transparent;
+    border-bottom: 16px solid #38bdf8;
+    transform-origin: 50% 72%;
+    filter: drop-shadow(0 0 4px rgba(56, 189, 248, 0.65));
+  }
+  .hud-telemetry {
+    font-size: 10px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--muted);
+    text-align: center;
+    line-height: 1.35;
+  }
+  .compass-presets {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 3px;
+    width: 100%;
+  }
+  .compass-presets button {
+    padding: 3px 0;
+    font-size: 10px;
+    border-radius: 4px;
+    text-align: center;
+  }
+  .hud-follow-banner {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(2, 132, 199, 0.22);
+    border: 1px solid #38bdf888;
+    border-radius: 999px;
+    padding: 4px 10px 4px 12px;
+    font-size: 12px;
+    color: #e0f2fe;
+    display: none;
+    align-items: center;
+    gap: 8px;
+    backdrop-filter: blur(6px);
+  }
+  .hud-follow-banner.active { display: inline-flex; }
+  .hud-follow-banner button {
+    padding: 2px 7px;
+    font-size: 11px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.75);
+  }
+  #sceneRoot canvas {
+    display: block;
+    cursor: grab;
+  }
+  #sceneRoot canvas.dragging {
+    cursor: grabbing;
+  }
+  #sceneRoot canvas.looking {
+    cursor: move;
   }
   .fallback-msg {
     position: absolute;
@@ -182,7 +306,11 @@
     border-radius: 8px;
     padding: 8px 10px;
     font-size: 12px;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
   }
+  .bot-card:hover { border-color: #38bdf888; background: #132036; }
+  .bot-card.following { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35); }
   .bot-card.dead { opacity: 0.5; }
   .bot-head {
     display: flex;
@@ -390,8 +518,12 @@
   <div class="header-actions">
     <label><input type="checkbox" id="chkTrails" checked /> 3D 弹道尾迹</label>
     <label><input type="checkbox" id="chkWire" checked /> 地形网格</label>
-    <button id="btnResetCam">重置视角</button>
-    <button id="btnTopCam">俯视视角</button>
+    <div class="cam-mode-group" title="切换相机模式 (V)">
+      <button class="cam-mode-btn active" id="btnModeTactical" data-mode="tactical">战术平移</button>
+      <button class="cam-mode-btn" id="btnModeFly" data-mode="fly">自由飞行</button>
+    </div>
+    <button id="btnResetCam" title="快捷键 1">总览</button>
+    <button id="btnTopCam" title="快捷键 2">俯视</button>
     <span class="sfx-group">
       <button id="btnSfx" class="sfx-btn" title="音效开关 (M)">🔊 音效</button>
       <input type="range" id="volSfx" class="sfx-vol" min="0" max="100" value="75" title="音量" />
@@ -483,7 +615,28 @@
   <div class="viewport-wrap" id="dropZone">
     <div id="sceneRoot"></div>
     <div class="hud-wind" id="hudWind">WIND: 0.0 m/s</div>
-    <div class="hud-help">左键旋转 · 滚轮缩放 · 右键平移 · 空格播放/暂停 · 方向键单步</div>
+    <div class="hud-follow-banner" id="hudFollowBanner">
+      <span id="hudFollowLabel">跟随视角</span>
+      <button id="btnExitFollow">退出 (Esc)</button>
+    </div>
+    <div class="hud-compass" id="hudCompass">
+      <div class="compass-ring" title="相机朝向罗盘（地平线已锁定）">
+        <span class="compass-cardinal n">N</span>
+        <span class="compass-cardinal e">E</span>
+        <span class="compass-cardinal s">S</span>
+        <span class="compass-cardinal w">W</span>
+        <div class="compass-needle" id="compassNeedle"></div>
+      </div>
+      <div class="hud-telemetry" id="hudTelemetry">ALT 110m · -32°</div>
+      <div class="compass-presets">
+        <button data-preset="south" title="从南侧查看">南</button>
+        <button data-preset="east" title="从东侧查看">东</button>
+        <button data-preset="north" title="从北侧查看">北</button>
+        <button data-preset="west" title="从西侧查看">西</button>
+        <button data-preset="top" title="正俯视全局">俯</button>
+      </div>
+    </div>
+    <div class="hud-help" id="hudHelp">左键平移地图 · 滚轮缩放 · 右键原地环视 · WASD飞行 · E/Q升降 · 点击战车跟随</div>
     <div class="fallback-msg" id="fallbackMsg">
       <div>无法加载 Three.js CDN（可能处于离线环境）。</div>
       <button onclick="location.href='/'" class="primary">切换至离线 2D 视图</button>
@@ -515,10 +668,9 @@
 </footer>
 
 <script type="module">
-let THREE, OrbitControls;
+let THREE;
 try {
   THREE = await import('three');
-  ({ OrbitControls } = await import('three/addons/controls/OrbitControls.js'));
 } catch (err) {
   document.getElementById('fallbackMsg').style.display = 'flex';
   throw err;
@@ -540,6 +692,15 @@ const btnNext = document.getElementById('btnNext');
 const btnLive = document.getElementById('btnLive');
 const btnResetCam = document.getElementById('btnResetCam');
 const btnTopCam = document.getElementById('btnTopCam');
+const btnModeTactical = document.getElementById('btnModeTactical');
+const btnModeFly = document.getElementById('btnModeFly');
+const hudHelp = document.getElementById('hudHelp');
+const hudFollowBanner = document.getElementById('hudFollowBanner');
+const hudFollowLabel = document.getElementById('hudFollowLabel');
+const btnExitFollow = document.getElementById('btnExitFollow');
+const compassNeedle = document.getElementById('compassNeedle');
+const hudTelemetry = document.getElementById('hudTelemetry');
+const hudCompass = document.getElementById('hudCompass');
 const selSpeed = document.getElementById('selSpeed');
 const chkTrails = document.getElementById('chkTrails');
 const chkWire = document.getElementById('chkWire');
@@ -555,18 +716,419 @@ scene.background = new THREE.Color(0x0b1120);
 scene.fog = new THREE.FogExp2(0x0b1120, 0.0014);
 
 let currentArenaHalf = 160;
-const camera = new THREE.PerspectiveCamera(48, sceneRoot.clientWidth / Math.max(1, sceneRoot.clientHeight), 0.5, 1600);
-camera.position.set(0, 115, 185);
+const camera = new THREE.PerspectiveCamera(48, sceneRoot.clientWidth / Math.max(1, sceneRoot.clientHeight), 0.5, 2200);
+camera.rotation.order = 'YXZ';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(window.devicePixelRatio || 1);
 renderer.setSize(sceneRoot.clientWidth, sceneRoot.clientHeight);
 sceneRoot.appendChild(renderer.domElement);
 
-const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true;
-controls.dampingFactor = 0.08;
-controls.maxPolarAngle = Math.PI * 0.49;
+// Terrain metadata for accurate bilinear height sampling (anti-underground collision)
+const terrainMeta = {
+  half: 160,
+  gridSize: 21,
+  heights: null,
+  minHeight: 0,
+  maxHeight: 0,
+  avgHeight: 0,
+};
+
+function sampleTerrainHeight(x, z) {
+  const { half, gridSize: n, heights, minHeight } = terrainMeta;
+  if (!heights || n < 2) return minHeight || 0;
+  const span = half * 2;
+  const fx = Math.max(0, Math.min(n - 1, ((x + half) / span) * (n - 1)));
+  const fz = Math.max(0, Math.min(n - 1, ((z + half) / span) * (n - 1)));
+  const c0 = Math.floor(fx);
+  const c1 = Math.min(n - 1, c0 + 1);
+  const r0 = Math.floor(fz);
+  const r1 = Math.min(n - 1, r0 + 1);
+  const tx = fx - c0;
+  const tz = fz - r0;
+  const hAt = (c, rThree) => heights[((n - 1) - rThree) * n + c] || 0;
+  const h00 = hAt(c0, r0);
+  const h10 = hAt(c1, r0);
+  const h01 = hAt(c0, r1);
+  const h11 = hAt(c1, r1);
+  const h0 = h00 + (h10 - h00) * tx;
+  const h1 = h01 + (h11 - h01) * tx;
+  return h0 + (h1 - h0) * tz;
+}
+
+// Professional Fixed-Horizon Spectator Camera (zero roll, zero ground-spinning, anti-underground)
+const camCtrl = (() => {
+  const MIN_CLEARANCE = 6.5;
+  const TACTICAL_MIN_PITCH = -Math.PI * 0.48; // -86.4 deg (top-down)
+  const TACTICAL_MAX_PITCH = -0.10;           // -5.7 deg (near-horizon)
+  const FLY_MIN_PITCH = -Math.PI * 0.47;      // -84.6 deg
+  const FLY_MAX_PITCH = 0.35;                 // +20 deg (can look slightly up in drone mode)
+
+  const state = {
+    mode: 'tactical',        // 'tactical' | 'fly' | 'follow'
+    prevFreeMode: 'tactical',
+    pos: new THREE.Vector3(0, 110, 175),
+    targetPos: new THREE.Vector3(0, 110, 175),
+    yaw: 0,
+    targetYaw: 0,
+    pitch: -0.56,
+    targetPitch: -0.56,
+    followBot: null,
+    followDist: 42,
+    followYaw: 0,
+    followPitch: -0.44,
+    keys: new Set(),
+    drag: null, // { type: 'pan'|'look', pointerId, startX, startY, lastX, lastY, startPos, startYaw, startPitch, anchorWorld, planeY }
+    lastTelemetry: '',
+  };
+
+  const _raycaster = new THREE.Raycaster();
+  const _ndc = new THREE.Vector2();
+  const _tmpCam = new THREE.PerspectiveCamera(48, 1, 0.5, 2200);
+  _tmpCam.rotation.order = 'YXZ';
+  const _plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const _hit = new THREE.Vector3();
+  const _fwd = new THREE.Vector3();
+  const _right = new THREE.Vector3();
+
+  function normalizeAngleDelta(from, to) {
+    let d = (to - from) % (Math.PI * 2);
+    if (d > Math.PI) d -= Math.PI * 2;
+    if (d < -Math.PI) d += Math.PI * 2;
+    return from + d;
+  }
+
+  function clampVec3ToArena(v) {
+    const bound = (currentArenaHalf || 160) * 1.85;
+    v.x = Math.max(-bound, Math.min(bound, v.x));
+    v.z = Math.max(-bound, Math.min(bound, v.z));
+    const groundY = sampleTerrainHeight(v.x, v.z);
+    const minY = groundY + MIN_CLEARANCE;
+    const maxY = (currentArenaHalf || 160) * 2.6;
+    v.y = Math.max(minY, Math.min(maxY, v.y));
+  }
+
+  function clampTargets() {
+    if (state.mode === 'fly') {
+      state.targetPitch = Math.max(FLY_MIN_PITCH, Math.min(FLY_MAX_PITCH, state.targetPitch));
+    } else {
+      state.targetPitch = Math.max(TACTICAL_MIN_PITCH, Math.min(TACTICAL_MAX_PITCH, state.targetPitch));
+    }
+    clampVec3ToArena(state.targetPos);
+  }
+
+  function intersectGroundFromPose(clientX, clientY, camPos, yaw, pitch, planeY, outVec) {
+    const rect = renderer.domElement.getBoundingClientRect();
+    _ndc.x = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+    _ndc.y = -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+    _tmpCam.fov = camera.fov;
+    _tmpCam.aspect = camera.aspect;
+    _tmpCam.updateProjectionMatrix();
+    _tmpCam.position.copy(camPos);
+    _tmpCam.rotation.set(pitch, yaw, 0, 'YXZ');
+    _tmpCam.updateMatrixWorld(true);
+    _raycaster.setFromCamera(_ndc, _tmpCam);
+    if (_raycaster.ray.direction.y >= -0.04) return false;
+    _plane.constant = -planeY;
+    return _raycaster.ray.intersectPlane(_plane, outVec) !== null;
+  }
+
+  function syncUI() {
+    const effectiveFree = state.mode === 'follow' ? state.prevFreeMode : state.mode;
+    btnModeTactical.classList.toggle('active', effectiveFree === 'tactical' && state.mode !== 'follow');
+    btnModeFly.classList.toggle('active', effectiveFree === 'fly' && state.mode !== 'follow');
+
+    if (state.mode === 'follow' && state.followBot) {
+      hudFollowLabel.textContent = `跟随视角: ${state.followBot}`;
+      hudFollowBanner.classList.add('active');
+      hudHelp.textContent = '拖动调整观察角 · 滚轮调远近 · WASD/Esc退出跟随 · 空格播放/暂停';
+    } else {
+      hudFollowBanner.classList.remove('active');
+      if (state.mode === 'fly') {
+        hudHelp.textContent = '自由飞行: WASD飞行 · E/Q升降 · Shift加速 · 拖动原地环视 · 滚轮推进 · V切换模式';
+      } else {
+        hudHelp.textContent = '战术平移: 左键拖拽平移地图(不旋转) · 滚轮缩放 · 右键原地环视 · WASD飞行 · E/Q升降 · 点击战车跟随';
+      }
+    }
+  }
+
+  function setMode(nextMode) {
+    if (nextMode === 'tactical' || nextMode === 'fly') {
+      state.mode = nextMode;
+      state.prevFreeMode = nextMode;
+      state.followBot = null;
+      clampTargets();
+      syncUI();
+      if (frames[curIdx]) renderSidebar(frames[curIdx]);
+    }
+  }
+
+  function followBot(name) {
+    if (!name) {
+      exitFollow();
+      return;
+    }
+    if (state.mode === 'follow' && state.followBot === name) {
+      exitFollow();
+      return;
+    }
+    if (state.mode !== 'follow') {
+      state.prevFreeMode = state.mode;
+    }
+    state.mode = 'follow';
+    state.followBot = name;
+    state.followYaw = state.yaw;
+    state.followPitch = -0.42;
+    state.followDist = Math.max(28, Math.min(72, (currentArenaHalf || 160) * 0.28));
+    syncUI();
+    if (frames[curIdx]) renderSidebar(frames[curIdx]);
+  }
+
+  function exitFollow() {
+    if (state.mode !== 'follow') return;
+    state.mode = state.prevFreeMode || 'tactical';
+    state.followBot = null;
+    clampTargets();
+    syncUI();
+    if (frames[curIdx]) renderSidebar(frames[curIdx]);
+  }
+
+  function flyToPreset(preset, instant) {
+    if (state.mode === 'follow') {
+      state.mode = state.prevFreeMode || 'tactical';
+      state.followBot = null;
+    }
+    const h = currentArenaHalf || 160;
+    const baseY = (terrainMeta.avgHeight || 0);
+    const dist = h * 1.08;
+    const alt = baseY + h * 0.68;
+    let x = 0, y = alt, z = dist, yaw = 0, pitch = -0.56;
+
+    if (preset === 'east') {
+      x = dist; z = 0; yaw = Math.PI / 2;
+    } else if (preset === 'north') {
+      x = 0; z = -dist; yaw = Math.PI;
+    } else if (preset === 'west') {
+      x = -dist; z = 0; yaw = -Math.PI / 2;
+    } else if (preset === 'top') {
+      x = 0; y = baseY + h * 1.78; z = h * 0.06; yaw = 0; pitch = -1.50;
+    }
+
+    state.targetPos.set(x, y, z);
+    state.targetYaw = instant ? yaw : normalizeAngleDelta(state.yaw, yaw);
+    state.targetPitch = pitch;
+    clampTargets();
+    if (instant) {
+      state.pos.copy(state.targetPos);
+      state.yaw = state.targetYaw;
+      state.pitch = state.targetPitch;
+      camera.position.copy(state.pos);
+      camera.rotation.set(state.pitch, state.yaw, 0, 'YXZ');
+    }
+    syncUI();
+    if (frames[curIdx]) renderSidebar(frames[curIdx]);
+  }
+
+  // Pointer & wheel interactions
+  const dom = renderer.domElement;
+  dom.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  dom.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
+    dom.setPointerCapture(e.pointerId);
+
+    const isPan = (state.mode === 'tactical' && e.button === 0);
+    if (isPan) {
+      const planeY = terrainMeta.avgHeight || 0;
+      const anchor = new THREE.Vector3();
+      const hitOk = intersectGroundFromPose(
+        e.clientX, e.clientY, state.targetPos, state.targetYaw, state.targetPitch, planeY, anchor
+      );
+      state.drag = {
+        type: 'pan',
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        lastX: e.clientX,
+        lastY: e.clientY,
+        startPos: state.targetPos.clone(),
+        startYaw: state.targetYaw,
+        startPitch: state.targetPitch,
+        anchorWorld: hitOk ? anchor : null,
+        planeY,
+      };
+      dom.classList.add('dragging');
+    } else {
+      state.drag = {
+        type: 'look',
+        pointerId: e.pointerId,
+        lastX: e.clientX,
+        lastY: e.clientY,
+      };
+      dom.classList.add('looking');
+    }
+  });
+
+  dom.addEventListener('pointermove', (e) => {
+    const d = state.drag;
+    if (!d || d.pointerId !== e.pointerId) return;
+    const dx = e.clientX - d.lastX;
+    const dy = e.clientY - d.lastY;
+    d.lastX = e.clientX;
+    d.lastY = e.clientY;
+
+    if (d.type === 'pan') {
+      if (d.anchorWorld && intersectGroundFromPose(e.clientX, e.clientY, d.startPos, d.startYaw, d.startPitch, d.planeY, _hit)) {
+        const shiftX = d.anchorWorld.x - _hit.x;
+        const shiftZ = d.anchorWorld.z - _hit.z;
+        const maxShift = (currentArenaHalf || 160) * 3.0;
+        if (Math.hypot(shiftX, shiftZ) < maxShift) {
+          state.targetPos.x = d.startPos.x + shiftX;
+          state.targetPos.z = d.startPos.z + shiftZ;
+          clampTargets();
+          return;
+        }
+      }
+      // Fallback horizontal screen-space pan if ray is near horizon
+      const alt = Math.max(15, state.targetPos.y - (terrainMeta.avgHeight || 0));
+      const scale = alt * 0.0022;
+      const sinY = Math.sin(state.targetYaw);
+      const cosY = Math.cos(state.targetYaw);
+      state.targetPos.x += (-dx * cosY - dy * sinY) * scale;
+      state.targetPos.z += (dx * sinY - dy * cosY) * scale;
+      clampTargets();
+    } else if (d.type === 'look') {
+      const sens = 0.0032;
+      if (state.mode === 'follow') {
+        state.followYaw -= dx * sens;
+        state.followPitch = Math.max(-1.35, Math.min(-0.14, state.followPitch - dy * sens));
+      } else {
+        state.targetYaw -= dx * sens;
+        state.targetPitch -= dy * sens;
+        clampTargets();
+      }
+    }
+  });
+
+  function endDrag(e) {
+    if (!state.drag || state.drag.pointerId !== e.pointerId) return;
+    state.drag = null;
+    dom.classList.remove('dragging', 'looking');
+    try { dom.releasePointerCapture(e.pointerId); } catch (_) {}
+  }
+  dom.addEventListener('pointerup', endDrag);
+  dom.addEventListener('pointercancel', endDrag);
+
+  dom.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const delta = Math.max(-120, Math.min(120, e.deltaY));
+    if (state.mode === 'follow') {
+      state.followDist = Math.max(18, Math.min((currentArenaHalf || 160) * 1.1, state.followDist * (1 + delta * 0.0014)));
+      return;
+    }
+    const groundY = sampleTerrainHeight(state.targetPos.x, state.targetPos.z);
+    const alt = Math.max(10, state.targetPos.y - groundY);
+    const step = -delta * Math.max(0.08, alt * 0.0028);
+
+    // Move smoothly along camera forward vector (towards/away from scene)
+    _fwd.set(
+      -Math.sin(state.targetYaw) * Math.cos(state.targetPitch),
+      Math.sin(state.targetPitch),
+      -Math.cos(state.targetYaw) * Math.cos(state.targetPitch)
+    ).normalize();
+    state.targetPos.addScaledVector(_fwd, step);
+    clampTargets();
+  }, { passive: false });
+
+  function update(dt) {
+    // Handle WASD + Q/E flight input
+    const moveKeys = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'];
+    let hasMove = false;
+    for (const k of moveKeys) {
+      if (state.keys.has(k)) { hasMove = true; break; }
+    }
+    if (hasMove && state.mode === 'follow') {
+      exitFollow();
+    }
+
+    if (state.mode === 'follow' && state.followBot) {
+      const botObj = catapultMeshes.get(state.followBot);
+      if (botObj) {
+        const bp = botObj.root.position;
+        const horizDist = state.followDist * Math.cos(state.followPitch);
+        const vertOff = -state.followDist * Math.sin(state.followPitch);
+        state.targetPos.set(
+          bp.x + Math.sin(state.followYaw) * horizDist,
+          bp.y + 2.5 + vertOff,
+          bp.z + Math.cos(state.followYaw) * horizDist
+        );
+        state.targetYaw = normalizeAngleDelta(state.yaw, state.followYaw);
+        state.targetPitch = state.followPitch;
+        clampVec3ToArena(state.targetPos);
+      }
+    } else if (hasMove) {
+      const groundY = sampleTerrainHeight(state.targetPos.x, state.targetPos.z);
+      const alt = Math.max(10, state.targetPos.y - groundY);
+      const boost = (state.keys.has('ShiftLeft') || state.keys.has('ShiftRight')) ? 2.2 : 1.0;
+      const speed = Math.max(42, alt * 0.95) * boost * dt;
+
+      const forwardInput = (state.keys.has('KeyW') ? 1 : 0) - (state.keys.has('KeyS') ? 1 : 0);
+      const strafeInput = (state.keys.has('KeyD') ? 1 : 0) - (state.keys.has('KeyA') ? 1 : 0);
+      const vertInput = (state.keys.has('KeyE') ? 1 : 0) - (state.keys.has('KeyQ') ? 1 : 0);
+
+      if (state.mode === 'fly') {
+        _fwd.set(
+          -Math.sin(state.targetYaw) * Math.cos(state.targetPitch),
+          Math.sin(state.targetPitch),
+          -Math.cos(state.targetYaw) * Math.cos(state.targetPitch)
+        ).normalize();
+      } else {
+        // Strictly horizontal flight in tactical mode
+        _fwd.set(-Math.sin(state.targetYaw), 0, -Math.cos(state.targetYaw)).normalize();
+      }
+      _right.set(Math.cos(state.targetYaw), 0, -Math.sin(state.targetYaw)).normalize();
+
+      if (forwardInput !== 0) state.targetPos.addScaledVector(_fwd, forwardInput * speed);
+      if (strafeInput !== 0) state.targetPos.addScaledVector(_right, strafeInput * speed);
+      if (vertInput !== 0) state.targetPos.y += vertInput * speed * 0.85;
+      clampTargets();
+    }
+
+    // Smooth exponential damping (frame-rate independent)
+    const smoothPos = 1 - Math.exp(-10.5 * dt);
+    const smoothRot = 1 - Math.exp(-13.0 * dt);
+    state.pos.lerp(state.targetPos, smoothPos);
+    clampVec3ToArena(state.pos); // Strictly prevent clipping underground mid-interpolation
+    state.yaw += (state.targetYaw - state.yaw) * smoothRot;
+    state.pitch += (state.targetPitch - state.pitch) * smoothRot;
+
+    // Apply strictly horizon-locked pose (roll = 0)
+    camera.position.copy(state.pos);
+    camera.rotation.set(state.pitch, state.yaw, 0, 'YXZ');
+
+    // Update Compass HUD
+    const degHeading = (((-state.yaw * 180 / Math.PI) % 360) + 360) % 360;
+    compassNeedle.style.transform = `rotate(${degHeading.toFixed(1)}deg)`;
+    const agl = Math.max(0, state.pos.y - sampleTerrainHeight(state.pos.x, state.pos.z));
+    const pitchDeg = Math.round(state.pitch * 180 / Math.PI);
+    const tele = `ALT ${Math.round(agl)}m · ${pitchDeg}°`;
+    if (tele !== state.lastTelemetry) {
+      hudTelemetry.textContent = tele;
+      state.lastTelemetry = tele;
+    }
+  }
+
+  return {
+    get mode() { return state.mode; },
+    get followBotName() { return state.followBot; },
+    keys: state.keys,
+    setMode,
+    followBot,
+    exitFollow,
+    flyToPreset,
+    update,
+  };
+})();
 
 // Lighting
 scene.add(new THREE.AmbientLight(0x94a3b8, 0.75));
@@ -627,30 +1189,29 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 
-function setDefaultCamera(half) {
-  const h = half || currentArenaHalf || 160;
-  camera.position.set(0, h * 0.72, h * 1.15);
-  controls.target.set(0, 4, 0);
-  controls.update();
+function setDefaultCamera(half, instant) {
+  if (half) currentArenaHalf = half;
+  camCtrl.flyToPreset('south', !!instant);
 }
 
-btnResetCam.onclick = () => {
-  setDefaultCamera(currentArenaHalf);
-};
-btnTopCam.onclick = () => {
-  const h = currentArenaHalf || 160;
-  camera.position.set(0, h * 1.9, 0.1);
-  controls.target.set(0, 0, 0);
-  controls.update();
-};
+setDefaultCamera(currentArenaHalf, true);
+
+btnResetCam.onclick = () => camCtrl.flyToPreset('south', false);
+btnTopCam.onclick = () => camCtrl.flyToPreset('top', false);
+btnModeTactical.onclick = () => camCtrl.setMode('tactical');
+btnModeFly.onclick = () => camCtrl.setMode('fly');
+btnExitFollow.onclick = () => camCtrl.exitFollow();
+hudCompass.querySelectorAll('button[data-preset]').forEach((btn) => {
+  btn.onclick = () => camCtrl.flyToPreset(btn.getAttribute('data-preset'), false);
+});
 
 function buildTerrain3D(t, halfSize) {
   terrainGroup.clear();
   terrainWire = null;
   const half = halfSize || 160;
-  if (Math.abs(half - currentArenaHalf) > 1) {
+  const halfChanged = Math.abs(half - currentArenaHalf) > 1;
+  if (halfChanged) {
     currentArenaHalf = half;
-    setDefaultCamera(half);
   }
   const span = half * 2;
   const n = (t && t.grid_size >= 2) ? t.grid_size : 21;
@@ -664,12 +1225,14 @@ function buildTerrain3D(t, halfSize) {
   const spanH = Math.max(0.001, maxH - minH);
   const isFlat = !t || (maxH - minH) < 0.05;
 
+  let sumH = 0;
   for (let i = 0; i < pos.count; i++) {
     const col = i % n;
     const rowThree = Math.floor(i / n); // 0 is z = -half (y = +half), n-1 is z = +half (y = -half)
     const gRow = (n - 1) - rowThree;
     const h = (t && t.heights) ? (t.heights[gRow * n + col] || 0) : 0;
     pos.setY(i, h);
+    sumH += h;
 
     const norm = isFlat ? 0 : Math.max(0, Math.min(1, (h - minH) / spanH));
     let r, g, b;
@@ -691,6 +1254,14 @@ function buildTerrain3D(t, halfSize) {
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
 
+  // Save terrain metadata for anti-underground camera collision & horizontal panning
+  terrainMeta.half = half;
+  terrainMeta.gridSize = n;
+  terrainMeta.heights = (t && t.heights) ? t.heights : null;
+  terrainMeta.minHeight = minH;
+  terrainMeta.maxHeight = maxH;
+  terrainMeta.avgHeight = pos.count > 0 ? (sumH / pos.count) : 0;
+
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.9,
@@ -709,7 +1280,38 @@ function buildTerrain3D(t, halfSize) {
   terrainWire.position.y = 0.05;
   terrainWire.visible = chkWire.checked;
   terrainGroup.add(terrainWire);
+
+  // Subtle horizontal reference grid & glowing arena perimeter for stable horizon grounding
+  const outerGrid = new THREE.GridHelper(span * 2.2, 22, 0x1e3a5f, 0x162235);
+  outerGrid.position.y = minH - 0.35;
+  terrainGroup.add(outerGrid);
+
+  const borderPts = [];
+  const edgeSamples = Math.max(20, n - 1);
+  for (let i = 0; i <= edgeSamples; i++) {
+    const x = -half + (span * i) / edgeSamples;
+    borderPts.push(new THREE.Vector3(x, sampleTerrainHeight(x, -half) + 0.25, -half));
+  }
+  for (let i = 1; i <= edgeSamples; i++) {
+    const z = -half + (span * i) / edgeSamples;
+    borderPts.push(new THREE.Vector3(half, sampleTerrainHeight(half, z) + 0.25, z));
+  }
+  for (let i = 1; i <= edgeSamples; i++) {
+    const x = half - (span * i) / edgeSamples;
+    borderPts.push(new THREE.Vector3(x, sampleTerrainHeight(x, half) + 0.25, half));
+  }
+  for (let i = 1; i <= edgeSamples; i++) {
+    const z = half - (span * i) / edgeSamples;
+    borderPts.push(new THREE.Vector3(-half, sampleTerrainHeight(-half, z) + 0.25, z));
+  }
+  const borderGeo = new THREE.BufferGeometry().setFromPoints(borderPts);
+  const borderMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55 });
+  terrainGroup.add(new THREE.Line(borderGeo, borderMat));
+
   terrainBuilt = true;
+  if (halfChanged) {
+    setDefaultCamera(half, false);
+  }
 }
 
 chkWire.onchange = () => {
@@ -940,6 +1542,7 @@ function resetMatchState() {
   playing = true;
   followLive = true;
   terrainBuilt = false;
+  camCtrl.exitFollow();
   botIdxMap.clear();
   for (const m of catapultMeshes.values()) scene.remove(m.root);
   catapultMeshes.clear();
@@ -1093,6 +1696,7 @@ function loadJSONLText(text, label) {
   frames = [];
   rawLines = [];
   terrainBuilt = false;
+  camCtrl.exitFollow();
   botIdxMap.clear();
   for (const m of catapultMeshes.values()) scene.remove(m.root);
   catapultMeshes.clear();
@@ -1161,10 +1765,39 @@ btnLive.onclick = () => { followLive = true; playing = true; curIdx = Math.max(0
 scrubber.oninput = () => { playing = false; followLive = false; curIdx = parseInt(scrubber.value, 10) || 0; updateControls(); };
 window.addEventListener('keydown', (e) => {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA')) return;
-  if (e.code === 'Space') { e.preventDefault(); btnPlay.click(); }
-  if (e.code === 'ArrowLeft') { e.preventDefault(); btnPrev.click(); }
-  if (e.code === 'ArrowRight') { e.preventDefault(); btnNext.click(); }
-  if (e.code === 'KeyM' && sfx) { e.preventDefault(); sfx.toggle(); }
+  if (e.code === 'Space') { e.preventDefault(); btnPlay.click(); return; }
+  if (e.code === 'ArrowLeft') { e.preventDefault(); btnPrev.click(); return; }
+  if (e.code === 'ArrowRight') { e.preventDefault(); btnNext.click(); return; }
+  if (e.code === 'KeyM' && sfx) { e.preventDefault(); sfx.toggle(); return; }
+  if (e.code === 'Digit1') { e.preventDefault(); camCtrl.flyToPreset('south', false); return; }
+  if (e.code === 'Digit2') { e.preventDefault(); camCtrl.flyToPreset('top', false); return; }
+  if (e.code === 'KeyV') {
+    e.preventDefault();
+    camCtrl.setMode(camCtrl.mode === 'fly' ? 'tactical' : 'fly');
+    return;
+  }
+  if (e.code === 'Escape') {
+    if (matchModal.classList.contains('open')) {
+      matchModal.classList.remove('open');
+    } else if (camCtrl.mode === 'follow') {
+      camCtrl.exitFollow();
+    }
+    return;
+  }
+  camCtrl.keys.add(e.code);
+});
+window.addEventListener('keyup', (e) => {
+  camCtrl.keys.delete(e.code);
+});
+window.addEventListener('blur', () => {
+  camCtrl.keys.clear();
+});
+
+botsList.addEventListener('click', (e) => {
+  const card = e.target.closest('.bot-card[data-bot]');
+  if (!card) return;
+  const name = card.getAttribute('data-bot');
+  if (name) camCtrl.followBot(name);
 });
 
 function renderSidebar(frame) {
@@ -1175,10 +1808,11 @@ function renderSidebar(frame) {
     const hpPct = Math.max(0, Math.min(100, (c.life / Math.max(1, c.max_life)) * 100));
     const enPct = Math.max(0, Math.min(100, (c.energy / Math.max(1, c.capacity_energy)) * 100));
     const totalAmmo = c.plumbum_count + c.stone_count + (c.loaded ? 1 : 0);
+    const isFollowed = camCtrl.mode === 'follow' && camCtrl.followBotName === c.name;
     html += `
-      <div class="bot-card ${c.alive ? '' : 'dead'}">
+      <div class="bot-card ${c.alive ? '' : 'dead'} ${isFollowed ? 'following' : ''}" data-bot="${c.name}" title="点击切换第三人称跟随视角">
         <div class="bot-head">
-          <span><span class="dot" style="background:${color}"></span>${c.name}</span>
+          <span><span class="dot" style="background:${color}"></span>${c.name}${isFollowed ? ' <span style="color:#38bdf8;font-size:10px">[跟随中]</span>' : ''}</span>
           <span style="color:${c.alive ? '#34d399' : '#f87171'};font-size:11px">${c.alive ? 'ALIVE' : 'DEAD'}</span>
         </div>
         <div class="bar-row">
@@ -1370,8 +2004,11 @@ function compute3DSpatial(pos) {
 
 let lastRenderedIdx = -1;
 let lastAudioIdx = -1;
+let lastAnimNow = performance.now();
 function animate(now) {
   requestAnimationFrame(animate);
+  const dt = Math.min(0.05, Math.max(0.001, (now - lastAnimNow) / 1000));
+  lastAnimNow = now;
   if (playing && !followLive && frames.length > 1) {
     const speed = parseFloat(selSpeed.value) || 1;
     const f = frames[curIdx];
@@ -1414,7 +2051,7 @@ function animate(now) {
       mesh.rotation.y = now * 0.002;
     }
   }
-  controls.update();
+  camCtrl.update(dt);
   renderer.render(scene, camera);
 }
 
