@@ -223,6 +223,19 @@
       this.statusMsgUntil = 0;
       this.hudCollapsed = false;
 
+      // Performance memoization state
+      this._lastLockTick = -1;
+      this._lastLockAimDir = NaN;
+      this._lastLockScope = null;
+      this._lastScopeTick = -1;
+      this._lastScopeAimDir = NaN;
+      this._lastScopeW = 0;
+      this._lastScopeH = 0;
+      this._scopeSkyGrad = null;
+      this._scopeGndGrad = null;
+      this._lastHudRenderAt = 0;
+      this._hudDirty = true;
+
       this._rafId = null;
       this._lastFrameTs = performance.now();
       this._dockRoot = null;
@@ -325,34 +338,36 @@
     flashStatus(msg, durationMs = 2200) {
       this.statusMsg = msg;
       this.statusMsgUntil = performance.now() + durationMs;
-      this._renderHUD();
+      this._renderHUD(true);
     }
 
     toggleCameraMode() {
       this.cameraMode = this.cameraMode === 'follow' ? 'free' : 'follow';
       this.onCameraModeChange(this.cameraMode);
       this.flashStatus(this.cameraMode === 'follow' ? '视角: 跟随我的战车' : '视角: 自由全局');
-      this._renderHUD();
+      this._renderHUD(true);
     }
 
     toggleScope() {
       this.scopeEnabled = !this.scopeEnabled;
+      this._lastLockScope = null;
+      this._lastScopeTick = -1;
       this.flashStatus(this.scopeEnabled ? '第一人称自动瞄准镜: 开启' : '第一人称自动瞄准镜: 关闭（手动瞄准）');
-      this._renderHUD();
-      this._renderGunnerScope(this.lastSnap, this.getMyCatapult(this.lastSnap));
+      this._renderHUD(true);
+      this._renderGunnerScope(this.lastSnap, this.getMyCatapult(this.lastSnap), true);
     }
 
     toggleDriveMode() {
       this.driveMode = this.driveMode === 'arcade' ? 'tank' : 'arcade';
       this.flashStatus(this.driveMode === 'arcade' ? '驾驶: 单摇杆街机' : '驾驶: 双摇杆坦克');
-      this._renderHUD();
+      this._renderHUD(true);
     }
 
     toggleAmmoAndReload() {
       this.preferredAmmo = this.preferredAmmo === 'stone' ? 'plumbum' : 'stone';
       this.enqueueAction({ name: 'reload', material: this.preferredAmmo });
       this.flashStatus(`切换并装填: ${this.preferredAmmo === 'plumbum' ? '铅弹 (高伤)' : '石弹 (轻快)'}`);
-      this._renderHUD();
+      this._renderHUD(true);
     }
 
     _beginCharge() {
@@ -545,15 +560,26 @@
         this.lastProcessedTick = frame.tick;
         this._triggerHapticsFromEvents(frame);
       }
-      this._renderHUD();
-      this._renderGunnerScope(frame, mine);
+      this._renderHUD(false);
+      this._renderGunnerScope(frame, mine, false);
     }
 
-    _updateAutoLock(frame, mine) {
+    _updateAutoLock(frame, mine, force = false) {
       if (!this.scopeEnabled || !mine || !mine.alive || !frame || !Array.isArray(frame.catapults)) {
         this.lockedSolution = null;
+        this._lastLockTick = -1;
+        this._lastLockScope = this.scopeEnabled;
         return;
       }
+      const tick = frame.tick != null ? frame.tick : -1;
+      const aimMoved = !Number.isFinite(this._lastLockAimDir) || Math.abs(signedAngleDiff(this.aimDir, this._lastLockAimDir)) > 0.18;
+      if (!force && tick === this._lastLockTick && !aimMoved && this._lastLockScope === this.scopeEnabled) {
+        return;
+      }
+      this._lastLockTick = tick;
+      this._lastLockAimDir = this.aimDir;
+      this._lastLockScope = this.scopeEnabled;
+
       const LOCK_CONE_DEG = 14.0;
       let bestTarget = null;
       let bestAbsYaw = LOCK_CONE_DEG;
@@ -781,8 +807,8 @@
       }
       if (this.scopeEnabled && this.playerId && this.lastSnap) {
         const mine = this.getMyCatapult(this.lastSnap);
-        this._updateAutoLock(this.lastSnap, mine);
-        this._renderGunnerScope(this.lastSnap, mine);
+        this._updateAutoLock(this.lastSnap, mine, false);
+        this._renderGunnerScope(this.lastSnap, mine, false);
       }
     }
 
@@ -821,8 +847,9 @@
 
     /**
      * Predicts ballistic trajectory matching core/physics.go (dt=0.1, g=9.8, airDrag=0.02).
+     * Accepts optional overridePos {x, y, z} in Slingo coordinates for smooth 60fps anchored arcs.
      */
-    predictTrajectory(frame, heightAtFn) {
+    predictTrajectory(frame, heightAtFn, overridePos) {
       const mine = this.getMyCatapult(frame);
       if (!mine || !mine.alive) return null;
 
@@ -835,9 +862,9 @@
       const elevRad = (useElev * Math.PI) / 180;
       const cosE = Math.cos(elevRad);
 
-      let x = mine.pos.x;
-      let y = mine.pos.y;
-      let z = mine.pos.z + 1.0; // MuzzleHeight
+      let x = overridePos ? overridePos.x : mine.pos.x;
+      let y = overridePos ? overridePos.y : mine.pos.y;
+      let z = (overridePos ? overridePos.z : mine.pos.z) + 1.0; // MuzzleHeight
       let vx = speed * cosE * Math.cos(dirRad);
       let vy = speed * cosE * Math.sin(dirRad);
       let vz = speed * Math.sin(elevRad);
@@ -885,12 +912,11 @@
           }
           .gunner-scope {
             pointer-events: auto;
-            background: rgba(6, 15, 22, 0.92);
+            background: rgba(6, 15, 22, 0.94);
             border: 1.5px solid rgba(34, 197, 94, 0.55);
             border-radius: 10px; overflow: hidden;
-            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), inset 0 0 24px rgba(16, 185, 129, 0.12);
+            box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55), inset 0 0 20px rgba(16, 185, 129, 0.12);
             display: none; flex-direction: column;
-            backdrop-filter: blur(8px);
             user-select: none;
           }
           .gunner-scope.visible { display: flex; }
@@ -910,12 +936,11 @@
           }
           .player-hud {
             pointer-events: auto;
-            width: 100%; background: rgba(15, 23, 42, 0.88);
+            width: 100%; background: rgba(13, 21, 38, 0.93);
             border: 1px solid rgba(56, 189, 248, 0.45);
             border-radius: 10px; padding: 10px 12px;
             color: #e2e8f0; font-size: 12px;
-            backdrop-filter: blur(8px);
-            box-shadow: 0 10px 28px rgba(0,0,0,0.45);
+            box-shadow: 0 10px 24px rgba(0,0,0,0.45);
             user-select: none;
           }
           .player-hud.collapsed .ph-body { display: none; }
@@ -1051,7 +1076,7 @@
       this._renderHUD();
     }
 
-    _renderGunnerScope(frame, mine) {
+    _renderGunnerScope(frame, mine, force = false) {
       if (!this._scopeRoot || !this._scopeCanvas || !this._scopeCtx) return;
       const show = !!(this.scopeEnabled && this.playerId && mine && mine.alive);
       this._scopeRoot.classList.toggle('visible', show);
@@ -1059,12 +1084,32 @@
 
       const canvas = this._scopeCanvas;
       const ctx = this._scopeCtx;
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const W = canvas.clientWidth || 320;
       const H = canvas.clientHeight || 228;
-      if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+      const tick = frame && frame.tick != null ? frame.tick : -1;
+      const aimMoved = !Number.isFinite(this._lastScopeAimDir) || Math.abs(signedAngleDiff(this.aimDir, this._lastScopeAimDir)) > 0.12;
+      const sizeChanged = W !== this._lastScopeW || H !== this._lastScopeH;
+      if (!force && !sizeChanged && tick === this._lastScopeTick && !aimMoved) {
+        return;
+      }
+      this._lastScopeTick = tick;
+      this._lastScopeAimDir = this.aimDir;
+
+      if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr) || sizeChanged) {
         canvas.width = Math.round(W * dpr);
         canvas.height = Math.round(H * dpr);
+        this._lastScopeW = W;
+        this._lastScopeH = H;
+        const horizonYInit = H * 0.54;
+        const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonYInit);
+        skyGrad.addColorStop(0, '#041019');
+        skyGrad.addColorStop(1, '#0b2530');
+        this._scopeSkyGrad = skyGrad;
+        const gndGrad = ctx.createLinearGradient(0, horizonYInit, 0, H);
+        gndGrad.addColorStop(0, '#0c241d');
+        gndGrad.addColorStop(1, '#040d0a');
+        this._scopeGndGrad = gndGrad;
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
@@ -1073,17 +1118,11 @@
       const horizonY = H * 0.54;
       const eyeZ = mine.pos.z + 2.2;
 
-      // 1. Sky & Ground tactical optic gradient
-      const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
-      skyGrad.addColorStop(0, '#041019');
-      skyGrad.addColorStop(1, '#0b2530');
-      ctx.fillStyle = skyGrad;
+      // 1. Sky & Ground tactical optic gradient (cached)
+      ctx.fillStyle = this._scopeSkyGrad || '#081c26';
       ctx.fillRect(0, 0, W, horizonY);
 
-      const gndGrad = ctx.createLinearGradient(0, horizonY, 0, H);
-      gndGrad.addColorStop(0, '#0c241d');
-      gndGrad.addColorStop(1, '#040d0a');
-      ctx.fillStyle = gndGrad;
+      ctx.fillStyle = this._scopeGndGrad || '#081b15';
       ctx.fillRect(0, horizonY, W, H - horizonY);
 
       // 2. First-person terrain contour ridges across FOV
@@ -1339,11 +1378,14 @@
       if (lbl) lbl.textContent = `${this.chargeSpeed.toFixed(0)} m/s`;
     }
 
-    _renderHUD() {
+    _renderHUD(force = false) {
       if (!this._hudRoot) return;
+      const now = performance.now();
+      if (!force && now - this._lastHudRenderAt < 80) return;
+      this._lastHudRenderAt = now;
       const gpConnected = this.gamepadIndex !== null;
       const mine = this.getMyCatapult(this.lastSnap);
-      const showToast = performance.now() < this.statusMsgUntil ? this.statusMsg : '';
+      const showToast = now < this.statusMsgUntil ? this.statusMsg : '';
       const chargePct = this.charging
         ? ((this.chargeSpeed - MIN_FIRE_SPEED) / (MAX_FIRE_SPEED - MIN_FIRE_SPEED)) * 100
         : ((this.lastFireSpeed - MIN_FIRE_SPEED) / (MAX_FIRE_SPEED - MIN_FIRE_SPEED)) * 100;

@@ -98,27 +98,37 @@
     position: absolute;
     top: 12px;
     left: 12px;
-    background: rgba(15, 23, 42, 0.85);
+    background: rgba(11, 18, 34, 0.90);
     border: 1px solid var(--border);
     border-radius: 8px;
-    padding: 8px 12px;
-    font-size: 12px;
+    padding: 7px 11px;
+    font-size: 11.5px;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     color: var(--text);
     pointer-events: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
   }
+  .hud-perf {
+    color: #34d399;
+    border-left: 1px solid #334155;
+    padding-left: 10px;
+    font-weight: 600;
+  }
+  .hud-perf.warn { color: #fbbf24; }
+  .hud-perf.low { color: #f87171; }
   .hud-help {
     position: absolute;
     bottom: 12px;
     left: 12px;
-    background: rgba(15, 23, 42, 0.78);
+    background: rgba(11, 18, 34, 0.88);
     border: 1px solid var(--border);
     border-radius: 6px;
     padding: 5px 10px;
     font-size: 11px;
     color: var(--muted);
     pointer-events: none;
-    backdrop-filter: blur(6px);
   }
   .cam-mode-group {
     display: inline-flex;
@@ -197,7 +207,7 @@
     position: absolute;
     top: 12px;
     right: 12px;
-    background: rgba(15, 23, 42, 0.88);
+    background: rgba(11, 18, 34, 0.92);
     border: 1px solid rgba(245, 158, 11, 0.55);
     border-radius: 10px;
     padding: 7px;
@@ -205,10 +215,9 @@
     flex-direction: column;
     align-items: center;
     gap: 5px;
-    backdrop-filter: blur(6px);
     user-select: none;
     z-index: 15;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
   }
   body.mode-combat .hud-radar { display: flex; }
   .hud-radar-head {
@@ -238,7 +247,7 @@
     position: absolute;
     top: 12px;
     right: 12px;
-    background: rgba(15, 23, 42, 0.84);
+    background: rgba(11, 18, 34, 0.90);
     border: 1px solid var(--border);
     border-radius: 10px;
     padding: 8px 10px;
@@ -246,7 +255,6 @@
     flex-direction: column;
     align-items: center;
     gap: 6px;
-    backdrop-filter: blur(6px);
     user-select: none;
     min-width: 126px;
   }
@@ -306,7 +314,7 @@
     top: 12px;
     left: 50%;
     transform: translateX(-50%);
-    background: rgba(2, 132, 199, 0.22);
+    background: rgba(12, 34, 58, 0.92);
     border: 1px solid #38bdf888;
     border-radius: 999px;
     padding: 4px 10px 4px 12px;
@@ -315,7 +323,6 @@
     display: none;
     align-items: center;
     gap: 8px;
-    backdrop-filter: blur(6px);
   }
   .hud-follow-banner.active { display: inline-flex; }
   .hud-follow-banner button {
@@ -355,7 +362,7 @@
     display: none;
     align-items: center;
     gap: 6px;
-    background: rgba(15, 23, 42, 0.86);
+    background: rgba(11, 18, 34, 0.92);
     border: 1px solid #38bdf888;
     color: #e2e8f0;
     border-radius: 8px;
@@ -364,7 +371,6 @@
     font-weight: 600;
     cursor: pointer;
     z-index: 30;
-    backdrop-filter: blur(6px);
   }
   .hud-exit-fs:hover { background: rgba(2, 132, 199, 0.35); border-color: var(--accent); }
   .viewport-wrap:fullscreen .hud-exit-fs,
@@ -411,6 +417,7 @@
     min-height: 0;
     flex-shrink: 0;
   }
+  body.sidebar-hidden aside { display: none; }
   .section-title {
     padding: 8px 12px;
     font-size: 11px;
@@ -647,12 +654,17 @@
     <span id="statusBadge" class="badge">READY</span>
   </div>
   <div class="header-actions">
-    <label><input type="checkbox" id="chkTrails" checked /> 3D 弹道尾迹</label>
-    <label><input type="checkbox" id="chkWire" /> 地形网格</label>
+    <label><input type="checkbox" id="chkTrails" checked /> 弹道</label>
+    <label><input type="checkbox" id="chkWire" /> 网格</label>
     <label><input type="checkbox" id="chkShadows" checked /> 阴影</label>
+    <select id="selQuality" title="渲染画质预设（均衡/极速可显著提升帧率）">
+      <option value="high">画质: 高</option>
+      <option value="balanced" selected>画质: 均衡</option>
+      <option value="perf">画质: 极速</option>
+    </select>
     <div class="view-mode-group" title="切换观战模式 / 作战模式 (C)">
-      <button class="view-mode-btn active" id="btnViewSpectator">👁 观战模式</button>
-      <button class="view-mode-btn" id="btnViewCombat">🎯 作战模式</button>
+      <button class="view-mode-btn active" id="btnViewSpectator">👁 观战</button>
+      <button class="view-mode-btn" id="btnViewCombat">🎯 试玩作战</button>
     </div>
     <span class="spectator-only-ctrls" id="spectatorCtrls">
       <div class="cam-mode-group" title="切换观战相机模式 (V)">
@@ -677,6 +689,7 @@
     </span>
     <button id="btnLoad">加载 .jsonl</button>
     <button id="btnExport">导出 .jsonl</button>
+    <button id="btnSidebar" title="展开/收起右侧战况栏 (Tab)">◧ 侧栏</button>
     <button id="btnFullscreen" title="全屏战场视图 (F)">⛶ 全屏</button>
     <button onclick="location.href='/'" class="primary">2D 视图</button>
   </div>
@@ -765,7 +778,10 @@
   <div class="viewport-wrap" id="dropZone">
     <div id="sceneRoot"></div>
     <canvas class="combat-hud-canvas" id="combatHudCanvas"></canvas>
-    <div class="hud-wind" id="hudWind">WIND: 0.0 m/s</div>
+    <div class="hud-wind" id="hudWind">
+      <span id="hudWindText">WIND: 0.0 m/s</span>
+      <span class="hud-perf" id="hudPerf">-- FPS</span>
+    </div>
     <div class="hud-radar" id="hudRadar">
       <div class="hud-radar-head">
         <span>📡 战场雷达</span>
@@ -841,7 +857,10 @@ const BOT_HEX = ['#38bdf8', '#f59e0b', '#34d399', '#fb7185', '#a78bfa', '#f472b6
 
 const sceneRoot = document.getElementById('sceneRoot');
 const statusBadge = document.getElementById('statusBadge');
-const hudWind = document.getElementById('hudWind');
+const hudWind = document.getElementById('hudWindText');
+const hudPerf = document.getElementById('hudPerf');
+const selQuality = document.getElementById('selQuality');
+const btnSidebar = document.getElementById('btnSidebar');
 const botsList = document.getElementById('botsList');
 const eventsLog = document.getElementById('eventsLog');
 const scrubber = document.getElementById('scrubber');
@@ -890,8 +909,11 @@ let currentArenaHalf = 260;
 const camera = new THREE.PerspectiveCamera(48, sceneRoot.clientWidth / Math.max(1, sceneRoot.clientHeight), 0.5, 3600);
 camera.rotation.order = 'YXZ';
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+let activeQuality = 'balanced'; // 'high' | 'balanced' | 'perf'
+let maxDprCap = 1.5;
+let fxDensityScale = 0.85;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDprCap));
 renderer.setSize(sceneRoot.clientWidth, sceneRoot.clientHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -952,8 +974,9 @@ const camCtrl = (() => {
     followDist: 42,
     followYaw: 0,
     followPitch: -0.44,
+    shakeTrauma: 0,
     keys: new Set(),
-    drag: null, // { type: 'pan'|'look', pointerId, startX, startY, lastX, lastY, startPos, startYaw, startPitch, anchorWorld, planeY }
+    drag: null, // { type: 'pan'|'look', pointerId, startX, startY, lastX, lastY, startPos, startYaw, startPitch, anchorWorld, planeY, moved }
     lastTelemetry: '',
   };
 
@@ -1034,7 +1057,7 @@ const camCtrl = (() => {
       state.followBot = null;
       clampTargets();
       syncUI();
-      if (frames[curIdx]) renderSidebar(frames[curIdx]);
+      if (frames[curIdx]) renderSidebar(frames[curIdx], curIdx, true);
     }
   }
 
@@ -1056,7 +1079,7 @@ const camCtrl = (() => {
     state.followPitch = -0.42;
     state.followDist = Math.max(28, Math.min(72, (currentArenaHalf || 160) * 0.28));
     syncUI();
-    if (frames[curIdx]) renderSidebar(frames[curIdx]);
+    if (frames[curIdx]) renderSidebar(frames[curIdx], curIdx, true);
   }
 
   function exitFollow() {
@@ -1065,7 +1088,7 @@ const camCtrl = (() => {
     state.followBot = null;
     clampTargets();
     syncUI();
-    if (frames[curIdx]) renderSidebar(frames[curIdx]);
+    if (frames[curIdx]) renderSidebar(frames[curIdx], curIdx, true);
   }
 
   function flyToPreset(preset, instant) {
@@ -1101,7 +1124,7 @@ const camCtrl = (() => {
       camera.rotation.set(state.pitch, state.yaw, 0, 'YXZ');
     }
     syncUI();
-    if (frames[curIdx]) renderSidebar(frames[curIdx]);
+    if (frames[curIdx]) renderSidebar(frames[curIdx], curIdx, true);
   }
 
   // Pointer & wheel interactions
@@ -1137,8 +1160,12 @@ const camCtrl = (() => {
       state.drag = {
         type: 'look',
         pointerId: e.pointerId,
+        button: e.button,
+        startX: e.clientX,
+        startY: e.clientY,
         lastX: e.clientX,
         lastY: e.clientY,
+        moved: false,
       };
       dom.classList.add('looking');
     }
@@ -1149,6 +1176,9 @@ const camCtrl = (() => {
     if (!d || d.pointerId !== e.pointerId) return;
     const dx = e.clientX - d.lastX;
     const dy = e.clientY - d.lastY;
+    if (!d.moved && Math.hypot(e.clientX - d.startX, e.clientY - d.startY) > 6) {
+      d.moved = true;
+    }
     d.lastX = e.clientX;
     d.lastY = e.clientY;
 
@@ -1189,10 +1219,15 @@ const camCtrl = (() => {
   });
 
   function endDrag(e) {
-    if (!state.drag || state.drag.pointerId !== e.pointerId) return;
+    const d = state.drag;
+    if (!d || d.pointerId !== e.pointerId) return;
     state.drag = null;
     dom.classList.remove('dragging', 'looking');
     try { dom.releasePointerCapture(e.pointerId); } catch (_) {}
+    // In Combat Mode, a quick left-click on the viewport fires immediately
+    if (e.type === 'pointerup' && !d.moved && d.button === 0 && viewMode === 'combat' && typeof playerCtrl !== 'undefined' && playerCtrl && playerCtrl.playerId && playerCtrl.alive) {
+      playerCtrl._fireLockedOrManual(true);
+    }
   }
   dom.addEventListener('pointerup', endDrag);
   dom.addEventListener('pointercancel', endDrag);
@@ -1295,20 +1330,34 @@ const camCtrl = (() => {
     state.yaw += (state.targetYaw - state.yaw) * smoothRot;
     state.pitch += (state.targetPitch - state.pitch) * smoothRot;
 
-    // Apply strictly horizon-locked pose (roll = 0)
+    // Apply strictly horizon-locked pose (roll = 0) + subtle camera shake impulse
     camera.position.copy(state.pos);
+    if (state.shakeTrauma > 0.002) {
+      const mag = state.shakeTrauma * state.shakeTrauma * 1.45;
+      const t = performance.now() * 0.048;
+      camera.position.x += Math.sin(t * 1.7) * mag;
+      camera.position.y += Math.cos(t * 2.3) * mag * 0.7;
+      camera.position.z += Math.sin(t * 1.3 + 1.1) * mag;
+      state.shakeTrauma = Math.max(0, state.shakeTrauma - dt * 2.4);
+    }
     camera.rotation.set(state.pitch, state.yaw, 0, 'YXZ');
 
-    // Update Compass HUD
-    const degHeading = (((-state.yaw * 180 / Math.PI) % 360) + 360) % 360;
-    compassNeedle.style.transform = `rotate(${degHeading.toFixed(1)}deg)`;
-    const agl = Math.max(0, state.pos.y - sampleTerrainHeight(state.pos.x, state.pos.z));
-    const pitchDeg = Math.round(state.pitch * 180 / Math.PI);
-    const tele = `ALT ${Math.round(agl)}m · ${pitchDeg}°`;
-    if (tele !== state.lastTelemetry) {
-      hudTelemetry.textContent = tele;
-      state.lastTelemetry = tele;
+    // Update Compass HUD (only when visible in spectator mode)
+    if (viewMode !== 'combat') {
+      const degHeading = (((-state.yaw * 180 / Math.PI) % 360) + 360) % 360;
+      compassNeedle.style.transform = `rotate(${degHeading.toFixed(1)}deg)`;
+      const agl = Math.max(0, state.pos.y - sampleTerrainHeight(state.pos.x, state.pos.z));
+      const pitchDeg = Math.round(state.pitch * 180 / Math.PI);
+      const tele = `ALT ${Math.round(agl)}m · ${pitchDeg}°`;
+      if (tele !== state.lastTelemetry) {
+        hudTelemetry.textContent = tele;
+        state.lastTelemetry = tele;
+      }
     }
+  }
+
+  function addShake(amount) {
+    state.shakeTrauma = Math.min(1.0, state.shakeTrauma + amount);
   }
 
   function setChasePose(camPos, lookTarget) {
@@ -1333,6 +1382,7 @@ const camCtrl = (() => {
     exitFollow,
     flyToPreset,
     setChasePose,
+    addShake,
     update,
   };
 })();
@@ -1443,8 +1493,8 @@ scene.add(hemiLight);
 
 const sunLight = new THREE.DirectionalLight(0xfff4dc, 2.55);
 sunLight.castShadow = true;
-sunLight.shadow.mapSize.set(2048, 2048);
-sunLight.shadow.bias = -0.00045;
+sunLight.shadow.mapSize.set(1024, 1024);
+sunLight.shadow.bias = -0.00055;
 sunLight.shadow.normalBias = 0.09;
 scene.add(sunLight);
 scene.add(sunLight.target);
@@ -1468,11 +1518,52 @@ function updateSunShadowFrustum(half) {
 }
 updateSunShadowFrustum(currentArenaHalf);
 
+function applyQuality(level) {
+  activeQuality = level === 'high' || level === 'perf' ? level : 'balanced';
+  if (activeQuality === 'high') {
+    maxDprCap = 2.0;
+    fxDensityScale = 1.0;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
+    chkShadows.checked = true;
+    renderer.shadowMap.enabled = true;
+    sunLight.castShadow = true;
+  } else if (activeQuality === 'balanced') {
+    maxDprCap = 1.5;
+    fxDensityScale = 0.85;
+    sunLight.shadow.mapSize.set(1024, 1024);
+    if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
+    chkShadows.checked = true;
+    renderer.shadowMap.enabled = true;
+    sunLight.castShadow = true;
+  } else {
+    maxDprCap = 1.0;
+    fxDensityScale = 0.45;
+    chkShadows.checked = false;
+    renderer.shadowMap.enabled = false;
+    sunLight.castShadow = false;
+  }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDprCap));
+  renderer.shadowMap.needsUpdate = true;
+  resize();
+}
+
 chkShadows.onchange = () => {
   renderer.shadowMap.enabled = chkShadows.checked;
   sunLight.castShadow = chkShadows.checked;
   renderer.shadowMap.needsUpdate = true;
 };
+selQuality.onchange = () => applyQuality(selQuality.value);
+
+function toggleSidebar(forceHidden) {
+  const hidden = typeof forceHidden === 'boolean' ? forceHidden : !document.body.classList.contains('sidebar-hidden');
+  document.body.classList.toggle('sidebar-hidden', hidden);
+  btnSidebar.classList.toggle('primary', !hidden);
+  if (!hidden && frames[curIdx]) renderSidebar(frames[curIdx], curIdx, true);
+  requestAnimationFrame(resize);
+}
+btnSidebar.onclick = () => toggleSidebar();
+btnSidebar.classList.add('primary');
 
 // Procedural micro-detail canvas texture for realistic terrain soil/grass grain
 function createGroundDetailTexture() {
@@ -1563,8 +1654,9 @@ function resize() {
   const h = Math.max(1, sceneRoot.clientHeight);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDprCap));
   renderer.setSize(w, h);
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, maxDprCap);
   combatHudCanvas.width = Math.max(1, Math.floor(w * dpr));
   combatHudCanvas.height = Math.max(1, Math.floor(h * dpr));
   combatHudCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1635,15 +1727,17 @@ function setViewMode(nextMode, opts = {}) {
     combatYawOffset = 0;
     combatPitchOffset = 0;
     camCtrl.exitFollow();
+    toggleSidebar(true);
     if (playerCtrl && !opts.fromPlayerCtrl && playerCtrl.cameraMode !== 'follow') {
       playerCtrl.cameraMode = 'follow';
-      playerCtrl._renderHUD();
+      playerCtrl._renderHUD(true);
     }
-    hudHelp.textContent = '作战模式: WASD驾驶 · 方向键/右摇杆瞄准 · 空格/RT发射 · 滚轮调视距 · 拖拽环视 · C切观战';
+    hudHelp.textContent = '试玩作战: WASD驾驶 · 方向键/右摇杆瞄准 · 左键/空格/RT开火 · 拖拽环视 · 滚轮调视距 · C切观战 · Tab展开侧栏';
   } else {
+    toggleSidebar(false);
     if (playerCtrl && !opts.fromPlayerCtrl && playerCtrl.cameraMode !== 'free') {
       playerCtrl.cameraMode = 'free';
-      playerCtrl._renderHUD();
+      playerCtrl._renderHUD(true);
     }
     if (camCtrl.mode === 'fly') {
       hudHelp.textContent = '自由飞行: WASD飞行 · E/Q升降 · Shift加速 · 拖动原地环视 · 滚轮推进 · V切换模式';
@@ -1860,33 +1954,47 @@ function createWaterPoolMesh(ob) {
   return mesh;
 }
 
-function addPoolRimRocks(ob) {
-  const isLava = ob.kind === 'lava';
-  const rockMat = new THREE.MeshStandardMaterial({
-    color: isLava ? 0x2b211f : 0x7a766c,
-    roughness: isLava ? 0.95 : 0.78,
-    metalness: 0.05,
-  });
-  const count = Math.max(8, Math.round(ob.radius * 0.65));
-  let s = ob.id * 97 + 13;
-  const rnd = () => {
-    s = (s * 16807) % 2147483647;
-    return (s - 1) / 2147483646;
-  };
-  for (let i = 0; i < count; i++) {
-    const angle = (i / count) * Math.PI * 2 + (rnd() - 0.5) * 0.25;
-    const dist = ob.radius * (1.02 + rnd() * 0.14);
-    const rx = ob.x + Math.cos(angle) * dist;
-    const ry = ob.y + Math.sin(angle) * dist;
-    const sz = 0.85 + rnd() * 1.55;
-    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(sz, 0), rockMat);
-    rock.scale.set(1.2, 0.55 + rnd() * 0.4, 1.0);
-    rock.rotation.set(rnd() * Math.PI, rnd() * Math.PI, rnd() * Math.PI);
-    rock.position.set(rx, ob.z + sz * 0.18, -ry);
-    rock.castShadow = true;
-    rock.receiveShadow = true;
-    terrainGroup.add(rock);
+function buildInstancedPoolRimRocks(obstacles) {
+  const lavaMatrices = [];
+  const waterMatrices = [];
+  const dummy = new THREE.Object3D();
+
+  for (const ob of obstacles) {
+    const isLava = ob.kind === 'lava';
+    const count = Math.max(8, Math.round(ob.radius * 0.65));
+    let s = ob.id * 97 + 13;
+    const rnd = () => {
+      s = (s * 16807) % 2147483647;
+      return (s - 1) / 2147483646;
+    };
+    const targetArr = isLava ? lavaMatrices : waterMatrices;
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2 + (rnd() - 0.5) * 0.25;
+      const dist = ob.radius * (1.02 + rnd() * 0.14);
+      const rx = ob.x + Math.cos(angle) * dist;
+      const ry = ob.y + Math.sin(angle) * dist;
+      const sz = 0.85 + rnd() * 1.55;
+      dummy.position.set(rx, ob.z + sz * 0.18, -ry);
+      dummy.rotation.set(rnd() * Math.PI, rnd() * Math.PI, rnd() * Math.PI);
+      dummy.scale.set(sz * 1.2, sz * (0.55 + rnd() * 0.4), sz);
+      dummy.updateMatrix();
+      targetArr.push(dummy.matrix.clone());
+    }
   }
+
+  const addBatch = (matrices, color, roughness) => {
+    if (!matrices.length) return;
+    const geo = new THREE.DodecahedronGeometry(1.0, 0);
+    const mat = new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.05 });
+    const inst = new THREE.InstancedMesh(geo, mat, matrices.length);
+    for (let i = 0; i < matrices.length; i++) inst.setMatrixAt(i, matrices[i]);
+    inst.instanceMatrix.needsUpdate = true;
+    inst.castShadow = false;
+    inst.receiveShadow = true;
+    terrainGroup.add(inst);
+  };
+  addBatch(lavaMatrices, 0x2b211f, 0.95);
+  addBatch(waterMatrices, 0x7a766c, 0.78);
 }
 
 function buildTerrain3D(t, halfSize) {
@@ -2031,18 +2139,16 @@ function buildTerrain3D(t, halfSize) {
   baseMesh.receiveShadow = true;
   terrainGroup.add(baseMesh);
 
-  // Render lava pools & water pools
+  // Render lava pools & water pools (instanced rim rocks = 2 draw calls instead of ~80; no per-pool PointLights)
   for (const ob of obstacles) {
     if (ob.kind === 'lava') {
       terrainGroup.add(createLavaPoolMesh(ob));
-      const lavaGlow = new THREE.PointLight(0xff5a14, 18, ob.radius * 2.8, 1.5);
-      lavaGlow.position.set(ob.x, ob.z + 2.8, -ob.y);
-      terrainGroup.add(lavaGlow);
-      addPoolRimRocks(ob);
     } else if (ob.kind === 'water') {
       terrainGroup.add(createWaterPoolMesh(ob));
-      addPoolRimRocks(ob);
     }
+  }
+  if (obstacles.length > 0) {
+    buildInstancedPoolRimRocks(obstacles);
   }
 
   const wireMat = new THREE.MeshBasicMaterial({
@@ -2170,6 +2276,44 @@ function createNameSprite(name, hexColor) {
   return { sprite, mat, canvas: c, tex, hexColor };
 }
 
+// Shared geometries & materials for all catapults (dramatically reduces GPU memory & draw overhead)
+const TANK_GEO = (() => {
+  const wheel = new THREE.CylinderGeometry(0.46, 0.46, 0.88, 10);
+  wheel.rotateX(Math.PI / 2);
+  return {
+    body: new THREE.BoxGeometry(5.6, 1.35, 3.3),
+    glacis: new THREE.BoxGeometry(1.55, 0.95, 3.1),
+    engineDeck: new THREE.BoxGeometry(1.7, 0.32, 2.5),
+    exhaust: new THREE.CylinderGeometry(0.18, 0.2, 0.75, 8),
+    headlight: new THREE.BoxGeometry(0.18, 0.24, 0.42),
+    taillight: new THREE.BoxGeometry(0.16, 0.22, 0.48),
+    track: new THREE.BoxGeometry(6.4, 0.98, 0.92),
+    skirt: new THREE.BoxGeometry(6.1, 0.48, 0.22),
+    stripe: new THREE.BoxGeometry(4.8, 0.16, 0.08),
+    wheel,
+    dome: new THREE.CylinderGeometry(1.45, 1.82, 1.02, 8),
+    bustle: new THREE.BoxGeometry(1.5, 0.82, 2.0),
+    rackBase: new THREE.BoxGeometry(1.15, 0.14, 2.25),
+    rackPb: new THREE.SphereGeometry(0.19, 8, 8),
+    rackStone: new THREE.SphereGeometry(0.20, 8, 8),
+    chamberOrb: new THREE.SphereGeometry(0.22, 10, 10),
+    cupola: new THREE.CylinderGeometry(0.48, 0.54, 0.34, 10),
+    antenna: new THREE.CylinderGeometry(0.03, 0.05, 2.1, 5),
+    mantlet: new THREE.BoxGeometry(0.85, 0.72, 1.15),
+    barrel: new THREE.CylinderGeometry(0.24, 0.34, 4.9, 10),
+    fume: new THREE.CylinderGeometry(0.36, 0.36, 0.95, 10),
+    muzzle: new THREE.BoxGeometry(0.68, 0.52, 0.52),
+  };
+})();
+const TANK_SHARED_MAT = {
+  darkMetal: new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.78, metalness: 0.32 }),
+  gunMetal: new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.75, roughness: 0.26 }),
+  headlight: new THREE.MeshStandardMaterial({ color: 0xfef9c3, emissive: 0xfef08a, emissiveIntensity: 0.9, roughness: 0.2 }),
+  taillight: new THREE.MeshStandardMaterial({ color: 0xfca5a5, emissive: 0xef4444, emissiveIntensity: 0.8, roughness: 0.25 }),
+  rackPb: new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.65, metalness: 0.72, roughness: 0.2 }),
+  rackStone: new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0x94a3b8, emissiveIntensity: 0.28, roughness: 0.72 }),
+};
+
 function getOrCreateCatapult(name) {
   if (catapultMeshes.has(name)) return catapultMeshes.get(name);
   const idx = getBotIdx(name);
@@ -2178,14 +2322,13 @@ function getOrCreateCatapult(name) {
 
   const root = new THREE.Group();
   const hullMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.48, metalness: 0.42 });
-  const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.78, metalness: 0.32 });
   const accentMat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.22, roughness: 0.36, metalness: 0.45 });
-  const gunMetalMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.75, roughness: 0.26 });
-  const headlightMat = new THREE.MeshStandardMaterial({ color: 0xfef9c3, emissive: 0xfef08a, emissiveIntensity: 0.9, roughness: 0.2 });
-  const taillightMat = new THREE.MeshStandardMaterial({ color: 0xfca5a5, emissive: 0xef4444, emissiveIntensity: 0.8, roughness: 0.25 });
+  const darkMetalMat = TANK_SHARED_MAT.darkMetal;
+  const gunMetalMat = TANK_SHARED_MAT.gunMetal;
 
-  const addPart = (parent, mesh) => {
-    mesh.castShadow = true;
+  // Only major silhouette meshes cast shadows (saves ~80% of shadow-pass draw calls)
+  const addPart = (parent, mesh, castShadow = false) => {
+    mesh.castShadow = castShadow;
     mesh.receiveShadow = true;
     parent.add(mesh);
     return mesh;
@@ -2195,51 +2338,51 @@ function getOrCreateCatapult(name) {
   const chassis = new THREE.Group();
 
   // Main armored hull
-  const body = addPart(chassis, new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.35, 3.3), hullMat));
+  const body = addPart(chassis, new THREE.Mesh(TANK_GEO.body, hullMat), true);
   body.position.set(-0.1, 1.05, 0);
 
   // Sloped front glacis nose plate (+X)
-  const glacis = addPart(chassis, new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.95, 3.1), hullMat));
+  const glacis = addPart(chassis, new THREE.Mesh(TANK_GEO.glacis, hullMat), true);
   glacis.position.set(2.85, 0.9, 0);
   glacis.rotation.z = -0.46;
 
   // Rear engine deck & exhaust vents (-X)
-  const engineDeck = addPart(chassis, new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.32, 2.5), darkMetalMat));
+  const engineDeck = addPart(chassis, new THREE.Mesh(TANK_GEO.engineDeck, darkMetalMat), false);
   engineDeck.position.set(-1.95, 1.82, 0);
   for (const ez of [-0.72, 0.72]) {
-    const exhaust = addPart(chassis, new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.75, 10), darkMetalMat));
+    const exhaust = addPart(chassis, new THREE.Mesh(TANK_GEO.exhaust, darkMetalMat), false);
     exhaust.rotation.z = Math.PI / 2 - 0.25;
     exhaust.position.set(-3.0, 1.35, ez);
   }
 
   // Front headlights & rear taillights for clear heading orientation
   for (const lz of [-1.05, 1.05]) {
-    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.42), headlightMat);
+    const hl = new THREE.Mesh(TANK_GEO.headlight, TANK_SHARED_MAT.headlight);
     hl.position.set(3.48, 1.18, lz);
     chassis.add(hl);
-    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.48), taillightMat);
+    const tl = new THREE.Mesh(TANK_GEO.taillight, TANK_SHARED_MAT.taillight);
     tl.position.set(-2.95, 1.25, lz);
     chassis.add(tl);
   }
 
-  // Left & right armored track pods + side skirts + road wheels
-  const wheelGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.88, 12);
-  wheelGeo.rotateX(Math.PI / 2);
+  // Left & right armored track pods + side skirts + spinning road wheels
+  const leftWheels = [];
+  const rightWheels = [];
   for (const side of [-1, 1]) {
     const zTrack = side * 2.02;
-    const track = addPart(chassis, new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.98, 0.92), darkMetalMat));
+    const track = addPart(chassis, new THREE.Mesh(TANK_GEO.track, darkMetalMat), true);
     track.position.set(0.05, 0.52, zTrack);
 
-    // Armored side skirt with faction color stripe
-    const skirt = addPart(chassis, new THREE.Mesh(new THREE.BoxGeometry(6.1, 0.48, 0.22), hullMat));
+    const skirt = addPart(chassis, new THREE.Mesh(TANK_GEO.skirt, hullMat), false);
     skirt.position.set(0.05, 1.08, side * 2.48);
-    const stripe = addPart(chassis, new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.16, 0.08), accentMat));
+    const stripe = addPart(chassis, new THREE.Mesh(TANK_GEO.stripe, accentMat), false);
     stripe.position.set(0.15, 1.12, side * 2.61);
 
-    // 5 road wheels per side
     for (let wi = -2; wi <= 2; wi++) {
-      const wheel = addPart(chassis, new THREE.Mesh(wheelGeo, darkMetalMat));
+      const wheel = addPart(chassis, new THREE.Mesh(TANK_GEO.wheel, darkMetalMat), false);
       wheel.position.set(wi * 1.28 + 0.05, 0.46, zTrack);
+      if (side < 0) leftWheels.push(wheel);
+      else rightWheels.push(wheel);
     }
   }
   root.add(chassis);
@@ -2249,32 +2392,27 @@ function getOrCreateCatapult(name) {
   turretYaw.position.set(0.15, 1.85, 0);
 
   // Angular octagonal armored turret body
-  const dome = addPart(turretYaw, new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.82, 1.02, 8), accentMat));
+  const dome = addPart(turretYaw, new THREE.Mesh(TANK_GEO.dome, accentMat), true);
   dome.position.y = 0.46;
 
   // Rear turret bustle / ammo storage box
-  const bustle = addPart(turretYaw, new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.82, 2.0), hullMat));
+  const bustle = addPart(turretYaw, new THREE.Mesh(TANK_GEO.bustle, hullMat), false);
   bustle.position.set(-1.35, 0.52, 0);
 
-  // Purely graphical 3D ammo racks mounted on rear of turret bustle (left = glowing cyan lead, right = white stone)
-  const rackBase = addPart(turretYaw, new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.14, 2.25), darkMetalMat));
+  // Purely graphical 3D ammo racks mounted on rear of turret bustle
+  const rackBase = addPart(turretYaw, new THREE.Mesh(TANK_GEO.rackBase, darkMetalMat), false);
   rackBase.position.set(-1.55, 0.96, 0);
-  const rackPbGeo = new THREE.SphereGeometry(0.19, 12, 12);
-  const rackStoneGeo = new THREE.SphereGeometry(0.20, 12, 12);
-  const rackPbMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.65, metalness: 0.72, roughness: 0.2 });
-  const rackStoneMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0x94a3b8, emissiveIntensity: 0.28, roughness: 0.72 });
   const pbSlots = [];
   const stoneSlots = [];
-  // 2 rows x 3 columns = 6 visible 3D balls per ammo type right on top-rear of bustle
   for (let row = 0; row < 2; row++) {
     const sx = -1.28 - row * 0.48;
     for (let col = 0; col < 3; col++) {
-      const pbBall = new THREE.Mesh(rackPbGeo, rackPbMat);
+      const pbBall = new THREE.Mesh(TANK_GEO.rackPb, TANK_SHARED_MAT.rackPb);
       pbBall.position.set(sx, 1.18, -0.26 - col * 0.38);
       turretYaw.add(pbBall);
       pbSlots.push(pbBall);
 
-      const stBall = new THREE.Mesh(rackStoneGeo, rackStoneMat);
+      const stBall = new THREE.Mesh(TANK_GEO.rackStone, TANK_SHARED_MAT.rackStone);
       stBall.position.set(sx, 1.19, 0.26 + col * 0.38);
       turretYaw.add(stBall);
       stoneSlots.push(stBall);
@@ -2283,14 +2421,14 @@ function getOrCreateCatapult(name) {
 
   // Chamber loaded glowing indicator orb on top of turret
   const chamberMat = new THREE.MeshStandardMaterial({ color: 0x334155, emissive: 0x000000, emissiveIntensity: 0.85, roughness: 0.3 });
-  const chamberOrb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 12), chamberMat);
+  const chamberOrb = new THREE.Mesh(TANK_GEO.chamberOrb, chamberMat);
   chamberOrb.position.set(0.35, 1.06, 0);
   turretYaw.add(chamberOrb);
 
   // Commander cupola hatch + radio whip antenna
-  const cupola = addPart(turretYaw, new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.54, 0.34, 12), darkMetalMat));
+  const cupola = addPart(turretYaw, new THREE.Mesh(TANK_GEO.cupola, darkMetalMat), false);
   cupola.position.set(-0.35, 1.1, -0.55);
-  const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.05, 2.1, 6), gunMetalMat);
+  const antenna = new THREE.Mesh(TANK_GEO.antenna, gunMetalMat);
   antenna.position.set(-1.85, 1.85, 0.72);
   turretYaw.add(antenna);
 
@@ -2298,22 +2436,18 @@ function getOrCreateCatapult(name) {
   const barrelPitch = new THREE.Group();
   barrelPitch.position.set(1.15, 0.52, 0);
 
-  // Armored gun mantlet
-  const mantlet = addPart(barrelPitch, new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.72, 1.15), darkMetalMat));
+  const mantlet = addPart(barrelPitch, new THREE.Mesh(TANK_GEO.mantlet, darkMetalMat), false);
   mantlet.position.set(0.1, 0, 0);
 
-  // Main tapered gun barrel
-  const barrel = addPart(barrelPitch, new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 4.9, 12), gunMetalMat));
+  const barrel = addPart(barrelPitch, new THREE.Mesh(TANK_GEO.barrel, gunMetalMat), true);
   barrel.rotation.z = -Math.PI / 2;
   barrel.position.x = 2.55;
 
-  // Fume extractor sleeve
-  const fume = addPart(barrelPitch, new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.95, 12), darkMetalMat));
+  const fume = addPart(barrelPitch, new THREE.Mesh(TANK_GEO.fume, darkMetalMat), false);
   fume.rotation.z = -Math.PI / 2;
   fume.position.x = 2.4;
 
-  // Muzzle brake at barrel tip
-  const muzzle = addPart(barrelPitch, new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.52, 0.52), darkMetalMat));
+  const muzzle = addPart(barrelPitch, new THREE.Mesh(TANK_GEO.muzzle, darkMetalMat), false);
   muzzle.position.x = 5.1;
 
   turretYaw.add(barrelPitch);
@@ -2328,6 +2462,8 @@ function getOrCreateCatapult(name) {
     chassis,
     turretYaw,
     barrelPitch,
+    leftWheels,
+    rightWheels,
     bodyMat: hullMat,
     labelSprite: label.sprite,
     labelMat: label.mat,
@@ -2340,14 +2476,7 @@ function getOrCreateCatapult(name) {
     chamberMat,
     ammoKey: '',
     hasPose: false,
-    prevPos: new THREE.Vector3(),
-    targetPos: new THREE.Vector3(),
-    prevDir: 0,
-    targetDir: 0,
-    prevAimDir: 0,
-    targetAimDir: 0,
-    prevAimElev: 0,
-    targetAimElev: 0,
+    recoilOffset: 0,
   };
   catapultMeshes.set(name, obj);
   return obj;
@@ -2358,6 +2487,7 @@ const pbGeo = new THREE.SphereGeometry(0.55, 12, 12);
 const stoneMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.85 });
 const pbMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.75, roughness: 0.25, emissive: 0x0284c7, emissiveIntensity: 0.25 });
 
+let controlsDirty = false;
 function updateControls() {
   const maxIdx = Math.max(0, frames.length - 1);
   scrubber.max = String(maxIdx);
@@ -2365,12 +2495,14 @@ function updateControls() {
   const f = frames[curIdx];
   tickLabel.textContent = `Tick ${f ? f.tick : 0} / ${frames.length ? frames[maxIdx].tick : 0}`;
   btnPlay.textContent = playing ? '暂停' : '播放';
+  controlsDirty = false;
 }
 
 let lastTickPushAt = 0;
-let estLiveTickMs = 55;
-let interpStartAt = performance.now();
-let interpDurationMs = 55;
+let estLiveTickMs = 52;
+let renderCursor = 0;
+let lastFxEventIdx = -1;
+let pendingTerrainFrame = null;
 
 function lerpAngleRad(a, b, t) {
   let d = (b - a) % (Math.PI * 2);
@@ -2379,29 +2511,38 @@ function lerpAngleRad(a, b, t) {
   return a + d * t;
 }
 
+// Cubic Hermite scalar interpolation for smooth velocity-continuous 60/120fps trajectories
+function hermite(p0, v0, p1, v1, t) {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return (2 * t3 - 3 * t2 + 1) * p0 + (t3 - 2 * t2 + t) * v0 + (-2 * t3 + 3 * t2) * p1 + (t3 - t2) * v1;
+}
+
 function pushFrame(rawLine) {
   try {
     const f = JSON.parse(rawLine);
     if (f.terrain && !terrainBuilt) {
-      buildTerrain3D(f.terrain, f.arena_half_size);
+      pendingTerrainFrame = f;
     }
     const now = performance.now();
     if (lastTickPushAt > 0) {
       const gap = now - lastTickPushAt;
       if (gap >= 16 && gap <= 400) {
-        estLiveTickMs = estLiveTickMs * 0.78 + gap * 0.22;
+        estLiveTickMs = estLiveTickMs * 0.82 + gap * 0.18;
       }
     }
     lastTickPushAt = now;
     frames.push(f);
     rawLines.push(rawLine);
-    if (followLive) curIdx = frames.length - 1;
+    if (followLive) {
+      curIdx = frames.length - 1;
+    }
     if (f.game_over) {
       setStatus(f.winner ? `WINNER: ${f.winner}` : 'GAME OVER (DRAW)', 'over');
     } else if (sseSource) {
       setStatus('LIVE', 'live');
     }
-    updateControls();
+    controlsDirty = true;
   } catch (_) {}
 }
 
@@ -2436,8 +2577,11 @@ function resetMatchState() {
   frames = [];
   rawLines = [];
   curIdx = 0;
+  renderCursor = 0;
   lastRenderedIdx = -1;
   lastAudioIdx = -1;
+  lastFxEventIdx = -1;
+  pendingTerrainFrame = null;
   if (sfx) sfx.resetState();
   if (playerCtrl) playerCtrl.onMatchReset();
   playing = true;
@@ -2460,16 +2604,9 @@ function resetMatchState() {
     terrainGroup.remove(child);
   }
   poolUniforms = [];
-  for (const child of [...trailGroup.children]) {
-    if (child.geometry) child.geometry.dispose();
-    if (child.material) child.material.dispose();
-    trailGroup.remove(child);
-  }
-  for (const child of [...fxGroup.children]) {
-    if (child.geometry) child.geometry.dispose();
-    if (child.material) child.material.dispose();
-    fxGroup.remove(child);
-  }
+  if (typeof trailPool !== 'undefined') trailPool.clear();
+  if (typeof fxSystem !== 'undefined') fxSystem.clear();
+  if (typeof resetSidebarCache === 'function') resetSidebarCache();
   setStatus('LIVE', 'live');
   updateControls();
 }
@@ -2629,7 +2766,13 @@ function loadJSONLText(text, label) {
   }
   if (!terrainBuilt && frames.length) buildTerrain3D(null, frames[0].arena_half_size);
   curIdx = 0;
+  renderCursor = 0;
+  lastRenderedIdx = -1;
   lastAudioIdx = -1;
+  lastFxEventIdx = -1;
+  if (typeof trailPool !== 'undefined') trailPool.clear();
+  if (typeof fxSystem !== 'undefined') fxSystem.clear();
+  if (typeof resetSidebarCache === 'function') resetSidebarCache();
   if (sfx) sfx.resetState();
   followLive = false;
   playing = true;
@@ -2667,17 +2810,22 @@ dropZone.addEventListener('drop', (e) => {
 
 btnPlay.onclick = () => {
   playing = !playing;
-  if (playing && curIdx >= frames.length - 1 && !sseSource) curIdx = 0;
+  if (playing && curIdx >= frames.length - 1 && !sseSource) {
+    curIdx = 0;
+    renderCursor = 0;
+    lastFxEventIdx = -1;
+  }
   followLive = false;
   updateControls();
 };
-btnPrev.onclick = () => { playing = false; followLive = false; curIdx = Math.max(0, curIdx - 1); updateControls(); };
-btnNext.onclick = () => { playing = false; followLive = false; curIdx = Math.min(Math.max(0, frames.length - 1), curIdx + 1); updateControls(); };
-btnLive.onclick = () => { followLive = true; playing = true; curIdx = Math.max(0, frames.length - 1); updateControls(); };
-scrubber.oninput = () => { playing = false; followLive = false; curIdx = parseInt(scrubber.value, 10) || 0; updateControls(); };
+btnPrev.onclick = () => { playing = false; followLive = false; curIdx = Math.max(0, curIdx - 1); renderCursor = curIdx; updateControls(); };
+btnNext.onclick = () => { playing = false; followLive = false; curIdx = Math.min(Math.max(0, frames.length - 1), curIdx + 1); renderCursor = curIdx; updateControls(); };
+btnLive.onclick = () => { followLive = true; playing = true; curIdx = Math.max(0, frames.length - 1); renderCursor = Math.max(0, curIdx - 1.15); updateControls(); };
+scrubber.oninput = () => { playing = false; followLive = false; curIdx = parseInt(scrubber.value, 10) || 0; renderCursor = curIdx; lastFxEventIdx = curIdx; updateControls(); };
 window.addEventListener('keydown', (e) => {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA')) return;
-  if (e.code === 'Space') { e.preventDefault(); btnPlay.click(); return; }
+  if (e.code === 'Tab') { e.preventDefault(); toggleSidebar(); return; }
+  if (e.code === 'Space' && !(playerCtrl && playerCtrl.playerId && playerCtrl.alive)) { e.preventDefault(); btnPlay.click(); return; }
   if (e.code === 'ArrowLeft') { e.preventDefault(); btnPrev.click(); return; }
   if (e.code === 'ArrowRight') { e.preventDefault(); btnNext.click(); return; }
   if (e.code === 'KeyM' && sfx) { e.preventDefault(); sfx.toggle(); return; }
@@ -2733,69 +2881,469 @@ botsList.addEventListener('click', (e) => {
   if (name) camCtrl.followBot(name);
 });
 
-function renderSidebar(frame) {
-  if (!frame) return;
-  let html = '';
+// Keyed DOM pool for sidebar bot cards (zero innerHTML thrashing!)
+const botCardEls = new Map();
+let lastSidebarEventsIdx = -1;
+let lastSidebarRenderAt = 0;
+
+function resetSidebarCache() {
+  botCardEls.clear();
+  botsList.innerHTML = '';
+  eventsLog.innerHTML = '';
+  lastSidebarEventsIdx = -1;
+}
+
+function createBotCardEl(name, color) {
+  const el = document.createElement('div');
+  el.className = 'bot-card';
+  el.setAttribute('data-bot', name);
+  el.title = '点击切换第三人称跟随视角';
+  el.innerHTML = `
+    <div class="bot-head">
+      <span><span class="dot" style="background:${color}"></span><span class="b-name"></span><span class="b-follow" style="color:#38bdf8;font-size:10px;display:none"> [跟随中]</span></span>
+      <span class="b-status" style="font-size:11px">ALIVE</span>
+    </div>
+    <div class="bar-row">
+      <span style="width:24px">HP</span>
+      <div class="bar-track"><div class="bar-fill b-hp-fill"></div></div>
+      <span class="b-hp-txt" style="width:44px;text-align:right"></span>
+    </div>
+    <div class="bar-row">
+      <span style="width:24px">EN</span>
+      <div class="bar-track"><div class="bar-fill b-en-fill" style="background:#38bdf8"></div></div>
+      <span class="b-en-txt" style="width:44px;text-align:right"></span>
+    </div>
+    <div class="bar-row b-ammo-row" style="margin-top:2px;justify-content:space-between">
+      <span>弹药: <b style="color:#38bdf8">铅 <span class="b-pb">0</span></b> · <b style="color:#cbd5e1">石 <span class="b-st">0</span></b></span>
+      <span class="b-loaded"></span>
+    </div>
+    <div class="bot-meta">
+      <span class="b-pos"></span>
+      <span class="b-zdir"></span>
+      <span class="b-aim"></span>
+      <span class="b-total"></span>
+    </div>`;
+  const refs = {
+    el,
+    nameEl: el.querySelector('.b-name'),
+    followEl: el.querySelector('.b-follow'),
+    statusEl: el.querySelector('.b-status'),
+    hpFill: el.querySelector('.b-hp-fill'),
+    hpTxt: el.querySelector('.b-hp-txt'),
+    enFill: el.querySelector('.b-en-fill'),
+    enTxt: el.querySelector('.b-en-txt'),
+    ammoRow: el.querySelector('.b-ammo-row'),
+    pbEl: el.querySelector('.b-pb'),
+    stEl: el.querySelector('.b-st'),
+    loadedEl: el.querySelector('.b-loaded'),
+    posEl: el.querySelector('.b-pos'),
+    zdirEl: el.querySelector('.b-zdir'),
+    aimEl: el.querySelector('.b-aim'),
+    totalEl: el.querySelector('.b-total'),
+  };
+  refs.nameEl.textContent = name;
+  botsList.appendChild(el);
+  botCardEls.set(name, refs);
+  return refs;
+}
+
+function formatEventDesc(tick, ev) {
+  let desc = `[t${tick}] `;
+  if (ev.type === 'fire') desc += `${ev.actor} fired ${ev.detail}`;
+  else if (ev.type === 'hit') desc += `HIT ${ev.target} -${ev.damage} (${ev.detail})`;
+  else if (ev.type === 'lava_damage') desc += `LAVA ${ev.target} -${ev.damage} HP`;
+  else if (ev.type === 'destroy') desc += `${ev.target} DESTROYED${ev.detail === 'lava' ? ' (LAVA)' : '!'}`;
+  else if (ev.type === 'shatter') desc += `SHATTER (${ev.detail})`;
+  else if (ev.type === 'bounce') desc += `BOUNCE (${ev.detail})`;
+  else if (ev.type === 'pickup_energy') desc += `${ev.actor} ENERGY +${ev.damage}`;
+  else desc += ev.type;
+  return desc;
+}
+
+function renderSidebar(frame, displayIdx, force = false) {
+  if (!frame || document.body.classList.contains('sidebar-hidden')) return;
+  const now = performance.now();
+  if (!force && now - lastSidebarRenderAt < 85) return;
+  lastSidebarRenderAt = now;
+
   for (const c of frame.catapults || []) {
     const color = BOT_HEX[getBotIdx(c.name) % BOT_HEX.length];
+    const refs = botCardEls.get(c.name) || createBotCardEl(c.name, color);
     const hpPct = Math.max(0, Math.min(100, (c.life / Math.max(1, c.max_life)) * 100));
     const enPct = Math.max(0, Math.min(100, (c.energy / Math.max(1, c.capacity_energy)) * 100));
     const totalAmmo = c.plumbum_count + c.stone_count + (c.loaded ? 1 : 0);
     const isFollowed = camCtrl.mode === 'follow' && camCtrl.followBotName === c.name;
-    html += `
-      <div class="bot-card ${c.alive ? '' : 'dead'} ${isFollowed ? 'following' : ''}" data-bot="${c.name}" title="点击切换第三人称跟随视角">
-        <div class="bot-head">
-          <span><span class="dot" style="background:${color}"></span>${c.name}${isFollowed ? ' <span style="color:#38bdf8;font-size:10px">[跟随中]</span>' : ''}</span>
-          <span style="color:${c.alive ? '#34d399' : '#f87171'};font-size:11px">${c.alive ? 'ALIVE' : 'DEAD'}</span>
-        </div>
-        <div class="bar-row">
-          <span style="width:24px">HP</span>
-          <div class="bar-track"><div class="bar-fill" style="width:${hpPct}%;background:${hpPct > 35 ? '#34d399' : '#f87171'}"></div></div>
-          <span style="width:44px;text-align:right">${c.life}/${c.max_life}</span>
-        </div>
-        <div class="bar-row">
-          <span style="width:24px">EN</span>
-          <div class="bar-track"><div class="bar-fill" style="width:${enPct}%;background:#38bdf8"></div></div>
-          <span style="width:44px;text-align:right">${c.energy}/${c.capacity_energy}</span>
-        </div>
-        <div class="bar-row" style="margin-top:2px;justify-content:space-between;color:${totalAmmo > 0 ? '#e2e8f0' : '#f87171'}">
-          <span>弹药: <b style="color:#38bdf8">铅 ${c.plumbum_count}</b> · <b style="color:#cbd5e1">石 ${c.stone_count}</b></span>
-          <span style="color:${c.loaded ? '#34d399' : '#64748b'}">${c.loaded ? '已装填(+1)' : '未装填'}</span>
-        </div>
-        <div class="bot-meta">
-          <span>pos: ${c.pos.x.toFixed(1)}, ${c.pos.y.toFixed(1)}</span>
-          <span>z: ${c.pos.z.toFixed(1)}m | dir: ${c.direction.toFixed(0)}°</span>
-          <span>aim: ${c.aim_direction.toFixed(0)}° / ${c.aim_elevation.toFixed(0)}°</span>
-          <span>总弹: ${totalAmmo}</span>
-        </div>
-      </div>`;
-  }
-  botsList.innerHTML = html;
 
-  const evHtml = [];
-  const start = Math.max(0, curIdx - 120);
-  for (let i = curIdx; i >= start && evHtml.length < 30; i--) {
-    const f = frames[i];
-    if (!f || !f.events) continue;
-    for (let j = f.events.length - 1; j >= 0; j--) {
-      const ev = f.events[j];
-      if (ev.type === 'scan') continue;
-      let desc = `[t${f.tick}] `;
-      if (ev.type === 'fire') desc += `${ev.actor} fired ${ev.detail}`;
-      else if (ev.type === 'hit') desc += `HIT ${ev.target} -${ev.damage} (${ev.detail})`;
-      else if (ev.type === 'lava_damage') desc += `LAVA ${ev.target} -${ev.damage} HP`;
-      else if (ev.type === 'destroy') desc += `${ev.target} DESTROYED${ev.detail === 'lava' ? ' (LAVA)' : '!'} `;
-      else if (ev.type === 'shatter') desc += `SHATTER (${ev.detail})`;
-      else if (ev.type === 'bounce') desc += `BOUNCE (${ev.detail})`;
-      else if (ev.type === 'pickup_energy') desc += `${ev.actor} ENERGY +${ev.damage}`;
-      else desc += ev.type;
-      evHtml.push(`<div class="ev-item ev-${ev.type}">${desc}</div>`);
-    }
+    refs.el.classList.toggle('dead', !c.alive);
+    refs.el.classList.toggle('following', isFollowed);
+    refs.followEl.style.display = isFollowed ? 'inline' : 'none';
+    refs.statusEl.textContent = c.alive ? 'ALIVE' : 'DEAD';
+    refs.statusEl.style.color = c.alive ? '#34d399' : '#f87171';
+    refs.hpFill.style.width = `${hpPct.toFixed(1)}%`;
+    refs.hpFill.style.background = hpPct > 35 ? '#34d399' : '#f87171';
+    refs.hpTxt.textContent = `${c.life}/${c.max_life}`;
+    refs.enFill.style.width = `${enPct.toFixed(1)}%`;
+    refs.enTxt.textContent = `${c.energy}/${c.capacity_energy}`;
+    refs.ammoRow.style.color = totalAmmo > 0 ? '#e2e8f0' : '#f87171';
+    refs.pbEl.textContent = String(c.plumbum_count);
+    refs.stEl.textContent = String(c.stone_count);
+    refs.loadedEl.textContent = c.loaded ? '已装填(+1)' : '未装填';
+    refs.loadedEl.style.color = c.loaded ? '#34d399' : '#64748b';
+    refs.posEl.textContent = `pos: ${c.pos.x.toFixed(1)}, ${c.pos.y.toFixed(1)}`;
+    refs.zdirEl.textContent = `z: ${c.pos.z.toFixed(1)}m | dir: ${c.direction.toFixed(0)}°`;
+    refs.aimEl.textContent = `aim: ${c.aim_direction.toFixed(0)}° / ${c.aim_elevation.toFixed(0)}°`;
+    refs.totalEl.textContent = `总弹: ${totalAmmo}`;
   }
-  eventsLog.innerHTML = evHtml.join('');
+
+  // Incremental event log update (rebuilds only on rewind/jump, otherwise prepends new events only)
+  const idx = typeof displayIdx === 'number' ? displayIdx : curIdx;
+  if (idx !== lastSidebarEventsIdx) {
+    if (lastSidebarEventsIdx < 0 || idx < lastSidebarEventsIdx || idx - lastSidebarEventsIdx > 20) {
+      const frag = document.createDocumentFragment();
+      const start = Math.max(0, idx - 120);
+      let count = 0;
+      for (let i = idx; i >= start && count < 32; i--) {
+        const f = frames[i];
+        if (!f || !f.events) continue;
+        for (let j = f.events.length - 1; j >= 0 && count < 32; j--) {
+          const ev = f.events[j];
+          if (ev.type === 'scan') continue;
+          const div = document.createElement('div');
+          div.className = `ev-item ev-${ev.type}`;
+          div.textContent = formatEventDesc(f.tick, ev);
+          frag.appendChild(div);
+          count++;
+        }
+      }
+      eventsLog.innerHTML = '';
+      eventsLog.appendChild(frag);
+    } else {
+      for (let i = lastSidebarEventsIdx + 1; i <= idx; i++) {
+        const f = frames[i];
+        if (!f || !f.events) continue;
+        for (let j = 0; j < f.events.length; j++) {
+          const ev = f.events[j];
+          if (ev.type === 'scan') continue;
+          const div = document.createElement('div');
+          div.className = `ev-item ev-${ev.type}`;
+          div.textContent = formatEventDesc(f.tick, ev);
+          eventsLog.insertBefore(div, eventsLog.firstChild);
+        }
+      }
+      while (eventsLog.children.length > 36) {
+        eventsLog.removeChild(eventsLog.lastChild);
+      }
+    }
+    lastSidebarEventsIdx = idx;
+  }
 }
 
-function syncScene(frame, snapImmediate) {
+// Zero-allocation pooled 3D projectile trails (eliminates per-tick BufferGeometry dispose/new)
+const trailPool = (() => {
+  const MAX_TRAILS = 48;
+  const MAX_PTS = 28;
+  const pbLineMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.72 });
+  const stLineMat = new THREE.LineBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.65 });
+  const slots = [];
+  for (let i = 0; i < MAX_TRAILS; i++) {
+    const arr = new Float32Array(MAX_PTS * 3);
+    const geo = new THREE.BufferGeometry();
+    const attr = new THREE.BufferAttribute(arr, 3);
+    attr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('position', attr);
+    geo.setDrawRange(0, 0);
+    const line = new THREE.Line(geo, stLineMat);
+    line.visible = false;
+    line.frustumCulled = false;
+    trailGroup.add(line);
+    slots.push({ line, attr, arr });
+  }
+  const activeMap = new Map();
+
+  function clear() {
+    for (const s of slots) {
+      s.line.visible = false;
+      s.line.geometry.setDrawRange(0, 0);
+    }
+    activeMap.clear();
+  }
+
+  function update(baseIdx) {
+    if (!chkTrails.checked) {
+      for (const s of slots) s.line.visible = false;
+      return;
+    }
+    activeMap.clear();
+    const tStart = Math.max(0, baseIdx - (MAX_PTS - 2));
+    for (let i = tStart; i <= baseIdx; i++) {
+      const f = frames[i];
+      if (!f || !f.balls) continue;
+      for (const b of f.balls) {
+        if (!b.in_flight) continue;
+        let rec = activeMap.get(b.id);
+        if (!rec) {
+          rec = { mat: b.material, pts: [] };
+          activeMap.set(b.id, rec);
+        }
+        rec.pts.push(b.pos);
+      }
+    }
+    let slotIdx = 0;
+    for (const [ballId, rec] of activeMap.entries()) {
+      if (slotIdx >= MAX_TRAILS) break;
+      const liveMesh = ballMeshes.get(ballId);
+      const hasLiveTip = !!(liveMesh && liveMesh.visible);
+      const count = Math.min(MAX_PTS, rec.pts.length + (hasLiveTip ? 1 : 0));
+      if (count < 2) continue;
+      const slot = slots[slotIdx++];
+      slot.line.material = rec.mat === 'plumbum' ? pbLineMat : stLineMat;
+      let k = 0;
+      const srcLen = Math.min(rec.pts.length, hasLiveTip ? MAX_PTS - 1 : MAX_PTS);
+      for (let i = 0; i < srcLen; i++) {
+        const p = rec.pts[i];
+        slot.arr[k++] = p.x;
+        slot.arr[k++] = p.z + 0.35;
+        slot.arr[k++] = -p.y;
+      }
+      if (hasLiveTip) {
+        slot.arr[k++] = liveMesh.position.x;
+        slot.arr[k++] = liveMesh.position.y;
+        slot.arr[k++] = liveMesh.position.z;
+      }
+      slot.attr.needsUpdate = true;
+      slot.line.geometry.setDrawRange(0, k / 3);
+      slot.line.visible = true;
+    }
+    for (let i = slotIdx; i < MAX_TRAILS; i++) {
+      slots[i].line.visible = false;
+    }
+  }
+
+  return { clear, update };
+})();
+
+// Zero-allocation 60fps 3D Particle & Shockwave FX System (1 InstancedMesh draw call for all sparks + pooled shockwave rings)
+const fxSystem = (() => {
+  const MAX_PARTICLES = 320;
+  const MAX_RINGS = 32;
+  const pGeo = new THREE.OctahedronGeometry(0.42, 0);
+  const pMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const pInst = new THREE.InstancedMesh(pGeo, pMat, MAX_PARTICLES);
+  pInst.frustumCulled = false;
+  pInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  fxGroup.add(pInst);
+
+  const particles = [];
+  const _dummy = new THREE.Object3D();
+  const _col = new THREE.Color();
+  for (let i = 0; i < MAX_PARTICLES; i++) {
+    particles.push({
+      active: false,
+      x: 0, y: -999, z: 0,
+      vx: 0, vy: 0, vz: 0,
+      age: 0, life: 1, size: 1, gravity: 18,
+    });
+    _dummy.position.set(0, -999, 0);
+    _dummy.scale.setScalar(0.0001);
+    _dummy.updateMatrix();
+    pInst.setMatrixAt(i, _dummy.matrix);
+    pInst.setColorAt(i, _col.setHex(0xffffff));
+  }
+  pInst.instanceMatrix.needsUpdate = true;
+  if (pInst.instanceColor) pInst.instanceColor.needsUpdate = true;
+
+  const ringGeo = new THREE.RingGeometry(0.72, 1.0, 28);
+  ringGeo.rotateX(-Math.PI / 2);
+  const rings = [];
+  for (let i = 0; i < MAX_RINGS; i++) {
+    const mat = new THREE.MeshBasicMaterial({ color: 0xf87171, side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false });
+    const mesh = new THREE.Mesh(ringGeo, mat);
+    mesh.visible = false;
+    fxGroup.add(mesh);
+    rings.push({ active: false, mesh, mat, age: 0, life: 0.6, maxRadius: 8 });
+  }
+
+  let pCursor = 0;
+  let rCursor = 0;
+
+  function spawnParticles(x, y, z, count, speed, colorHex, life, size, gravity) {
+    const scaled = Math.max(2, Math.round(count * fxDensityScale));
+    for (let i = 0; i < scaled; i++) {
+      const p = particles[pCursor];
+      pCursor = (pCursor + 1) % MAX_PARTICLES;
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.random() * Math.PI * 0.65;
+      const spd = speed * (0.45 + Math.random() * 0.85);
+      p.active = true;
+      p.x = x; p.y = y; p.z = z;
+      p.vx = Math.cos(theta) * Math.cos(phi) * spd;
+      p.vy = Math.sin(phi) * spd + speed * 0.25;
+      p.vz = Math.sin(theta) * Math.cos(phi) * spd;
+      p.age = 0;
+      p.life = life * (0.7 + Math.random() * 0.5);
+      p.size = size * (0.65 + Math.random() * 0.7);
+      p.gravity = gravity;
+      pInst.setColorAt(pCursor === 0 ? MAX_PARTICLES - 1 : pCursor - 1, _col.setHex(colorHex));
+    }
+    if (pInst.instanceColor) pInst.instanceColor.needsUpdate = true;
+  }
+
+  function spawnRing(x, y, z, maxRadius, colorHex, life) {
+    const r = rings[rCursor];
+    rCursor = (rCursor + 1) % MAX_RINGS;
+    r.active = true;
+    r.age = 0;
+    r.life = life;
+    r.maxRadius = maxRadius;
+    r.mesh.position.set(x, y + 0.35, z);
+    r.mesh.scale.setScalar(0.5);
+    r.mat.color.setHex(colorHex);
+    r.mat.opacity = 0.92;
+    r.mesh.visible = true;
+  }
+
+  function emitEvent(ev) {
+    if (!ev || ev.type === 'scan' || !ev.pos) return;
+    const x = ev.pos.x;
+    const y = ev.pos.z + 0.6;
+    const z = -ev.pos.y;
+    const dCam = Math.hypot(x - camera.position.x, y - camera.position.y, z - camera.position.z);
+    const proxShake = Math.max(0, 1 - dCam / 140);
+
+    if (ev.type === 'fire') {
+      spawnParticles(x, y + 0.8, z, 8, 12, 0xfef08a, 0.32, 0.7, 6);
+      const actorObj = catapultMeshes.get(ev.actor);
+      if (actorObj) actorObj.recoilOffset = 0.75;
+      if (playerCtrl && ev.actor === playerCtrl.playerName) {
+        camCtrl.addShake(0.28);
+      } else if (proxShake > 0.3) {
+        camCtrl.addShake(0.12 * proxShake);
+      }
+    } else if (ev.type === 'hit') {
+      spawnRing(x, y, z, 7.5, 0xf87171, 0.45);
+      spawnParticles(x, y, z, 18, 18, 0xf97316, 0.58, 1.0, 22);
+      spawnParticles(x, y, z, 8, 12, 0xfef08a, 0.35, 0.8, 14);
+      camCtrl.addShake(0.38 * Math.max(0.15, proxShake));
+    } else if (ev.type === 'destroy') {
+      spawnRing(x, y, z, 14.5, 0xfb7185, 0.75);
+      spawnParticles(x, y + 0.5, z, 36, 24, 0xef4444, 0.95, 1.45, 20);
+      spawnParticles(x, y + 0.5, z, 18, 16, 0xfbbf24, 0.65, 1.15, 12);
+      camCtrl.addShake(0.75 * Math.max(0.25, proxShake));
+    } else if (ev.type === 'shatter') {
+      spawnRing(x, y, z, 5.5, 0xfbbf24, 0.38);
+      spawnParticles(x, y, z, 12, 14, 0xfde047, 0.45, 0.75, 22);
+    } else if (ev.type === 'bounce') {
+      spawnRing(x, y, z, 3.8, 0x38bdf8, 0.32);
+      spawnParticles(x, y, z, 6, 9, 0x7dd3fc, 0.35, 0.6, 18);
+    } else if (ev.type === 'pickup_energy') {
+      spawnRing(x, y, z, 6.0, 0x34d399, 0.5);
+      spawnParticles(x, y + 0.5, z, 12, 10, 0x34d399, 0.55, 0.8, -6);
+    } else if (ev.type === 'lava_damage') {
+      spawnParticles(x, y, z, 8, 9, 0xf97316, 0.42, 0.85, 12);
+    }
+  }
+
+  function update(dt) {
+    let anyParticleDirty = false;
+    for (let i = 0; i < MAX_PARTICLES; i++) {
+      const p = particles[i];
+      if (!p.active) continue;
+      anyParticleDirty = true;
+      p.age += dt;
+      if (p.age >= p.life) {
+        p.active = false;
+        _dummy.position.set(0, -999, 0);
+        _dummy.scale.setScalar(0.0001);
+        _dummy.updateMatrix();
+        pInst.setMatrixAt(i, _dummy.matrix);
+        continue;
+      }
+      p.vy -= p.gravity * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      const frac = 1 - p.age / p.life;
+      _dummy.position.set(p.x, p.y, p.z);
+      _dummy.rotation.set(p.age * 7, p.age * 5, 0);
+      _dummy.scale.setScalar(Math.max(0.01, p.size * frac));
+      _dummy.updateMatrix();
+      pInst.setMatrixAt(i, _dummy.matrix);
+    }
+    if (anyParticleDirty) pInst.instanceMatrix.needsUpdate = true;
+
+    for (let i = 0; i < MAX_RINGS; i++) {
+      const r = rings[i];
+      if (!r.active) continue;
+      r.age += dt;
+      if (r.age >= r.life) {
+        r.active = false;
+        r.mesh.visible = false;
+        continue;
+      }
+      const t = r.age / r.life;
+      const easeOut = 1 - (1 - t) * (1 - t);
+      r.mesh.scale.setScalar(Math.max(0.4, r.maxRadius * easeOut));
+      r.mat.opacity = 0.9 * (1 - t);
+    }
+  }
+
+  function clear() {
+    for (let i = 0; i < MAX_PARTICLES; i++) {
+      particles[i].active = false;
+      _dummy.position.set(0, -999, 0);
+      _dummy.scale.setScalar(0.0001);
+      _dummy.updateMatrix();
+      pInst.setMatrixAt(i, _dummy.matrix);
+    }
+    pInst.instanceMatrix.needsUpdate = true;
+    for (const r of rings) {
+      r.active = false;
+      r.mesh.visible = false;
+    }
+  }
+
+  return { emitEvent, update, clear };
+})();
+
+// Zero-allocation pooled Player Aim Preview (halo, ballistic arc, landing ring)
+const aimVisuals = (() => {
+  const MAX_ARC_PTS = 70;
+  const haloGeo = new THREE.RingGeometry(4.0, 4.8, 36);
+  haloGeo.rotateX(-Math.PI / 2);
+  const haloMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
+  const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+  haloMesh.visible = false;
+  aimPreviewGroup.add(haloMesh);
+
+  const arcArr = new Float32Array(MAX_ARC_PTS * 3);
+  const arcGeo = new THREE.BufferGeometry();
+  const arcAttr = new THREE.BufferAttribute(arcArr, 3);
+  arcAttr.setUsage(THREE.DynamicDrawUsage);
+  arcGeo.setAttribute('position', arcAttr);
+  arcGeo.setDrawRange(0, 0);
+  const arcMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.72 });
+  const arcLine = new THREE.Line(arcGeo, arcMat);
+  arcLine.visible = false;
+  arcLine.frustumCulled = false;
+  aimPreviewGroup.add(arcLine);
+
+  const landGeo = new THREE.RingGeometry(1.6, 2.3, 24);
+  landGeo.rotateX(-Math.PI / 2);
+  const landMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
+  const landMesh = new THREE.Mesh(landGeo, landMat);
+  landMesh.visible = false;
+  aimPreviewGroup.add(landMesh);
+
+  function hide() {
+    haloMesh.visible = false;
+    arcLine.visible = false;
+    landMesh.visible = false;
+  }
+
+  return { haloMesh, arcLine, arcAttr, arcArr, arcMat, landMesh, landMat, MAX_ARC_PTS, hide };
+})();
+
+function syncDiscreteState(frame) {
   if (!frame) return;
   if (!terrainBuilt) buildTerrain3D(frame.terrain || null, frame.arena_half_size);
 
@@ -2807,34 +3355,8 @@ function syncScene(frame, snapImmediate) {
     hudWind.textContent = `WIND: ${ws.toFixed(1)} m/s (${deg.toFixed(0)}°)`;
   }
 
-  // Update catapults (store interpolation targets for silky 60fps motion)
   for (const c of frame.catapults || []) {
     const obj = getOrCreateCatapult(c.name);
-    const dirRad = (c.direction * Math.PI) / 180;
-    const aimDirRad = (c.aim_direction * Math.PI) / 180;
-    const aimElevRad = (c.aim_elevation * Math.PI) / 180;
-
-    if (!obj.hasPose || snapImmediate) {
-      obj.root.position.set(c.pos.x, c.pos.z, -c.pos.y);
-      obj.chassis.rotation.y = dirRad;
-      obj.turretYaw.rotation.y = aimDirRad;
-      obj.barrelPitch.rotation.z = aimElevRad;
-      obj.prevPos.copy(obj.root.position);
-      obj.targetPos.copy(obj.root.position);
-      obj.prevDir = obj.targetDir = dirRad;
-      obj.prevAimDir = obj.targetAimDir = aimDirRad;
-      obj.prevAimElev = obj.targetAimElev = aimElevRad;
-      obj.hasPose = true;
-    } else {
-      obj.prevPos.copy(obj.root.position);
-      obj.targetPos.set(c.pos.x, c.pos.z, -c.pos.y);
-      obj.prevDir = obj.chassis.rotation.y;
-      obj.targetDir = dirRad;
-      obj.prevAimDir = obj.turretYaw.rotation.y;
-      obj.targetAimDir = aimDirRad;
-      obj.prevAimElev = obj.barrelPitch.rotation.z;
-      obj.targetAimElev = aimElevRad;
-    }
     obj.bodyMat.color.setHex(c.alive ? 0x334155 : 0x451a1a);
     obj.labelMat.opacity = c.alive ? 1.0 : 0.45;
     const labelKey = `${c.life}/${c.max_life}|${c.alive}`;
@@ -2843,7 +3365,6 @@ function syncScene(frame, snapImmediate) {
       obj.labelTex.needsUpdate = true;
       obj.labelKey = labelKey;
     }
-    // Update diegetic 3D ammo racks, chamber light & hull ammo plate on vehicle body
     const ammoKey = `${c.plumbum_count}|${c.stone_count}|${c.loaded ? (c.loaded_material || 'stone') : ''}|${c.alive}`;
     if (obj.ammoKey !== ammoKey) {
       for (let si = 0; si < obj.pbSlots.length; si++) {
@@ -2864,49 +3385,14 @@ function syncScene(frame, snapImmediate) {
     }
   }
 
-  // Update balls (with 60fps position interpolation)
-  const seenBalls = new Set();
-  for (const b of frame.balls || []) {
-    seenBalls.add(b.id);
-    let mesh = ballMeshes.get(b.id);
-    let freshlyShown = false;
-    if (!mesh) {
-      mesh = new THREE.Mesh(b.material === 'plumbum' ? pbGeo : stoneGeo, b.material === 'plumbum' ? pbMat : stoneMat);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.userData.prevPos = new THREE.Vector3();
-      mesh.userData.targetPos = new THREE.Vector3();
-      scene.add(mesh);
-      ballMeshes.set(b.id, mesh);
-      freshlyShown = true;
-    } else if (!mesh.visible) {
-      freshlyShown = true;
-    }
-    const nx = b.pos.x;
-    const ny = b.pos.z + 0.35;
-    const nz = -b.pos.y;
-    if (freshlyShown || snapImmediate) {
-      mesh.position.set(nx, ny, nz);
-      mesh.userData.prevPos.set(nx, ny, nz);
-      mesh.userData.targetPos.set(nx, ny, nz);
-    } else {
-      mesh.userData.prevPos.copy(mesh.position);
-      mesh.userData.targetPos.set(nx, ny, nz);
-    }
-    mesh.visible = true;
-  }
-  for (const [id, mesh] of ballMeshes.entries()) {
-    if (!seenBalls.has(id)) mesh.visible = false;
-  }
-
-  // Update floating energy packs
+  // Energy packs
   const seenPacks = new Set();
   for (const ep of frame.energy_packs || []) {
     seenPacks.add(ep.id);
     let mesh = packMeshes.get(ep.id);
     if (!mesh) {
       mesh = new THREE.Mesh(packGeo, packMat);
-      mesh.castShadow = true;
+      mesh.castShadow = false;
       scene.add(mesh);
       packMeshes.set(ep.id, mesh);
     }
@@ -2915,64 +3401,6 @@ function syncScene(frame, snapImmediate) {
   }
   for (const [id, mesh] of packMeshes.entries()) {
     if (!seenPacks.has(id)) mesh.visible = false;
-  }
-
-  // Rebuild 3D flight trails
-  for (const child of [...trailGroup.children]) {
-    child.geometry.dispose();
-    child.material.dispose();
-    trailGroup.remove(child);
-  }
-  if (chkTrails.checked) {
-    const trailMap = new Map();
-    const tStart = Math.max(0, curIdx - 24);
-    for (let i = tStart; i <= curIdx; i++) {
-      const f = frames[i];
-      if (!f || !f.balls) continue;
-      for (const b of f.balls) {
-        if (!b.in_flight) continue;
-        if (!trailMap.has(b.id)) trailMap.set(b.id, { mat: b.material, pts: [] });
-        trailMap.get(b.id).pts.push(new THREE.Vector3(b.pos.x, b.pos.z + 0.35, -b.pos.y));
-      }
-    }
-    for (const { mat, pts } of trailMap.values()) {
-      if (pts.length < 2) continue;
-      const geo = new THREE.BufferGeometry().setFromPoints(pts);
-      const lineMat = new THREE.LineBasicMaterial({
-        color: mat === 'plumbum' ? 0x38bdf8 : 0xe2e8f0,
-        transparent: true,
-        opacity: 0.7,
-      });
-      trailGroup.add(new THREE.Line(geo, lineMat));
-    }
-  }
-
-  // Rebuild impact FX spheres
-  for (const child of [...fxGroup.children]) {
-    child.geometry.dispose();
-    child.material.dispose();
-    fxGroup.remove(child);
-  }
-  const fxStart = Math.max(0, curIdx - 6);
-  for (let i = fxStart; i <= curIdx; i++) {
-    const f = frames[i];
-    if (!f || !f.events) continue;
-    const age = curIdx - i;
-    const alpha = Math.max(0.05, 1 - age / 7);
-    for (const ev of f.events) {
-      if (ev.type === 'scan' || ev.type === 'fire') continue;
-      const color = ev.type === 'hit' || ev.type === 'destroy'
-        ? 0xf87171
-        : (ev.type === 'lava_damage'
-          ? 0xf97316
-          : (ev.type === 'shatter' ? 0xfbbf24 : (ev.type === 'pickup_energy' ? 0x34d399 : 0x38bdf8)));
-      const radius = 1.2 + age * 0.9;
-      const geo = new THREE.SphereGeometry(radius, 12, 12);
-      const mat = new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: alpha });
-      const m = new THREE.Mesh(geo, mat);
-      m.position.set(ev.pos.x, ev.pos.z + 0.5, -ev.pos.y);
-      fxGroup.add(m);
-    }
   }
 }
 
@@ -3156,10 +3584,17 @@ function renderCombatOverlay(frame, mine) {
 
   for (const c of frame.catapults || []) {
     if (!c.alive || c.name === mine.name) continue;
-    const dist = Math.hypot(c.pos.x - mine.pos.x, c.pos.y - mine.pos.y);
+    const cObj = catapultMeshes.get(c.name);
+    const myObj = catapultMeshes.get(mine.name);
+    const cx = cObj ? cObj.root.position.x : c.pos.x;
+    const cy = cObj ? cObj.root.position.y : c.pos.z;
+    const cz = cObj ? cObj.root.position.z : -c.pos.y;
+    const mx = myObj ? myObj.root.position.x : mine.pos.x;
+    const mz = myObj ? myObj.root.position.z : -mine.pos.y;
+    const dist = Math.hypot(cx - mx, cz - mz);
     const color = BOT_HEX[getBotIdx(c.name) % BOT_HEX.length];
 
-    _projVec.set(c.pos.x, c.pos.z + 2.4, -c.pos.y);
+    _projVec.set(cx, cy + 2.4, cz);
     _projVec.project(camera);
     const behind = _projVec.z > 1.0;
     let sx = (_projVec.x * 0.5 + 0.5) * w;
@@ -3238,77 +3673,172 @@ function renderCombatOverlay(frame, mine) {
   }
 }
 
-function interpolateEntities(now) {
-  const dur = Math.max(16, interpDurationMs);
-  const t = Math.max(0, Math.min(1, (now - interpStartAt) / dur));
-  for (const obj of catapultMeshes.values()) {
-    if (!obj.hasPose) continue;
-    obj.root.position.lerpVectors(obj.prevPos, obj.targetPos, t);
-    obj.chassis.rotation.y = lerpAngleRad(obj.prevDir, obj.targetDir, t);
-    obj.turretYaw.rotation.y = lerpAngleRad(obj.prevAimDir, obj.targetAimDir, t);
-    obj.barrelPitch.rotation.z = obj.prevAimElev + (obj.targetAimElev - obj.prevAimElev) * t;
+const _ballMapB = new Map();
+const _cataMapB = new Map();
+const _seenBalls = new Set();
+
+function interpolateTimeline(idxA, idxB, alpha, dt) {
+  const fA = frames[idxA];
+  const fB = frames[idxB] || fA;
+  if (!fA) return;
+  const tickDt = fA.tick_dt || 0.1;
+
+  // Index frame B catapults for O(1) lookup
+  _cataMapB.clear();
+  for (const cb of fB.catapults || []) _cataMapB.set(cb.name, cb);
+
+  const myPlayerName = (playerCtrl && playerCtrl.playerId && playerCtrl.alive && followLive) ? playerCtrl.playerName : '';
+
+  for (const cA of fA.catapults || []) {
+    const obj = getOrCreateCatapult(cA.name);
+    const cB = _cataMapB.get(cA.name) || cA;
+
+    const vxA = (cA.speed && cA.speed.x) || 0;
+    const vyA = (cA.speed && cA.speed.y) || 0;
+    const vzA = (cA.speed && cA.speed.z) || 0;
+    const vxB = (cB.speed && cB.speed.x) || 0;
+    const vyB = (cB.speed && cB.speed.y) || 0;
+    const vzB = (cB.speed && cB.speed.z) || 0;
+
+    // Velocity-continuous cubic Hermite interpolation in 3D space
+    const wx = (idxA === idxB) ? cA.pos.x : hermite(cA.pos.x, vxA * tickDt, cB.pos.x, vxB * tickDt, alpha);
+    const wy = (idxA === idxB) ? cA.pos.y : hermite(cA.pos.y, vyA * tickDt, cB.pos.y, vyB * tickDt, alpha);
+    const wz = (idxA === idxB) ? cA.pos.z : hermite(cA.pos.z, vzA * tickDt, cB.pos.z, vzB * tickDt, alpha);
+    obj.root.position.set(wx, wz, -wy);
+
+    const dirRad = lerpAngleRad((cA.direction * Math.PI) / 180, (cB.direction * Math.PI) / 180, alpha);
+    obj.chassis.rotation.y = dirRad;
+
+    // Client-side 0ms turret prediction for the human player's own tank
+    if (myPlayerName && cA.name === myPlayerName) {
+      const predYaw = (playerCtrl.aimDir * Math.PI) / 180;
+      const predElev = (playerCtrl.aimElev * Math.PI) / 180;
+      const kTurret = 1 - Math.exp(-22 * dt);
+      obj.turretYaw.rotation.y = lerpAngleRad(obj.turretYaw.rotation.y, predYaw, kTurret);
+      obj.barrelPitch.rotation.z += (predElev - obj.barrelPitch.rotation.z) * kTurret;
+    } else {
+      const aimDirRad = lerpAngleRad((cA.aim_direction * Math.PI) / 180, (cB.aim_direction * Math.PI) / 180, alpha);
+      const elevA = (cA.aim_elevation * Math.PI) / 180;
+      const elevB = (cB.aim_elevation * Math.PI) / 180;
+      obj.turretYaw.rotation.y = aimDirRad;
+      obj.barrelPitch.rotation.z = elevA + (elevB - elevA) * alpha;
+    }
+
+    // Smooth barrel firing recoil kickback & recovery
+    if (obj.recoilOffset > 0.002) {
+      obj.recoilOffset *= Math.exp(-14 * dt);
+      obj.barrelPitch.position.x = 1.15 - obj.recoilOffset;
+    } else if (obj.barrelPitch.position.x !== 1.15) {
+      obj.recoilOffset = 0;
+      obj.barrelPitch.position.x = 1.15;
+    }
+
+    // Spin road wheels proportionally to forward velocity
+    if (cA.alive && (playing || followLive)) {
+      const cosH = Math.cos(dirRad);
+      const sinH = Math.sin(dirRad);
+      const fwdSpeed = vxA * cosH + vyA * sinH;
+      const wheelDelta = (fwdSpeed * dt) / 0.46;
+      if (Math.abs(wheelDelta) > 0.0005) {
+        for (let w = 0; w < obj.leftWheels.length; w++) obj.leftWheels[w].rotation.z -= wheelDelta;
+        for (let w = 0; w < obj.rightWheels.length; w++) obj.rightWheels[w].rotation.z -= wheelDelta;
+      }
+    }
+    obj.hasPose = true;
   }
-  for (const mesh of ballMeshes.values()) {
-    if (!mesh.visible || !mesh.userData.prevPos) continue;
-    mesh.position.lerpVectors(mesh.userData.prevPos, mesh.userData.targetPos, t);
+
+  // Smoothly interpolate balls (cubic Hermite for in-flight parabolic arcs!)
+  _ballMapB.clear();
+  for (const bb of fB.balls || []) _ballMapB.set(bb.id, bb);
+  _seenBalls.clear();
+
+  for (const bA of fA.balls || []) {
+    _seenBalls.add(bA.id);
+    let mesh = ballMeshes.get(bA.id);
+    if (!mesh) {
+      mesh = new THREE.Mesh(bA.material === 'plumbum' ? pbGeo : stoneGeo, bA.material === 'plumbum' ? pbMat : stoneMat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = false;
+      scene.add(mesh);
+      ballMeshes.set(bA.id, mesh);
+    }
+    const bB = _ballMapB.get(bA.id);
+    if (bB && idxA !== idxB) {
+      if (bA.in_flight || bB.in_flight) {
+        const bx = hermite(bA.pos.x, (bA.speed.x || 0) * tickDt, bB.pos.x, (bB.speed.x || 0) * tickDt, alpha);
+        const by = hermite(bA.pos.y, (bA.speed.y || 0) * tickDt, bB.pos.y, (bB.speed.y || 0) * tickDt, alpha);
+        const bz = hermite(bA.pos.z, (bA.speed.z || 0) * tickDt, bB.pos.z, (bB.speed.z || 0) * tickDt, alpha);
+        mesh.position.set(bx, bz + 0.35, -by);
+      } else {
+        mesh.position.set(
+          bA.pos.x + (bB.pos.x - bA.pos.x) * alpha,
+          bA.pos.z + (bB.pos.z - bA.pos.z) * alpha + 0.35,
+          -(bA.pos.y + (bB.pos.y - bA.pos.y) * alpha)
+        );
+      }
+    } else {
+      mesh.position.set(bA.pos.x, bA.pos.z + 0.35, -bA.pos.y);
+    }
+    mesh.visible = true;
+  }
+  for (const [id, mesh] of ballMeshes.entries()) {
+    if (!_seenBalls.has(id)) mesh.visible = false;
   }
 }
 
-function updatePlayerVisuals3D(frame) {
-  for (const child of [...aimPreviewGroup.children]) {
-    if (child.geometry) child.geometry.dispose();
-    if (child.material) child.material.dispose();
-    aimPreviewGroup.remove(child);
-  }
+const _interpMinePos = { x: 0, y: 0, z: 0 };
+function updatePlayerVisuals3D(frame, now) {
   if (!playerCtrl || !frame) {
+    aimVisuals.hide();
     renderCombatRadar(frame, null);
-    renderCombatOverlay(frame, null);
     return;
   }
   const mine = playerCtrl.getMyCatapult(frame);
   if (!mine || !mine.alive) {
+    aimVisuals.hide();
     renderCombatRadar(frame, mine);
-    renderCombatOverlay(frame, mine);
     return;
   }
 
-  // Use smoothly interpolated 60fps 3D position so vehicle, halo & combat camera glide in lockstep
+  // Use smoothly interpolated 60fps 3D position so vehicle, halo, arc & combat camera glide in lockstep
   const myObj = catapultMeshes.get(mine.name);
   const mx = myObj ? myObj.root.position.x : mine.pos.x;
   const my = myObj ? myObj.root.position.y : mine.pos.z;
   const mz = myObj ? myObj.root.position.z : -mine.pos.y;
 
-  // Cyan selection ring under player catapult (sized for the armored chassis)
-  const haloGeo = new THREE.RingGeometry(4.0, 4.8, 36);
-  haloGeo.rotateX(-Math.PI / 2);
-  const haloMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
-  const halo = new THREE.Mesh(haloGeo, haloMat);
-  halo.position.set(mx, my + 0.18, mz);
-  aimPreviewGroup.add(halo);
+  // Update pooled cyan selection halo
+  aimVisuals.haloMesh.position.set(mx, my + 0.18, mz);
+  aimVisuals.haloMesh.visible = true;
 
-  // Predicted ballistic trajectory arc & landing ring
-  const pred = playerCtrl.predictTrajectory(frame);
+  // Update pooled ballistic trajectory arc & pulsing landing ring (anchored to 60fps interpolated position)
+  _interpMinePos.x = mx;
+  _interpMinePos.y = -mz;
+  _interpMinePos.z = my;
+  const pred = playerCtrl.predictTrajectory(frame, null, _interpMinePos);
   if (pred && pred.points.length >= 2) {
-    const pts = pred.points.map((p) => new THREE.Vector3(p.x, Math.max(0.2, p.z), -p.y));
-    const arcGeo = new THREE.BufferGeometry().setFromPoints(pts);
-    const arcMat = new THREE.LineBasicMaterial({
-      color: pred.charging ? 0xf97316 : 0x38bdf8,
-      transparent: true,
-      opacity: pred.charging ? 0.95 : 0.65,
-    });
-    aimPreviewGroup.add(new THREE.Line(arcGeo, arcMat));
+    const count = Math.min(aimVisuals.MAX_ARC_PTS, pred.points.length);
+    const arr = aimVisuals.arcArr;
+    for (let i = 0; i < count; i++) {
+      const p = pred.points[i];
+      arr[i * 3] = p.x;
+      arr[i * 3 + 1] = Math.max(0.2, p.z);
+      arr[i * 3 + 2] = -p.y;
+    }
+    aimVisuals.arcAttr.needsUpdate = true;
+    aimVisuals.arcLine.geometry.setDrawRange(0, count);
+    const colHex = pred.charging ? 0xf97316 : (playerCtrl.lockedSolution && playerCtrl.lockedSolution.inRange ? 0x22c55e : 0x38bdf8);
+    aimVisuals.arcMat.color.setHex(colHex);
+    aimVisuals.arcMat.opacity = pred.charging ? 0.95 : 0.72;
+    aimVisuals.arcLine.visible = true;
 
-    const landGeo = new THREE.RingGeometry(1.6, 2.3, 24);
-    landGeo.rotateX(-Math.PI / 2);
-    const landMat = new THREE.MeshBasicMaterial({
-      color: pred.charging ? 0xf97316 : 0x38bdf8,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.9,
-    });
-    const landMesh = new THREE.Mesh(landGeo, landMat);
-    landMesh.position.set(pred.landing.x, Math.max(0.25, pred.landing.z + 0.2), -pred.landing.y);
-    aimPreviewGroup.add(landMesh);
+    aimVisuals.landMat.color.setHex(colHex);
+    const pulse = 1.0 + 0.12 * Math.sin(now * 0.008);
+    aimVisuals.landMesh.scale.setScalar(pulse);
+    aimVisuals.landMesh.position.set(pred.landing.x, Math.max(0.25, pred.landing.z + 0.2), -pred.landing.y);
+    aimVisuals.landMesh.visible = true;
+  } else {
+    aimVisuals.arcLine.visible = false;
+    aimVisuals.landMesh.visible = false;
   }
 
   // Combat Mode: wide-FOV elevated over-the-shoulder battlefield camera aligned with turret aim
@@ -3351,79 +3881,142 @@ function compute3DSpatial(pos) {
 let lastRenderedIdx = -1;
 let lastAudioIdx = -1;
 let lastAnimNow = performance.now();
+let perfFrameCount = 0;
+let perfAccumMs = 0;
+let perfLastUpdate = performance.now();
+
 function animate(now) {
   requestAnimationFrame(animate);
-  const dt = Math.min(0.05, Math.max(0.001, (now - lastAnimNow) / 1000));
+  const rawDtMs = now - lastAnimNow;
+  const dt = Math.min(0.05, Math.max(0.001, rawDtMs / 1000));
   lastAnimNow = now;
-  if (playing && !followLive && frames.length > 1) {
-    const speed = parseFloat(selSpeed.value) || 1;
-    const f = frames[curIdx];
-    const baseMs = ((f && f.tick_dt) ? f.tick_dt : 0.1) * 1000;
-    if (now - lastAdvanceAt >= baseMs / speed) {
-      lastAdvanceAt = now;
-      if (curIdx < frames.length - 1) {
-        curIdx++;
-        updateControls();
-      } else {
-        playing = false;
-        updateControls();
-      }
-    }
-  } else {
-    lastAdvanceAt = now;
+
+  // Live FPS & frame-time telemetry (updated every 400ms)
+  perfFrameCount++;
+  perfAccumMs += rawDtMs;
+  if (now - perfLastUpdate >= 400) {
+    const fps = Math.round((perfFrameCount * 1000) / Math.max(1, now - perfLastUpdate));
+    const avgMs = (perfAccumMs / Math.max(1, perfFrameCount)).toFixed(1);
+    hudPerf.textContent = `${fps} FPS · ${avgMs}ms`;
+    hudPerf.className = 'hud-perf' + (fps < 35 ? ' low' : (fps < 52 ? ' warn' : ''));
+    perfFrameCount = 0;
+    perfAccumMs = 0;
+    perfLastUpdate = now;
   }
 
-  const frame = frames[curIdx] || null;
-  const frameChanged = !!(frame && curIdx !== lastRenderedIdx);
-  if (frameChanged) {
-    const jumped = lastRenderedIdx < 0 || Math.abs(curIdx - lastRenderedIdx) > 1;
-    syncScene(frame, jumped);
-    renderSidebar(frame);
-    interpStartAt = now;
-    if (followLive) {
-      interpDurationMs = Math.max(24, Math.min(240, estLiveTickMs));
-    } else {
-      const speed = parseFloat(selSpeed.value) || 1;
-      const baseMs = ((frame && frame.tick_dt) ? frame.tick_dt : 0.1) * 1000;
-      interpDurationMs = Math.max(16, baseMs / speed);
-    }
-    if (playerCtrl && followLive) {
-      playerCtrl.onFrame(frame);
-    }
-    lastRenderedIdx = curIdx;
+  // Deferred terrain build (prevents blocking inside SSE history burst)
+  if (pendingTerrainFrame && !terrainBuilt) {
+    buildTerrain3D(pendingTerrainFrame.terrain, pendingTerrainFrame.arena_half_size);
+    pendingTerrainFrame = null;
   }
+
+  const maxIdx = frames.length - 1;
+  if (maxIdx >= 0) {
+    if (followLive && playing) {
+      // Smooth jitter-buffered live timeline (~1.15 ticks behind latest packet absorbs SSE jitter completely)
+      const targetLag = Math.min(1.15, maxIdx);
+      const targetCursor = Math.max(0, maxIdx - targetLag);
+      const lag = maxIdx - renderCursor;
+      if (lag > 6.5 || lag < -0.5 || renderCursor === 0 && maxIdx > 3) {
+        renderCursor = targetCursor;
+      } else {
+        const ticksPerSec = 1000 / Math.max(20, Math.min(260, estLiveTickMs));
+        const err = targetCursor - renderCursor;
+        const rateAdj = Math.max(0.72, Math.min(1.38, 1.0 + err * 0.68));
+        renderCursor = Math.min(maxIdx, Math.max(0, renderCursor + dt * ticksPerSec * rateAdj));
+      }
+      curIdx = Math.min(maxIdx, Math.floor(renderCursor + 0.0001));
+    } else if (playing && !followLive && maxIdx > 0) {
+      // Continuous smooth replay timeline (0.25x..4x all interpolated at 60/120fps)
+      const speed = parseFloat(selSpeed.value) || 1;
+      const fCur = frames[Math.min(maxIdx, Math.floor(renderCursor))];
+      const tickDt = (fCur && fCur.tick_dt) ? fCur.tick_dt : 0.1;
+      renderCursor += (dt * speed) / Math.max(0.01, tickDt);
+      if (renderCursor >= maxIdx) {
+        renderCursor = maxIdx;
+        playing = false;
+        controlsDirty = true;
+      }
+      const nextIdx = Math.floor(renderCursor);
+      if (nextIdx !== curIdx) {
+        curIdx = nextIdx;
+        controlsDirty = true;
+      }
+    } else {
+      renderCursor = Math.max(0, Math.min(maxIdx, curIdx));
+    }
+  }
+
+  if (controlsDirty) updateControls();
+
+  const idxA = Math.max(0, Math.min(maxIdx, Math.floor(renderCursor)));
+  const idxB = Math.max(0, Math.min(maxIdx, idxA + 1));
+  const alpha = Math.max(0, Math.min(1, renderCursor - idxA));
+  const frame = frames[idxA] || null;
+  const latestFrame = followLive && maxIdx >= 0 ? frames[maxIdx] : frame;
+
+  if (frame && idxA !== lastRenderedIdx) {
+    syncDiscreteState(frame);
+    renderSidebar(frame, idxA, false);
+    if (playerCtrl && followLive && latestFrame) {
+      playerCtrl.onFrame(latestFrame);
+    }
+    // Emit 60fps 3D particle & shockwave FX for newly crossed frames
+    if (lastFxEventIdx < 0 || idxA < lastFxEventIdx || idxA - lastFxEventIdx > 5) {
+      lastFxEventIdx = idxA;
+    } else {
+      for (let ei = lastFxEventIdx + 1; ei <= idxA; ei++) {
+        const ef = frames[ei];
+        if (ef && ef.events) {
+          for (const ev of ef.events) fxSystem.emitEvent(ev);
+        }
+      }
+      lastFxEventIdx = idxA;
+    }
+    lastRenderedIdx = idxA;
+  }
+
   if (sfx) {
     const activePlay = playing || followLive;
-    if (frame && curIdx !== lastAudioIdx) {
+    if (frame && idxA !== lastAudioIdx) {
       sfx.processFrame(frame, {
         playing: activePlay,
         speed: followLive ? 1 : (parseFloat(selSpeed.value) || 1),
         spatialFn: compute3DSpatial,
       });
-      lastAudioIdx = curIdx;
+      lastAudioIdx = idxA;
     } else if (!activePlay) {
       sfx.setWindSpeed(0);
     }
   }
-  interpolateEntities(now);
+
+  if (frame) {
+    interpolateTimeline(idxA, idxB, alpha, dt);
+    trailPool.update(idxA);
+  }
+  fxSystem.update(dt);
+
   const elapsedSec = now * 0.001;
   for (const u of poolUniforms) {
     u.uTime.value = elapsedSec;
   }
   for (const mesh of packMeshes.values()) {
     if (mesh.visible) {
-      mesh.rotation.y = now * 0.002;
+      mesh.rotation.y = elapsedSec * 2.0;
     }
   }
+
   // Smooth FOV transition (wide 62° in Combat Mode, 48° in Spectator Mode)
   const targetFov = viewMode === 'combat' ? 62 : 48;
   if (Math.abs(camera.fov - targetFov) > 0.05) {
     camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-8 * dt));
     camera.updateProjectionMatrix();
   }
-  updatePlayerVisuals3D(frame);
+
+  updatePlayerVisuals3D(latestFrame || frame, now);
   camCtrl.update(dt);
-  // Distance-adaptive compact nameplate scaling (smaller & unobtrusive in Combat Mode)
+
+  // Distance-adaptive compact nameplate scaling
   const myBotName = (playerCtrl && playerCtrl.playerName) ? playerCtrl.playerName : '';
   for (const [bName, obj] of catapultMeshes.entries()) {
     if (!obj.labelSprite) continue;
@@ -3437,8 +4030,9 @@ function animate(now) {
     }
     obj.labelSprite.scale.set(5.0 * s, 1.18 * s, 1);
   }
+
   renderer.render(scene, camera);
-  renderCombatOverlay(frame, playerCtrl && frame ? playerCtrl.getMyCatapult(frame) : null);
+  renderCombatOverlay(latestFrame || frame, playerCtrl && (latestFrame || frame) ? playerCtrl.getMyCatapult(latestFrame || frame) : null);
 }
 
 connectSSE();

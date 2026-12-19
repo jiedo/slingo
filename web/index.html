@@ -116,7 +116,7 @@
     display: none;
     align-items: center;
     gap: 6px;
-    background: rgba(15, 23, 42, 0.86);
+    background: rgba(11, 18, 34, 0.92);
     border: 1px solid #38bdf888;
     color: #e2e8f0;
     border-radius: 8px;
@@ -125,7 +125,6 @@
     font-weight: 600;
     cursor: pointer;
     z-index: 30;
-    backdrop-filter: blur(6px);
   }
   .hud-exit-fs:hover { background: rgba(2, 132, 199, 0.35); border-color: var(--accent); }
   .canvas-wrap:fullscreen .hud-exit-fs,
@@ -572,13 +571,29 @@
   let frames = [];
   let rawLines = [];
   let curIdx = 0;
+  let renderCursor = 0;
   let playing = true;
   let followLive = true;
   let sseSource = null;
-  let lastAdvanceAt = performance.now();
+  let lastTickPushAt = 0;
+  let estLiveTickMs = 52;
+  let controlsDirty = false;
   let terrainData = null;
   let terrainCanvas = null;
   const botColorMap = new Map();
+
+  function lerpAngleDeg(a, b, t) {
+    let d = (b - a) % 360;
+    if (d > 180) d -= 360;
+    if (d < -180) d += 360;
+    return a + d * t;
+  }
+
+  function hermite(p0, v0, p1, v1, t) {
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * p0 + (t3 - 2 * t2 + t) * v0 + (-2 * t3 + 3 * t2) * p1 + (t3 - t2) * v1;
+  }
 
   function buildTerrainCanvas(t) {
     if (!t || !t.heights || t.grid_size < 2) return null;
@@ -704,6 +719,7 @@
     const lastTick = frames.length ? frames[maxIdx].tick : 0;
     tickLabel.textContent = `Tick ${curTick} / ${lastTick}`;
     btnPlay.textContent = playing ? '暂停' : '播放';
+    controlsDirty = false;
   }
 
   function pushFrame(rawLine) {
@@ -713,6 +729,14 @@
         terrainData = f.terrain;
         terrainCanvas = buildTerrainCanvas(terrainData);
       }
+      const now = performance.now();
+      if (lastTickPushAt > 0) {
+        const gap = now - lastTickPushAt;
+        if (gap >= 16 && gap <= 400) {
+          estLiveTickMs = estLiveTickMs * 0.82 + gap * 0.18;
+        }
+      }
+      lastTickPushAt = now;
       frames.push(f);
       rawLines.push(rawLine);
       if (followLive) {
@@ -723,7 +747,7 @@
       } else if (sseSource) {
         setStatus('LIVE', 'live');
       }
-      updateControls();
+      controlsDirty = true;
     } catch (_) {}
   }
 
@@ -731,6 +755,7 @@
     frames = [];
     rawLines = [];
     curIdx = 0;
+    renderCursor = 0;
     lastRenderedIdx = -1;
     lastAudioIdx = -1;
     playing = true;
@@ -738,6 +763,7 @@
     terrainData = null;
     terrainCanvas = null;
     botColorMap.clear();
+    if (typeof resetSidebarCache === 'function') resetSidebarCache();
     if (sfx) sfx.resetState();
     if (playerCtrl) playerCtrl.onMatchReset();
     setStatus('LIVE', 'live');
@@ -898,7 +924,10 @@
       } catch (_) {}
     }
     curIdx = 0;
+    renderCursor = 0;
+    lastRenderedIdx = -1;
     lastAudioIdx = -1;
+    if (typeof resetSidebarCache === 'function') resetSidebarCache();
     if (sfx) sfx.resetState();
     followLive = false;
     playing = true;
@@ -944,6 +973,7 @@
     playing = !playing;
     if (playing && curIdx >= frames.length - 1 && !sseSource) {
       curIdx = 0;
+      renderCursor = 0;
     }
     followLive = false;
     updateControls();
@@ -952,24 +982,28 @@
     playing = false;
     followLive = false;
     curIdx = Math.max(0, curIdx - 1);
+    renderCursor = curIdx;
     updateControls();
   };
   btnNext.onclick = () => {
     playing = false;
     followLive = false;
     curIdx = Math.min(Math.max(0, frames.length - 1), curIdx + 1);
+    renderCursor = curIdx;
     updateControls();
   };
   btnLive.onclick = () => {
     followLive = true;
     playing = true;
     curIdx = Math.max(0, frames.length - 1);
+    renderCursor = Math.max(0, curIdx - 1.15);
     updateControls();
   };
   scrubber.oninput = () => {
     playing = false;
     followLive = false;
     curIdx = parseInt(scrubber.value, 10) || 0;
+    renderCursor = curIdx;
     updateControls();
   };
   window.addEventListener('keydown', (e) => {
@@ -988,73 +1022,167 @@
     }
   });
 
-  function renderSidebar(frame) {
+  const botCardEls = new Map();
+  let lastSidebarEventsIdx = -1;
+  let lastSidebarRenderAt = 0;
+
+  function resetSidebarCache() {
+    botCardEls.clear();
+    botsList.innerHTML = '';
+    eventsLog.innerHTML = '';
+    lastSidebarEventsIdx = -1;
+  }
+
+  function createBotCardEl(name, color) {
+    const el = document.createElement('div');
+    el.className = 'bot-card';
+    el.innerHTML = `
+      <div class="bot-head">
+        <span><span class="dot" style="background:${color}"></span><span class="b-name"></span></span>
+        <span class="b-status" style="font-size:11px">ALIVE</span>
+      </div>
+      <div class="bar-row">
+        <span style="width:24px">HP</span>
+        <div class="bar-track"><div class="bar-fill b-hp-fill"></div></div>
+        <span class="b-hp-txt" style="width:44px;text-align:right"></span>
+      </div>
+      <div class="bar-row">
+        <span style="width:24px">EN</span>
+        <div class="bar-track"><div class="bar-fill b-en-fill" style="background:#38bdf8"></div></div>
+        <span class="b-en-txt" style="width:44px;text-align:right"></span>
+      </div>
+      <div class="bar-row b-ammo-row" style="margin-top:2px;justify-content:space-between">
+        <span>弹药: <b style="color:#38bdf8">铅 <span class="b-pb">0</span></b> · <b style="color:#cbd5e1">石 <span class="b-st">0</span></b></span>
+        <span class="b-loaded"></span>
+      </div>
+      <div class="bot-meta">
+        <span class="b-pos"></span>
+        <span class="b-zdir"></span>
+        <span class="b-aim"></span>
+        <span class="b-total"></span>
+      </div>`;
+    const refs = {
+      el,
+      nameEl: el.querySelector('.b-name'),
+      statusEl: el.querySelector('.b-status'),
+      hpFill: el.querySelector('.b-hp-fill'),
+      hpTxt: el.querySelector('.b-hp-txt'),
+      enFill: el.querySelector('.b-en-fill'),
+      enTxt: el.querySelector('.b-en-txt'),
+      ammoRow: el.querySelector('.b-ammo-row'),
+      pbEl: el.querySelector('.b-pb'),
+      stEl: el.querySelector('.b-st'),
+      loadedEl: el.querySelector('.b-loaded'),
+      posEl: el.querySelector('.b-pos'),
+      zdirEl: el.querySelector('.b-zdir'),
+      aimEl: el.querySelector('.b-aim'),
+      totalEl: el.querySelector('.b-total'),
+    };
+    refs.nameEl.textContent = name;
+    botsList.appendChild(el);
+    botCardEls.set(name, refs);
+    return refs;
+  }
+
+  function formatEventDesc(tick, ev) {
+    let desc = `[t${tick}] `;
+    if (ev.type === 'fire') desc += `${ev.actor} fired ${ev.detail}`;
+    else if (ev.type === 'hit') desc += `HIT ${ev.target} -${ev.damage} (${ev.detail})`;
+    else if (ev.type === 'lava_damage') desc += `LAVA ${ev.target} -${ev.damage} HP`;
+    else if (ev.type === 'destroy') desc += `${ev.target} DESTROYED${ev.detail === 'lava' ? ' (LAVA)' : '!'}`;
+    else if (ev.type === 'shatter') desc += `SHATTER (${ev.detail})`;
+    else if (ev.type === 'bounce') desc += `BOUNCE (${ev.detail})`;
+    else if (ev.type === 'pickup_energy') desc += `${ev.actor} ENERGY +${ev.damage}`;
+    else desc += `${ev.type}`;
+    return desc;
+  }
+
+  function renderSidebar(frame, displayIdx) {
     if (!frame) return;
-    let html = '';
+    const now = performance.now();
+    if (now - lastSidebarRenderAt < 85 && displayIdx === lastSidebarEventsIdx) return;
+    lastSidebarRenderAt = now;
+
     for (const c of frame.catapults || []) {
       const color = getBotColor(c.name);
+      const refs = botCardEls.get(c.name) || createBotCardEl(c.name, color);
       const hpPct = Math.max(0, Math.min(100, (c.life / Math.max(1, c.max_life)) * 100));
       const enPct = Math.max(0, Math.min(100, (c.energy / Math.max(1, c.capacity_energy)) * 100));
       const totalAmmo = c.plumbum_count + c.stone_count + (c.loaded ? 1 : 0);
-      html += `
-        <div class="bot-card ${c.alive ? '' : 'dead'}">
-          <div class="bot-head">
-            <span><span class="dot" style="background:${color}"></span>${c.name}</span>
-            <span style="color:${c.alive ? '#34d399' : '#f87171'};font-size:11px">${c.alive ? 'ALIVE' : 'DEAD'}</span>
-          </div>
-          <div class="bar-row">
-            <span style="width:24px">HP</span>
-            <div class="bar-track"><div class="bar-fill" style="width:${hpPct}%;background:${hpPct > 35 ? '#34d399' : '#f87171'}"></div></div>
-            <span style="width:44px;text-align:right">${c.life}/${c.max_life}</span>
-          </div>
-          <div class="bar-row">
-            <span style="width:24px">EN</span>
-            <div class="bar-track"><div class="bar-fill" style="width:${enPct}%;background:#38bdf8"></div></div>
-            <span style="width:44px;text-align:right">${c.energy}/${c.capacity_energy}</span>
-          </div>
-          <div class="bar-row" style="margin-top:2px;justify-content:space-between;color:${totalAmmo > 0 ? '#e2e8f0' : '#f87171'}">
-            <span>弹药: <b style="color:#38bdf8">铅 ${c.plumbum_count}</b> · <b style="color:#cbd5e1">石 ${c.stone_count}</b></span>
-            <span style="color:${c.loaded ? '#34d399' : '#64748b'}">${c.loaded ? '已装填(+1)' : '未装填'}</span>
-          </div>
-          <div class="bot-meta">
-            <span>pos: ${c.pos.x.toFixed(1)}, ${c.pos.y.toFixed(1)}</span>
-            <span>z: ${c.pos.z.toFixed(1)}m | dir: ${c.direction.toFixed(0)}°</span>
-            <span>aim: ${c.aim_direction.toFixed(0)}° / ${c.aim_elevation.toFixed(0)}°</span>
-            <span>总弹: ${totalAmmo}</span>
-          </div>
-        </div>`;
-    }
-    botsList.innerHTML = html;
 
-    // Collect recent non-scan events up to curIdx
-    const evHtml = [];
-    const start = Math.max(0, curIdx - 120);
-    for (let i = curIdx; i >= start && evHtml.length < 30; i--) {
-      const f = frames[i];
-      if (!f || !f.events) continue;
-      for (let j = f.events.length - 1; j >= 0; j--) {
-        const ev = f.events[j];
-        if (ev.type === 'scan') continue;
-        let desc = `[t${f.tick}] `;
-        if (ev.type === 'fire') desc += `${ev.actor} fired ${ev.detail}`;
-        else if (ev.type === 'hit') desc += `HIT ${ev.target} -${ev.damage} (${ev.detail})`;
-        else if (ev.type === 'lava_damage') desc += `LAVA ${ev.target} -${ev.damage} HP`;
-        else if (ev.type === 'destroy') desc += `${ev.target} DESTROYED${ev.detail === 'lava' ? ' (LAVA)' : '!'}`;
-        else if (ev.type === 'shatter') desc += `SHATTER (${ev.detail})`;
-        else if (ev.type === 'bounce') desc += `BOUNCE (${ev.detail})`;
-        else if (ev.type === 'pickup_energy') desc += `${ev.actor} ENERGY +${ev.damage}`;
-        else desc += `${ev.type}`;
-        evHtml.push(`<div class="ev-item ev-${ev.type}">${desc}</div>`);
-      }
+      refs.el.classList.toggle('dead', !c.alive);
+      refs.statusEl.textContent = c.alive ? 'ALIVE' : 'DEAD';
+      refs.statusEl.style.color = c.alive ? '#34d399' : '#f87171';
+      refs.hpFill.style.width = `${hpPct.toFixed(1)}%`;
+      refs.hpFill.style.background = hpPct > 35 ? '#34d399' : '#f87171';
+      refs.hpTxt.textContent = `${c.life}/${c.max_life}`;
+      refs.enFill.style.width = `${enPct.toFixed(1)}%`;
+      refs.enTxt.textContent = `${c.energy}/${c.capacity_energy}`;
+      refs.ammoRow.style.color = totalAmmo > 0 ? '#e2e8f0' : '#f87171';
+      refs.pbEl.textContent = String(c.plumbum_count);
+      refs.stEl.textContent = String(c.stone_count);
+      refs.loadedEl.textContent = c.loaded ? '已装填(+1)' : '未装填';
+      refs.loadedEl.style.color = c.loaded ? '#34d399' : '#64748b';
+      refs.posEl.textContent = `pos: ${c.pos.x.toFixed(1)}, ${c.pos.y.toFixed(1)}`;
+      refs.zdirEl.textContent = `z: ${c.pos.z.toFixed(1)}m | dir: ${c.direction.toFixed(0)}°`;
+      refs.aimEl.textContent = `aim: ${c.aim_direction.toFixed(0)}° / ${c.aim_elevation.toFixed(0)}°`;
+      refs.totalEl.textContent = `总弹: ${totalAmmo}`;
     }
-    eventsLog.innerHTML = evHtml.join('');
+
+    const idx = typeof displayIdx === 'number' ? displayIdx : curIdx;
+    if (idx !== lastSidebarEventsIdx) {
+      if (lastSidebarEventsIdx < 0 || idx < lastSidebarEventsIdx || idx - lastSidebarEventsIdx > 20) {
+        const frag = document.createDocumentFragment();
+        const start = Math.max(0, idx - 120);
+        let count = 0;
+        for (let i = idx; i >= start && count < 32; i--) {
+          const f = frames[i];
+          if (!f || !f.events) continue;
+          for (let j = f.events.length - 1; j >= 0 && count < 32; j--) {
+            const ev = f.events[j];
+            if (ev.type === 'scan') continue;
+            const div = document.createElement('div');
+            div.className = `ev-item ev-${ev.type}`;
+            div.textContent = formatEventDesc(f.tick, ev);
+            frag.appendChild(div);
+            count++;
+          }
+        }
+        eventsLog.innerHTML = '';
+        eventsLog.appendChild(frag);
+      } else {
+        for (let i = lastSidebarEventsIdx + 1; i <= idx; i++) {
+          const f = frames[i];
+          if (!f || !f.events) continue;
+          for (let j = 0; j < f.events.length; j++) {
+            const ev = f.events[j];
+            if (ev.type === 'scan') continue;
+            const div = document.createElement('div');
+            div.className = `ev-item ev-${ev.type}`;
+            div.textContent = formatEventDesc(f.tick, ev);
+            eventsLog.insertBefore(div, eventsLog.firstChild);
+          }
+        }
+        while (eventsLog.children.length > 36) {
+          eventsLog.removeChild(eventsLog.lastChild);
+        }
+      }
+      lastSidebarEventsIdx = idx;
+    }
   }
 
-  function renderArena(frame) {
+  // Smoothly damped 2D camera state
+  let camCx = 0, camCy = 0, camScale = 0, camInit = false;
+  const _cataMapB = new Map();
+  const _ballMapB = new Map();
+
+  function renderArena(idxA, idxB, alpha, dt) {
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
     ctx.clearRect(0, 0, w, h);
 
+    const frame = frames[idxA] || null;
+    const frameB = frames[idxB] || frame;
     if (!frame) {
       ctx.fillStyle = '#64748b';
       ctx.font = '14px sans-serif';
@@ -1063,19 +1191,52 @@
       return;
     }
 
+    const tickDt = frame.tick_dt || 0.1;
+    _cataMapB.clear();
+    for (const cb of frameB.catapults || []) _cataMapB.set(cb.name, cb);
+    _ballMapB.clear();
+    for (const bb of frameB.balls || []) _ballMapB.set(bb.id, bb);
+
+    const interpCata = (cA) => {
+      const cB = _cataMapB.get(cA.name) || cA;
+      const same = idxA === idxB || cA === cB;
+      const vxA = (cA.speed && cA.speed.x) || 0, vyA = (cA.speed && cA.speed.y) || 0, vzA = (cA.speed && cA.speed.z) || 0;
+      const vxB = (cB.speed && cB.speed.x) || 0, vyB = (cB.speed && cB.speed.y) || 0, vzB = (cB.speed && cB.speed.z) || 0;
+      return {
+        x: same ? cA.pos.x : hermite(cA.pos.x, vxA * tickDt, cB.pos.x, vxB * tickDt, alpha),
+        y: same ? cA.pos.y : hermite(cA.pos.y, vyA * tickDt, cB.pos.y, vyB * tickDt, alpha),
+        z: same ? cA.pos.z : hermite(cA.pos.z, vzA * tickDt, cB.pos.z, vzB * tickDt, alpha),
+        dir: same ? cA.direction : lerpAngleDeg(cA.direction, cB.direction, alpha),
+        aimDir: same ? cA.aim_direction : lerpAngleDeg(cA.aim_direction, cB.aim_direction, alpha),
+      };
+    };
+
     const half = frame.arena_half_size || 100;
     const pad = 34;
     const baseSize = Math.max(100, Math.min(w, h) - pad * 2);
-    let scale = baseSize / (half * 2);
-    let cx = w / 2;
-    let cy = h / 2;
+    let targetScale = baseSize / (half * 2);
+    let targetCx = w / 2;
+    let targetCy = h / 2;
 
     const myCata = playerCtrl ? playerCtrl.getMyCatapult(frame) : null;
-    if (playerCtrl && playerCtrl.cameraMode === 'follow' && myCata && myCata.alive) {
-      scale = (baseSize / (half * 2)) * 2.1;
-      cx = w / 2 - myCata.pos.x * scale;
-      cy = h / 2 + myCata.pos.y * scale;
+    const myInterp = myCata ? interpCata(myCata) : null;
+    if (playerCtrl && playerCtrl.cameraMode === 'follow' && myCata && myCata.alive && myInterp) {
+      targetScale = (baseSize / (half * 2)) * 2.1;
+      targetCx = w / 2 - myInterp.x * targetScale;
+      targetCy = h / 2 + myInterp.y * targetScale;
     }
+
+    if (!camInit) {
+      camScale = targetScale; camCx = targetCx; camCy = targetCy; camInit = true;
+    } else {
+      const kCam = 1 - Math.exp(-12 * dt);
+      camScale += (targetScale - camScale) * kCam;
+      camCx += (targetCx - camCx) * kCam;
+      camCy += (targetCy - camCy) * kCam;
+    }
+    const scale = camScale;
+    const cx = camCx;
+    const cy = camCy;
 
     const toX = (x) => cx + x * scale;
     const toY = (y) => cy - y * scale;
@@ -1239,10 +1400,11 @@
       ctx.restore();
     }
 
-    // 3. Draw catapults
+    // 3. Draw catapults (60fps Hermite interpolated)
     for (const c of frame.catapults || []) {
-      const sx = toX(c.pos.x);
-      const sy = toY(c.pos.y);
+      const ic = interpCata(c);
+      const sx = toX(ic.x);
+      const sy = toY(ic.y);
       const color = getBotColor(c.name);
       const rPx = Math.max(7, (c.radius || 2) * scale);
 
@@ -1251,7 +1413,7 @@
 
       // Chassis rotated by vehicle direction
       ctx.save();
-      ctx.rotate(-c.direction * Math.PI / 180);
+      ctx.rotate(-ic.dir * Math.PI / 180);
       ctx.fillStyle = c.alive ? '#1e293b' : '#0f172a';
       ctx.strokeStyle = c.alive ? color : '#475569';
       ctx.lineWidth = 2;
@@ -1271,7 +1433,9 @@
 
       // Independent turret + barrel rotated by aim_direction
       ctx.save();
-      ctx.rotate(-c.aim_direction * Math.PI / 180);
+      const useAimDir = (playerCtrl && playerCtrl.playerId && playerCtrl.alive && followLive && c.name === playerCtrl.playerName)
+        ? playerCtrl.aimDir : ic.aimDir;
+      ctx.rotate(-useAimDir * Math.PI / 180);
       ctx.strokeStyle = c.alive ? '#f8fafc' : '#64748b';
       ctx.lineWidth = 2.6;
       ctx.beginPath();
@@ -1310,10 +1474,23 @@
       ctx.restore();
     }
 
-    // 4. Draw balls (scattered on ground + in-flight with Z projection)
+    // 4. Draw balls (60fps interpolated scattered on ground + in-flight with Z projection)
     for (const b of frame.balls || []) {
-      const gx = toX(b.pos.x);
-      const gy = toY(b.pos.y);
+      const bB = _ballMapB.get(b.id);
+      let bxW = b.pos.x, byW = b.pos.y, bzW = b.pos.z;
+      if (bB && idxA !== idxB) {
+        if (b.in_flight || bB.in_flight) {
+          bxW = hermite(b.pos.x, (b.speed.x || 0) * tickDt, bB.pos.x, (bB.speed.x || 0) * tickDt, alpha);
+          byW = hermite(b.pos.y, (b.speed.y || 0) * tickDt, bB.pos.y, (bB.speed.y || 0) * tickDt, alpha);
+          bzW = hermite(b.pos.z, (b.speed.z || 0) * tickDt, bB.pos.z, (bB.speed.z || 0) * tickDt, alpha);
+        } else {
+          bxW = b.pos.x + (bB.pos.x - b.pos.x) * alpha;
+          byW = b.pos.y + (bB.pos.y - b.pos.y) * alpha;
+          bzW = b.pos.z + (bB.pos.z - b.pos.z) * alpha;
+        }
+      }
+      const gx = toX(bxW);
+      const gy = toY(byW);
       const isPb = b.material === 'plumbum';
       if (!b.in_flight) {
         ctx.fillStyle = isPb ? '#0284c7' : '#94a3b8';
@@ -1323,12 +1500,12 @@
         continue;
       }
 
-      const zOff = chkHeight.checked ? b.pos.z * scale * 0.35 : 0;
+      const zOff = chkHeight.checked ? bzW * scale * 0.35 : 0;
       const bx = gx;
       const by = gy - zOff;
-      const br = Math.max(3.5, (b.radius * scale) * (1 + Math.min(b.pos.z, 30) * 0.04));
+      const br = Math.max(3.5, (b.radius * scale) * (1 + Math.min(bzW, 30) * 0.04));
 
-      if (chkHeight.checked && b.pos.z > 0.2) {
+      if (chkHeight.checked && bzW > 0.2) {
         // Ground shadow + drop line
         ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
         ctx.beginPath();
@@ -1404,10 +1581,10 @@
       }
     }
 
-    // 5.5 Draw player highlight ring & ballistic trajectory preview
-    if (playerCtrl && myCata && myCata.alive) {
-      const mx = toX(myCata.pos.x);
-      const my = toY(myCata.pos.y);
+    // 5.5 Draw player highlight ring & ballistic trajectory preview (anchored to 60fps interpolated position)
+    if (playerCtrl && myCata && myCata.alive && myInterp) {
+      const mx = toX(myInterp.x);
+      const my = toY(myInterp.y);
       ctx.save();
       ctx.strokeStyle = '#38bdf8';
       ctx.lineWidth = 2.2;
@@ -1417,7 +1594,7 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      const pred = playerCtrl.predictTrajectory(frame);
+      const pred = playerCtrl.predictTrajectory(frame, null, myInterp);
       if (pred && pred.points.length >= 2) {
         ctx.strokeStyle = pred.charging ? 'rgba(249, 115, 22, 0.92)' : 'rgba(56, 189, 248, 0.65)';
         ctx.lineWidth = pred.charging ? 2.4 : 1.6;
@@ -1506,46 +1683,75 @@
 
   let lastRenderedIdx = -1;
   let lastAudioIdx = -1;
+  let lastAnimNow = performance.now();
   function loop(now) {
-    if (playing && !followLive && frames.length > 1) {
-      const speed = parseFloat(selSpeed.value) || 1;
-      const f = frames[curIdx];
-      const baseMs = ((f && f.tick_dt) ? f.tick_dt : 0.1) * 1000;
-      const stepMs = baseMs / speed;
-      if (now - lastAdvanceAt >= stepMs) {
-        lastAdvanceAt = now;
-        if (curIdx < frames.length - 1) {
-          curIdx++;
-          updateControls();
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastAnimNow) / 1000));
+    lastAnimNow = now;
+
+    const maxIdx = frames.length - 1;
+    if (maxIdx >= 0) {
+      if (followLive && playing) {
+        const targetLag = Math.min(1.15, maxIdx);
+        const targetCursor = Math.max(0, maxIdx - targetLag);
+        const lag = maxIdx - renderCursor;
+        if (lag > 6.5 || lag < -0.5 || (renderCursor === 0 && maxIdx > 3)) {
+          renderCursor = targetCursor;
         } else {
-          playing = false;
-          updateControls();
+          const ticksPerSec = 1000 / Math.max(20, Math.min(260, estLiveTickMs));
+          const err = targetCursor - renderCursor;
+          const rateAdj = Math.max(0.72, Math.min(1.38, 1.0 + err * 0.68));
+          renderCursor = Math.min(maxIdx, Math.max(0, renderCursor + dt * ticksPerSec * rateAdj));
         }
+        curIdx = Math.min(maxIdx, Math.floor(renderCursor + 0.0001));
+      } else if (playing && !followLive && maxIdx > 0) {
+        const speed = parseFloat(selSpeed.value) || 1;
+        const fCur = frames[Math.min(maxIdx, Math.floor(renderCursor))];
+        const tickDt = (fCur && fCur.tick_dt) ? fCur.tick_dt : 0.1;
+        renderCursor += (dt * speed) / Math.max(0.01, tickDt);
+        if (renderCursor >= maxIdx) {
+          renderCursor = maxIdx;
+          playing = false;
+          controlsDirty = true;
+        }
+        const nextIdx = Math.floor(renderCursor);
+        if (nextIdx !== curIdx) {
+          curIdx = nextIdx;
+          controlsDirty = true;
+        }
+      } else {
+        renderCursor = Math.max(0, Math.min(maxIdx, curIdx));
       }
-    } else {
-      lastAdvanceAt = now;
     }
 
-    const frame = frames[curIdx] || null;
-    if (playerCtrl && frame && followLive) {
-      playerCtrl.onFrame(frame);
+    if (controlsDirty) updateControls();
+
+    const idxA = Math.max(0, Math.min(maxIdx, Math.floor(renderCursor)));
+    const idxB = Math.max(0, Math.min(maxIdx, idxA + 1));
+    const alpha = Math.max(0, Math.min(1, renderCursor - idxA));
+    const frame = frames[idxA] || null;
+    const latestFrame = followLive && maxIdx >= 0 ? frames[maxIdx] : frame;
+
+    if (frame && idxA !== lastRenderedIdx) {
+      if (playerCtrl && followLive && latestFrame) {
+        playerCtrl.onFrame(latestFrame);
+      }
+      renderSidebar(frame, idxA);
+      lastRenderedIdx = idxA;
     }
-    renderArena(frame);
+
+    renderArena(idxA, idxB, alpha, dt);
+
     if (sfx) {
       const activePlay = playing || followLive;
-      if (frame && curIdx !== lastAudioIdx) {
+      if (frame && idxA !== lastAudioIdx) {
         sfx.processFrame(frame, {
           playing: activePlay,
           speed: followLive ? 1 : (parseFloat(selSpeed.value) || 1),
         });
-        lastAudioIdx = curIdx;
+        lastAudioIdx = idxA;
       } else if (!activePlay) {
         sfx.setWindSpeed(0);
       }
-    }
-    if (curIdx !== lastRenderedIdx || (frame && followLive)) {
-      renderSidebar(frame);
-      lastRenderedIdx = curIdx;
     }
     requestAnimationFrame(loop);
   }
