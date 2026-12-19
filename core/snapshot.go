@@ -24,6 +24,7 @@ type CatapultSnapshot struct {
 	RightWheelForce float64      `json:"right_wheel_force"`
 	AimDirection    float64      `json:"aim_direction"`
 	AimElevation    float64      `json:"aim_elevation"`
+	TurretLocked    bool         `json:"turret_locked,omitempty"`
 	Radius          float64      `json:"radius"`
 	StoneCount      int          `json:"stone_count"`
 	PlumbumCount    int          `json:"plumbum_count"`
@@ -164,6 +165,7 @@ func (self *Ground) Snapshot() FrameSnapshot {
 			RightWheelForce: c.right_wheel_force,
 			AimDirection:    c.aim_direction,
 			AimElevation:    c.aim_elevation,
+			TurretLocked:    c.turretLocked,
 			Radius:          c.radius,
 			StoneCount:      stoneCount,
 			PlumbumCount:    plumbumCount,

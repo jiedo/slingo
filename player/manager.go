@@ -229,6 +229,14 @@ func (m *Manager) handleInput(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "unknown or inactive player_id"})
 		return
 	}
+	if payload.TurretLocked != nil {
+		m.mu.RLock()
+		g := m.activeGround
+		m.mu.RUnlock()
+		if g != nil {
+			g.SetPlayerTurretLocked(payload.PlayerID, *payload.TurretLocked)
+		}
+	}
 	bot.ApplyInput(payload)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

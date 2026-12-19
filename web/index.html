@@ -1436,10 +1436,10 @@
       ctx.fill();
       ctx.restore();
 
-      // Independent turret + barrel rotated by aim_direction
+      // Independent turret + barrel rotated by aim_direction (or locked to hull direction)
       ctx.save();
       const useAimDir = (playerCtrl && playerCtrl.playerId && playerCtrl.alive && followLive && c.name === playerCtrl.playerName)
-        ? playerCtrl.aimDir : ic.aimDir;
+        ? (playerCtrl.turretLocked ? ic.dir : playerCtrl.aimDir) : ic.aimDir;
       ctx.rotate(-useAimDir * Math.PI / 180);
       ctx.strokeStyle = c.alive ? '#f8fafc' : '#64748b';
       ctx.lineWidth = 2.6;
@@ -1599,7 +1599,8 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      const pred = playerCtrl.predictTrajectory(frame, null, myInterp);
+      const lockedHeadingDeg = playerCtrl.turretLocked ? myInterp.dir : undefined;
+      const pred = playerCtrl.predictTrajectory(frame, null, myInterp, lockedHeadingDeg);
       if (pred && pred.points.length >= 2) {
         ctx.strokeStyle = pred.charging ? 'rgba(249, 115, 22, 0.92)' : 'rgba(56, 189, 248, 0.65)';
         ctx.lineWidth = pred.charging ? 2.4 : 1.6;

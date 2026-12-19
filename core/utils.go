@@ -270,8 +270,11 @@ func (self *Ground) New_catapult_at(idx, total int) (cata *Catapult) {
 
 	go cata.interprete()
 
+	self.cataMu.Lock()
 	self.catapults = append(self.catapults, cata)
-	glog.Infof("catapult #%d spawned at (%.1f, %.1f), total=%d", idx, spawnPos.X, spawnPos.Y, len(self.catapults))
+	totalCount := len(self.catapults)
+	self.cataMu.Unlock()
+	glog.Infof("catapult #%d spawned at (%.1f, %.1f), total=%d", idx, spawnPos.X, spawnPos.Y, totalCount)
 	return cata
 }
 
@@ -419,6 +422,7 @@ func (self *Ground) spawnDynamicCatapult(bot ui.AI, controller, playerID string,
 		direction:        facing,
 		aim_direction:    facing,
 		aim_elevation:    45.0,
+		turretLocked:     controller == "human",
 		command_chan:     make(chan ui.Command),
 		instruction_chan: make(chan Instruction),
 		done_chan:        make(chan struct{}),
@@ -445,10 +449,38 @@ func (self *Ground) spawnDynamicCatapult(bot ui.AI, controller, playerID string,
 	go cata.interprete()
 	go bot.Start(cata.command_chan)
 
+	self.cataMu.Lock()
 	self.catapults = append(self.catapults, cata)
+	total := len(self.catapults)
+	self.cataMu.Unlock()
 	glog.Infof("dynamic catapult(%s, controller=%s, player_id=%s) spawned at (%.1f, %.1f), total=%d",
-		cata.name, controller, playerID, spawnPos.X, spawnPos.Y, len(self.catapults))
+		cata.name, controller, playerID, spawnPos.X, spawnPos.Y, total)
 	return cata
+}
+
+// SetPlayerTurretLocked toggles turret-to-heading lock for a human-controlled catapult.
+func (self *Ground) SetPlayerTurretLocked(playerID string, locked bool) bool {
+	if playerID == "" {
+		return false
+	}
+	self.cataMu.RLock()
+	catas := make([]*Catapult, len(self.catapults))
+	copy(catas, self.catapults)
+	self.cataMu.RUnlock()
+
+	for _, c := range catas {
+		if c == nil {
+			continue
+		}
+		c.mu.RLock()
+		match := c.playerID == playerID
+		c.mu.RUnlock()
+		if match {
+			c.SetTurretLocked(locked)
+			return true
+		}
+	}
+	return false
 }
 
 // Step_all_catapults executes at most one instruction per alive catapult in randomized order.
