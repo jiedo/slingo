@@ -1416,41 +1416,100 @@
       ctx.save();
       ctx.translate(sx, sy);
 
-      // Chassis rotated by vehicle direction
+      // Chassis rotated by vehicle direction (detailed top-down MBT silhouette)
       ctx.save();
       ctx.rotate(-ic.dir * Math.PI / 180);
-      ctx.fillStyle = c.alive ? '#1e293b' : '#0f172a';
-      ctx.strokeStyle = c.alive ? color : '#475569';
-      ctx.lineWidth = 2;
+      // Soft ground drop shadow
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+      ctx.fillRect(-rPx * 1.18 + 2, -rPx * 0.96 + 2, rPx * 2.42, rPx * 1.92);
+
+      // Left & right armored tracks with tread cleats
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-rPx * 1.20, -rPx * 0.96, rPx * 2.44, rPx * 0.36);
+      ctx.fillRect(-rPx * 1.20, rPx * 0.60, rPx * 2.44, rPx * 0.36);
+      ctx.strokeStyle = c.alive ? '#334155' : '#1e293b';
+      ctx.lineWidth = 1;
+      for (let tx = -1.05; tx <= 1.10; tx += 0.32) {
+        ctx.beginPath();
+        ctx.moveTo(rPx * tx, -rPx * 0.96); ctx.lineTo(rPx * tx, -rPx * 0.60);
+        ctx.moveTo(rPx * tx, rPx * 0.60); ctx.lineTo(rPx * tx, rPx * 0.96);
+        ctx.stroke();
+      }
+
+      // Sculpted armored hull body with sloped nose
+      ctx.fillStyle = c.alive ? '#263242' : '#1c1917';
+      ctx.strokeStyle = c.alive ? '#64748b' : '#475569';
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.rect(-rPx * 1.1, -rPx * 0.8, rPx * 2.2, rPx * 1.6);
-      ctx.fill();
-      ctx.stroke();
-      // Front direction chevron
-      ctx.fillStyle = c.alive ? color : '#475569';
-      ctx.beginPath();
-      ctx.moveTo(rPx * 1.1, 0);
-      ctx.lineTo(rPx * 0.55, -rPx * 0.45);
-      ctx.lineTo(rPx * 0.55, rPx * 0.45);
+      ctx.moveTo(-rPx * 1.08, -rPx * 0.66);
+      ctx.lineTo(rPx * 0.88, -rPx * 0.66);
+      ctx.lineTo(rPx * 1.26, -rPx * 0.44);
+      ctx.lineTo(rPx * 1.26, rPx * 0.44);
+      ctx.lineTo(rPx * 0.88, rPx * 0.66);
+      ctx.lineTo(-rPx * 1.08, rPx * 0.66);
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
+
+      // Rear engine deck cooling louver
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-rPx * 0.95, -rPx * 0.46, rPx * 0.50, rPx * 0.92);
+
+      // Side skirt faction stripes & front headlights
+      ctx.fillStyle = c.alive ? color : '#475569';
+      ctx.fillRect(-rPx * 0.78, -rPx * 0.72, rPx * 1.56, rPx * 0.11);
+      ctx.fillRect(-rPx * 0.78, rPx * 0.61, rPx * 1.56, rPx * 0.11);
+      if (c.alive) {
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(rPx * 1.14, -rPx * 0.46, rPx * 0.14, rPx * 0.16);
+        ctx.fillRect(rPx * 1.14, rPx * 0.30, rPx * 0.14, rPx * 0.16);
+      }
       ctx.restore();
 
-      // Independent turret + barrel rotated by aim_direction (or locked to hull direction)
+      // Independent wedge turret + rifled cannon rotated by aim_direction (or locked to hull direction)
       ctx.save();
       const useAimDir = (playerCtrl && playerCtrl.playerId && playerCtrl.alive && followLive && c.name === playerCtrl.playerName)
         ? (playerCtrl.turretLocked ? ic.dir : playerCtrl.aimDir) : ic.aimDir;
       ctx.rotate(-useAimDir * Math.PI / 180);
-      ctx.strokeStyle = c.alive ? '#f8fafc' : '#64748b';
-      ctx.lineWidth = 2.6;
+      // Main barrel + bore evacuator + slotted muzzle brake
+      ctx.strokeStyle = c.alive ? '#e2e8f0' : '#64748b';
+      ctx.lineWidth = Math.max(2.4, rPx * 0.22);
       ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(rPx * 1.75, 0);
+      ctx.moveTo(rPx * 0.35, 0);
+      ctx.lineTo(rPx * 1.92, 0);
       ctx.stroke();
+      ctx.fillStyle = c.alive ? '#475569' : '#334155';
+      ctx.fillRect(rPx * 0.95, -rPx * 0.16, rPx * 0.36, rPx * 0.32);
+      ctx.fillRect(rPx * 1.80, -rPx * 0.18, rPx * 0.24, rPx * 0.36);
+
+      // Angular composite wedge turret silhouette
       ctx.fillStyle = c.alive ? color : '#475569';
+      ctx.strokeStyle = c.alive ? '#0f172a' : '#334155';
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.arc(0, 0, rPx * 0.42, 0, Math.PI * 2);
+      ctx.moveTo(rPx * 0.66, -rPx * 0.26);
+      ctx.lineTo(rPx * 0.66, rPx * 0.26);
+      ctx.lineTo(rPx * 0.22, rPx * 0.60);
+      ctx.lineTo(-rPx * 0.62, rPx * 0.50);
+      ctx.lineTo(-rPx * 0.78, rPx * 0.34);
+      ctx.lineTo(-rPx * 0.78, -rPx * 0.34);
+      ctx.lineTo(-rPx * 0.62, -rPx * 0.50);
+      ctx.lineTo(rPx * 0.22, -rPx * 0.60);
+      ctx.closePath();
       ctx.fill();
+      ctx.stroke();
+
+      // Commander cupola & loaded chamber indicator dot
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.arc(-rPx * 0.18, -rPx * 0.22, rPx * 0.18, 0, Math.PI * 2);
+      ctx.fill();
+      if (c.alive && c.loaded) {
+        ctx.fillStyle = c.loaded_material === 'plumbum' ? '#38bdf8' : '#34d399';
+        ctx.beginPath();
+        ctx.arc(rPx * 0.12, 0, rPx * 0.12, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
 
       // HP & Energy mini bars above catapult
