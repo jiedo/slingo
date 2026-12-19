@@ -143,6 +143,97 @@
     color: #f8fafc;
     font-weight: 600;
   }
+  .view-mode-group {
+    display: inline-flex;
+    background: #0f172a;
+    border: 1px solid #475569;
+    border-radius: 7px;
+    overflow: hidden;
+  }
+  .view-mode-btn {
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    color: var(--muted);
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+  }
+  .view-mode-btn:hover { color: var(--text); background: #1e293b; }
+  .view-mode-btn.active {
+    background: #0284c7;
+    color: #f8fafc;
+  }
+  .view-mode-btn.combat-active {
+    background: #d97706;
+    color: #fffbeb;
+  }
+  .spectator-only-ctrls {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .combat-only-ctrls {
+    display: none;
+    align-items: center;
+    gap: 6px;
+  }
+  body.mode-combat .spectator-only-ctrls { display: none; }
+  body.mode-combat .combat-only-ctrls { display: inline-flex; }
+  body.mode-combat .hud-compass { display: none; }
+  .combat-hud-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 12;
+    display: none;
+  }
+  body.mode-combat .combat-hud-canvas { display: block; }
+  .hud-radar {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    background: rgba(15, 23, 42, 0.88);
+    border: 1px solid rgba(245, 158, 11, 0.55);
+    border-radius: 10px;
+    padding: 7px;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    backdrop-filter: blur(6px);
+    user-select: none;
+    z-index: 15;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  }
+  body.mode-combat .hud-radar { display: flex; }
+  .hud-radar-head {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 10px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: #fbbf24;
+    padding: 0 2px;
+  }
+  #radarCanvas {
+    width: 164px;
+    height: 164px;
+    border-radius: 6px;
+    border: 1px solid #334155;
+    background: #0b1220;
+    display: block;
+  }
+  .hud-radar-foot {
+    font-size: 10px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--muted);
+  }
   .hud-compass {
     position: absolute;
     top: 12px;
@@ -559,12 +650,21 @@
     <label><input type="checkbox" id="chkTrails" checked /> 3D 弹道尾迹</label>
     <label><input type="checkbox" id="chkWire" /> 地形网格</label>
     <label><input type="checkbox" id="chkShadows" checked /> 阴影</label>
-    <div class="cam-mode-group" title="切换相机模式 (V)">
-      <button class="cam-mode-btn active" id="btnModeTactical" data-mode="tactical">战术平移</button>
-      <button class="cam-mode-btn" id="btnModeFly" data-mode="fly">自由飞行</button>
+    <div class="view-mode-group" title="切换观战模式 / 作战模式 (C)">
+      <button class="view-mode-btn active" id="btnViewSpectator">👁 观战模式</button>
+      <button class="view-mode-btn" id="btnViewCombat">🎯 作战模式</button>
     </div>
-    <button id="btnResetCam" title="快捷键 1">总览</button>
-    <button id="btnTopCam" title="快捷键 2">俯视</button>
+    <span class="spectator-only-ctrls" id="spectatorCtrls">
+      <div class="cam-mode-group" title="切换观战相机模式 (V)">
+        <button class="cam-mode-btn active" id="btnModeTactical" data-mode="tactical">战术平移</button>
+        <button class="cam-mode-btn" id="btnModeFly" data-mode="fly">自由飞行</button>
+      </div>
+      <button id="btnResetCam" title="快捷键 1">总览</button>
+      <button id="btnTopCam" title="快捷键 2">俯视</button>
+    </span>
+    <span class="combat-only-ctrls" id="combatCtrls">
+      <button id="btnCombatCenter" title="镜头回正至炮口方向 (1)">回正镜头</button>
+    </span>
     <span class="sfx-group">
       <button id="btnSfx" class="sfx-btn" title="音效开关 (M)">🔊 音效</button>
       <input type="range" id="volSfx" class="sfx-vol" min="0" max="100" value="75" title="音量" />
@@ -664,7 +764,16 @@
 <main>
   <div class="viewport-wrap" id="dropZone">
     <div id="sceneRoot"></div>
+    <canvas class="combat-hud-canvas" id="combatHudCanvas"></canvas>
     <div class="hud-wind" id="hudWind">WIND: 0.0 m/s</div>
+    <div class="hud-radar" id="hudRadar">
+      <div class="hud-radar-head">
+        <span>📡 战场雷达</span>
+        <span id="radarZoomLbl">32m</span>
+      </div>
+      <canvas id="radarCanvas" width="164" height="164"></canvas>
+      <div class="hud-radar-foot">滚轮调视距 · 拖拽环视</div>
+    </div>
     <div class="hud-follow-banner" id="hudFollowBanner">
       <span id="hudFollowLabel">跟随视角</span>
       <button id="btnExitFollow">退出 (Esc)</button>
@@ -743,6 +852,14 @@ const btnNext = document.getElementById('btnNext');
 const btnLive = document.getElementById('btnLive');
 const btnResetCam = document.getElementById('btnResetCam');
 const btnTopCam = document.getElementById('btnTopCam');
+const btnViewSpectator = document.getElementById('btnViewSpectator');
+const btnViewCombat = document.getElementById('btnViewCombat');
+const btnCombatCenter = document.getElementById('btnCombatCenter');
+const combatHudCanvas = document.getElementById('combatHudCanvas');
+const combatHudCtx = combatHudCanvas.getContext('2d');
+const radarCanvas = document.getElementById('radarCanvas');
+const radarCtx = radarCanvas.getContext('2d');
+const radarZoomLbl = document.getElementById('radarZoomLbl');
 const btnModeTactical = document.getElementById('btnModeTactical');
 const btnModeFly = document.getElementById('btnModeFly');
 const hudHelp = document.getElementById('hudHelp');
@@ -995,7 +1112,7 @@ const camCtrl = (() => {
     if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
     dom.setPointerCapture(e.pointerId);
 
-    const isPan = (state.mode === 'tactical' && e.button === 0);
+    const isPan = (viewMode === 'spectator' && state.mode === 'tactical' && e.button === 0);
     if (isPan) {
       const planeY = terrainMeta.avgHeight || 0;
       const anchor = new THREE.Vector3();
@@ -1057,7 +1174,10 @@ const camCtrl = (() => {
       clampTargets();
     } else if (d.type === 'look') {
       const sens = 0.0032;
-      if (state.mode === 'follow') {
+      if (viewMode === 'combat') {
+        combatYawOffset -= dx * sens;
+        combatPitchOffset = Math.max(-0.45, Math.min(0.35, combatPitchOffset - dy * sens));
+      } else if (state.mode === 'follow') {
         state.followYaw -= dx * sens;
         state.followPitch = Math.max(-1.35, Math.min(-0.14, state.followPitch - dy * sens));
       } else {
@@ -1077,9 +1197,21 @@ const camCtrl = (() => {
   dom.addEventListener('pointerup', endDrag);
   dom.addEventListener('pointercancel', endDrag);
 
+  dom.addEventListener('dblclick', () => {
+    if (viewMode === 'combat') {
+      combatYawOffset = 0;
+      combatPitchOffset = 0;
+    }
+  });
+
   dom.addEventListener('wheel', (e) => {
     e.preventDefault();
     const delta = Math.max(-120, Math.min(120, e.deltaY));
+    if (viewMode === 'combat') {
+      combatDist = Math.max(16, Math.min(82, combatDist * (1 + delta * 0.0014)));
+      radarZoomLbl.textContent = `${Math.round(combatDist)}m`;
+      return;
+    }
     if (state.mode === 'follow') {
       state.followDist = Math.max(18, Math.min((currentArenaHalf || 160) * 1.1, state.followDist * (1 + delta * 0.0014)));
       return;
@@ -1432,6 +1564,10 @@ function resize() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   renderer.setSize(w, h);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  combatHudCanvas.width = Math.max(1, Math.floor(w * dpr));
+  combatHudCanvas.height = Math.max(1, Math.floor(h * dpr));
+  combatHudCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 window.addEventListener('resize', resize);
 if (typeof ResizeObserver !== 'undefined') {
@@ -1480,6 +1616,43 @@ btnExitFs.onclick = toggleFullscreen;
 document.addEventListener('fullscreenchange', syncFullscreenUI);
 document.addEventListener('webkitfullscreenchange', syncFullscreenUI);
 
+let viewMode = 'spectator'; // 'spectator' | 'combat'
+let combatDist = 32;
+let combatYawOffset = 0;
+let combatPitchOffset = 0;
+
+function setViewMode(nextMode, opts = {}) {
+  const target = nextMode === 'combat' ? 'combat' : 'spectator';
+  if (target === 'combat' && !opts.skipAutoSpawn && playerCtrl && (!playerCtrl.playerId || !playerCtrl.alive)) {
+    playerCtrl.spawnPlayer(cfgHumanName.value || 'Player-1');
+  }
+  viewMode = target;
+  document.body.classList.toggle('mode-combat', viewMode === 'combat');
+  btnViewSpectator.classList.toggle('active', viewMode === 'spectator');
+  btnViewCombat.classList.toggle('combat-active', viewMode === 'combat');
+
+  if (viewMode === 'combat') {
+    combatYawOffset = 0;
+    combatPitchOffset = 0;
+    camCtrl.exitFollow();
+    if (playerCtrl && !opts.fromPlayerCtrl && playerCtrl.cameraMode !== 'follow') {
+      playerCtrl.cameraMode = 'follow';
+      playerCtrl._renderHUD();
+    }
+    hudHelp.textContent = '作战模式: WASD驾驶 · 方向键/右摇杆瞄准 · 空格/RT发射 · 滚轮调视距 · 拖拽环视 · C切观战';
+  } else {
+    if (playerCtrl && !opts.fromPlayerCtrl && playerCtrl.cameraMode !== 'free') {
+      playerCtrl.cameraMode = 'free';
+      playerCtrl._renderHUD();
+    }
+    if (camCtrl.mode === 'fly') {
+      hudHelp.textContent = '自由飞行: WASD飞行 · E/Q升降 · Shift加速 · 拖动原地环视 · 滚轮推进 · V切换模式';
+    } else {
+      hudHelp.textContent = '战术平移: 左键拖拽平移地图(不旋转) · 滚轮缩放 · 右键原地环视 · WASD飞行 · E/Q升降 · 点击战车跟随';
+    }
+  }
+}
+
 function setDefaultCamera(half, instant) {
   if (half) currentArenaHalf = half;
   camCtrl.flyToPreset('south', !!instant);
@@ -1487,29 +1660,38 @@ function setDefaultCamera(half, instant) {
 
 setDefaultCamera(currentArenaHalf, true);
 
+btnViewSpectator.onclick = () => setViewMode('spectator');
+btnViewCombat.onclick = () => setViewMode('combat');
+btnCombatCenter.onclick = () => {
+  combatYawOffset = 0;
+  combatPitchOffset = 0;
+  combatDist = 32;
+  radarZoomLbl.textContent = '32m';
+};
+
 btnResetCam.onclick = () => {
-  if (playerCtrl) playerCtrl.cameraMode = 'free';
+  setViewMode('spectator');
   camCtrl.flyToPreset('south', false);
 };
 btnTopCam.onclick = () => {
-  if (playerCtrl) playerCtrl.cameraMode = 'free';
+  setViewMode('spectator');
   camCtrl.flyToPreset('top', false);
 };
 btnModeTactical.onclick = () => {
-  if (playerCtrl) playerCtrl.cameraMode = 'free';
+  setViewMode('spectator');
   camCtrl.setMode('tactical');
 };
 btnModeFly.onclick = () => {
-  if (playerCtrl) playerCtrl.cameraMode = 'free';
+  setViewMode('spectator');
   camCtrl.setMode('fly');
 };
 btnExitFollow.onclick = () => {
-  if (playerCtrl) playerCtrl.cameraMode = 'free';
+  setViewMode('spectator');
   camCtrl.exitFollow();
 };
 hudCompass.querySelectorAll('button[data-preset]').forEach((btn) => {
   btn.onclick = () => {
-    if (playerCtrl) playerCtrl.cameraMode = 'free';
+    setViewMode('spectator');
     camCtrl.flyToPreset(btn.getAttribute('data-preset'), false);
   };
 });
@@ -2086,6 +2268,15 @@ function getOrCreateCatapult(name) {
     labelTex: label.tex,
     labelColor: label.hexColor,
     labelKey: '',
+    hasPose: false,
+    prevPos: new THREE.Vector3(),
+    targetPos: new THREE.Vector3(),
+    prevDir: 0,
+    targetDir: 0,
+    prevAimDir: 0,
+    targetAimDir: 0,
+    prevAimElev: 0,
+    targetAimElev: 0,
   };
   catapultMeshes.set(name, obj);
   return obj;
@@ -2105,12 +2296,32 @@ function updateControls() {
   btnPlay.textContent = playing ? '暂停' : '播放';
 }
 
+let lastTickPushAt = 0;
+let estLiveTickMs = 55;
+let interpStartAt = performance.now();
+let interpDurationMs = 55;
+
+function lerpAngleRad(a, b, t) {
+  let d = (b - a) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return a + d * t;
+}
+
 function pushFrame(rawLine) {
   try {
     const f = JSON.parse(rawLine);
     if (f.terrain && !terrainBuilt) {
       buildTerrain3D(f.terrain, f.arena_half_size);
     }
+    const now = performance.now();
+    if (lastTickPushAt > 0) {
+      const gap = now - lastTickPushAt;
+      if (gap >= 16 && gap <= 400) {
+        estLiveTickMs = estLiveTickMs * 0.78 + gap * 0.22;
+      }
+    }
+    lastTickPushAt = now;
     frames.push(f);
     rawLines.push(rawLine);
     if (followLive) curIdx = frames.length - 1;
@@ -2399,9 +2610,22 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'ArrowLeft') { e.preventDefault(); btnPrev.click(); return; }
   if (e.code === 'ArrowRight') { e.preventDefault(); btnNext.click(); return; }
   if (e.code === 'KeyM' && sfx) { e.preventDefault(); sfx.toggle(); return; }
-  if (e.code === 'Digit1') { e.preventDefault(); camCtrl.flyToPreset('south', false); return; }
-  if (e.code === 'Digit2') { e.preventDefault(); camCtrl.flyToPreset('top', false); return; }
-  if (e.code === 'KeyV') {
+  if (e.code === 'Digit1') {
+    e.preventDefault();
+    if (viewMode === 'combat') {
+      combatYawOffset = 0;
+      combatPitchOffset = 0;
+    } else {
+      camCtrl.flyToPreset('south', false);
+    }
+    return;
+  }
+  if (e.code === 'Digit2') {
+    e.preventDefault();
+    if (viewMode === 'spectator') camCtrl.flyToPreset('top', false);
+    return;
+  }
+  if (e.code === 'KeyV' && !(playerCtrl && playerCtrl.playerId && playerCtrl.alive)) {
     e.preventDefault();
     camCtrl.setMode(camCtrl.mode === 'fly' ? 'tactical' : 'fly');
     return;
@@ -2500,7 +2724,7 @@ function renderSidebar(frame) {
   eventsLog.innerHTML = evHtml.join('');
 }
 
-function syncScene(frame) {
+function syncScene(frame, snapImmediate) {
   if (!frame) return;
   if (!terrainBuilt) buildTerrain3D(frame.terrain || null, frame.arena_half_size);
 
@@ -2512,13 +2736,34 @@ function syncScene(frame) {
     hudWind.textContent = `WIND: ${ws.toFixed(1)} m/s (${deg.toFixed(0)}°)`;
   }
 
-  // Update catapults
+  // Update catapults (store interpolation targets for silky 60fps motion)
   for (const c of frame.catapults || []) {
     const obj = getOrCreateCatapult(c.name);
-    obj.root.position.set(c.pos.x, c.pos.z, -c.pos.y);
-    obj.chassis.rotation.y = c.direction * Math.PI / 180;
-    obj.turretYaw.rotation.y = c.aim_direction * Math.PI / 180;
-    obj.barrelPitch.rotation.z = c.aim_elevation * Math.PI / 180;
+    const dirRad = (c.direction * Math.PI) / 180;
+    const aimDirRad = (c.aim_direction * Math.PI) / 180;
+    const aimElevRad = (c.aim_elevation * Math.PI) / 180;
+
+    if (!obj.hasPose || snapImmediate) {
+      obj.root.position.set(c.pos.x, c.pos.z, -c.pos.y);
+      obj.chassis.rotation.y = dirRad;
+      obj.turretYaw.rotation.y = aimDirRad;
+      obj.barrelPitch.rotation.z = aimElevRad;
+      obj.prevPos.copy(obj.root.position);
+      obj.targetPos.copy(obj.root.position);
+      obj.prevDir = obj.targetDir = dirRad;
+      obj.prevAimDir = obj.targetAimDir = aimDirRad;
+      obj.prevAimElev = obj.targetAimElev = aimElevRad;
+      obj.hasPose = true;
+    } else {
+      obj.prevPos.copy(obj.root.position);
+      obj.targetPos.set(c.pos.x, c.pos.z, -c.pos.y);
+      obj.prevDir = obj.chassis.rotation.y;
+      obj.targetDir = dirRad;
+      obj.prevAimDir = obj.turretYaw.rotation.y;
+      obj.targetAimDir = aimDirRad;
+      obj.prevAimElev = obj.barrelPitch.rotation.z;
+      obj.targetAimElev = aimElevRad;
+    }
     obj.bodyMat.color.setHex(c.alive ? 0x334155 : 0x451a1a);
     obj.labelMat.opacity = c.alive ? 1.0 : 0.45;
     const totalAmmo = c.plumbum_count + c.stone_count + (c.loaded ? 1 : 0);
@@ -2531,19 +2776,35 @@ function syncScene(frame) {
     }
   }
 
-  // Update balls
+  // Update balls (with 60fps position interpolation)
   const seenBalls = new Set();
   for (const b of frame.balls || []) {
     seenBalls.add(b.id);
     let mesh = ballMeshes.get(b.id);
+    let freshlyShown = false;
     if (!mesh) {
       mesh = new THREE.Mesh(b.material === 'plumbum' ? pbGeo : stoneGeo, b.material === 'plumbum' ? pbMat : stoneMat);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
+      mesh.userData.prevPos = new THREE.Vector3();
+      mesh.userData.targetPos = new THREE.Vector3();
       scene.add(mesh);
       ballMeshes.set(b.id, mesh);
+      freshlyShown = true;
+    } else if (!mesh.visible) {
+      freshlyShown = true;
     }
-    mesh.position.set(b.pos.x, b.pos.z + 0.35, -b.pos.y);
+    const nx = b.pos.x;
+    const ny = b.pos.z + 0.35;
+    const nz = -b.pos.y;
+    if (freshlyShown || snapImmediate) {
+      mesh.position.set(nx, ny, nz);
+      mesh.userData.prevPos.set(nx, ny, nz);
+      mesh.userData.targetPos.set(nx, ny, nz);
+    } else {
+      mesh.userData.prevPos.copy(mesh.position);
+      mesh.userData.targetPos.set(nx, ny, nz);
+    }
     mesh.visible = true;
   }
   for (const [id, mesh] of ballMeshes.entries()) {
@@ -2631,29 +2892,310 @@ const sfx = window.SlingoAudio ? new window.SlingoAudio() : null;
 if (sfx) {
   sfx.bindUI(document.getElementById('btnSfx'), document.getElementById('volSfx'));
 }
-const playerCtrl = window.SlingoPlayerController ? new window.SlingoPlayerController() : null;
+const playerCtrl = window.SlingoPlayerController ? new window.SlingoPlayerController({
+  onCameraModeChange(cm) {
+    setViewMode(cm === 'follow' ? 'combat' : 'spectator', { fromPlayerCtrl: true, skipAutoSpawn: true });
+  },
+  onPlayerChange(info) {
+    if (info && info.playerId) {
+      setViewMode('combat', { skipAutoSpawn: true });
+    } else if (viewMode === 'combat') {
+      setViewMode('spectator', { skipAutoSpawn: true });
+    }
+  },
+}) : null;
 if (playerCtrl) {
   playerCtrl.mountHUD(document.getElementById('dropZone'));
 }
+resize();
 
 const _chaseCamPos = new THREE.Vector3();
 const _chaseTarget = new THREE.Vector3();
+const _projVec = new THREE.Vector3();
+
+function renderCombatRadar(frame, mine) {
+  if (viewMode !== 'combat') return;
+  const ctx = radarCtx;
+  const size = radarCanvas.width;
+  ctx.clearRect(0, 0, size, size);
+
+  const half = (frame && frame.arena_half_size) || currentArenaHalf || 260;
+  const pad = 8;
+  const inner = size - pad * 2;
+  const toR = (wx, wy) => ({
+    x: pad + ((wx + half) / (2 * half)) * inner,
+    y: pad + ((half - wy) / (2 * half)) * inner,
+  });
+
+  // Subtle radar grid
+  ctx.strokeStyle = 'rgba(51, 65, 85, 0.55)';
+  ctx.lineWidth = 1;
+  for (let i = 1; i < 4; i++) {
+    const p = pad + (inner * i) / 4;
+    ctx.beginPath();
+    ctx.moveTo(p, pad); ctx.lineTo(p, size - pad);
+    ctx.moveTo(pad, p); ctx.lineTo(size - pad, p);
+    ctx.stroke();
+  }
+
+  // Terrain obstacles (lava & water pools)
+  const obstacles = (frame && frame.terrain && frame.terrain.obstacles) || [];
+  for (const ob of obstacles) {
+    const c = toR(ob.x, ob.y);
+    const r = Math.max(2.5, (ob.radius / (2 * half)) * inner);
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = ob.kind === 'lava' ? 'rgba(249, 115, 22, 0.55)' : 'rgba(56, 189, 248, 0.4)';
+    ctx.fill();
+  }
+
+  // Energy packs (green diamonds)
+  for (const ep of (frame && frame.energy_packs) || []) {
+    const p = toR(ep.pos.x, ep.pos.y);
+    ctx.fillStyle = '#34d399';
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y - 3);
+    ctx.lineTo(p.x + 3, p.y);
+    ctx.lineTo(p.x, p.y + 3);
+    ctx.lineTo(p.x - 3, p.y);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Airborne projectiles
+  for (const b of (frame && frame.balls) || []) {
+    if (!b.in_flight) continue;
+    const p = toR(b.pos.x, b.pos.y);
+    ctx.fillStyle = b.material === 'plumbum' ? '#38bdf8' : '#fde047';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Player FOV cone & aim ray
+  if (mine && mine.alive) {
+    const mp = toR(mine.pos.x, mine.pos.y);
+    const lookDeg = (playerCtrl ? playerCtrl.aimDir : mine.aim_direction) || 0;
+    const lookRad = (-lookDeg * Math.PI) / 180 - combatYawOffset;
+    const fovHalf = (camera.fov * Math.PI) / 360;
+    const coneLen = 46;
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+    ctx.beginPath();
+    ctx.moveTo(mp.x, mp.y);
+    ctx.arc(mp.x, mp.y, coneLen, lookRad - fovHalf, lookRad + fovHalf);
+    ctx.closePath();
+    ctx.fill();
+
+    // Turret aim direction line
+    const aimRad = (-lookDeg * Math.PI) / 180;
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.75)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(mp.x, mp.y);
+    ctx.lineTo(mp.x + Math.cos(aimRad) * 34, mp.y + Math.sin(aimRad) * 34);
+    ctx.stroke();
+  }
+
+  // Catapults
+  const lockedName = (playerCtrl && playerCtrl.lockedSolution && playerCtrl.lockedSolution.target)
+    ? playerCtrl.lockedSolution.target.name
+    : '';
+  for (const c of (frame && frame.catapults) || []) {
+    const p = toR(c.pos.x, c.pos.y);
+    const isMe = mine && c.name === mine.name;
+    if (isMe) {
+      const hRad = (-c.direction * Math.PI) / 180;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(hRad);
+      ctx.fillStyle = '#38bdf8';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(6, 0);
+      ctx.lineTo(-4.5, -4);
+      ctx.lineTo(-2.5, 0);
+      ctx.lineTo(-4.5, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    } else if (c.alive) {
+      const color = BOT_HEX[getBotIdx(c.name) % BOT_HEX.length];
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      if (c.name === lockedName) {
+        ctx.strokeStyle = '#22c55e';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 6.5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    } else {
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.5)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(p.x - 2.5, p.y - 2.5); ctx.lineTo(p.x + 2.5, p.y + 2.5);
+      ctx.moveTo(p.x + 2.5, p.y - 2.5); ctx.lineTo(p.x - 2.5, p.y + 2.5);
+      ctx.stroke();
+    }
+  }
+
+  // Cardinal labels
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.75)';
+  ctx.font = 'bold 9px ui-monospace, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('N', size / 2, 6);
+  ctx.fillText('S', size / 2, size - 5);
+  ctx.fillText('W', 6, size / 2);
+  ctx.fillText('E', size - 6, size / 2);
+}
+
+function renderCombatOverlay(frame, mine) {
+  const w = sceneRoot.clientWidth;
+  const h = Math.max(1, sceneRoot.clientHeight);
+  combatHudCtx.clearRect(0, 0, w, h);
+  if (viewMode !== 'combat' || !frame || !mine || !mine.alive) return;
+
+  const ctx = combatHudCtx;
+  const lockedName = (playerCtrl && playerCtrl.lockedSolution && playerCtrl.lockedSolution.target)
+    ? playerCtrl.lockedSolution.target.name
+    : '';
+  const margin = 34;
+
+  for (const c of frame.catapults || []) {
+    if (!c.alive || c.name === mine.name) continue;
+    const dist = Math.hypot(c.pos.x - mine.pos.x, c.pos.y - mine.pos.y);
+    const color = BOT_HEX[getBotIdx(c.name) % BOT_HEX.length];
+
+    _projVec.set(c.pos.x, c.pos.z + 2.4, -c.pos.y);
+    _projVec.project(camera);
+    const behind = _projVec.z > 1.0;
+    let sx = (_projVec.x * 0.5 + 0.5) * w;
+    let sy = (-_projVec.y * 0.5 + 0.5) * h;
+
+    const inView = !behind && sx >= margin && sx <= w - margin && sy >= margin && sy <= h - margin;
+    if (inView) {
+      // Draw crisp combat lock bracket for auto-locked target
+      if (c.name === lockedName) {
+        const b = 18;
+        const arm = 6;
+        ctx.strokeStyle = '#22c55e';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(sx - b, sy - b + arm); ctx.lineTo(sx - b, sy - b); ctx.lineTo(sx - b + arm, sy - b);
+        ctx.moveTo(sx + b - arm, sy - b); ctx.lineTo(sx + b, sy - b); ctx.lineTo(sx + b, sy - b + arm);
+        ctx.moveTo(sx - b, sy + b - arm); ctx.lineTo(sx - b, sy + b); ctx.lineTo(sx - b + arm, sy + b);
+        ctx.moveTo(sx + b - arm, sy + b); ctx.lineTo(sx + b, sy + b); ctx.lineTo(sx + b, sy + b - arm);
+        ctx.stroke();
+
+        ctx.fillStyle = '#4ade80';
+        ctx.font = 'bold 11px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`LOCKED · ${Math.round(dist)}m`, sx, sy + b + 14);
+      }
+      continue;
+    }
+
+    // Off-screen enemy directional chevron pinned to viewport edge
+    let dx = sx - w * 0.5;
+    let dy = sy - h * 0.5;
+    if (behind) {
+      dx = -dx;
+      dy = -dy;
+    }
+    const ang = Math.atan2(dy, dx);
+    const cosA = Math.cos(ang);
+    const sinA = Math.sin(ang);
+    const maxRx = w * 0.5 - margin;
+    const maxRy = h * 0.5 - margin;
+    const scale = Math.min(
+      Math.abs(cosA) > 0.001 ? maxRx / Math.abs(cosA) : 1e9,
+      Math.abs(sinA) > 0.001 ? maxRy / Math.abs(sinA) : 1e9
+    );
+    const ex = w * 0.5 + cosA * scale;
+    const ey = h * 0.5 + sinA * scale;
+
+    ctx.save();
+    ctx.translate(ex, ey);
+    ctx.rotate(ang);
+    ctx.fillStyle = color;
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(11, 0);
+    ctx.lineTo(-6, -6.5);
+    ctx.lineTo(-3, 0);
+    ctx.lineTo(-6, 6.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Compact distance label inset slightly from edge
+    const lx = ex - cosA * 22;
+    const ly = ey - sinA * 18;
+    ctx.font = 'bold 10px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const tag = `${c.name} ${Math.round(dist)}m`;
+    const tw = ctx.measureText(tag).width + 8;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.fillRect(lx - tw / 2, ly - 8, tw, 16);
+    ctx.fillStyle = color;
+    ctx.fillText(tag, lx, ly);
+  }
+}
+
+function interpolateEntities(now) {
+  const dur = Math.max(16, interpDurationMs);
+  const t = Math.max(0, Math.min(1, (now - interpStartAt) / dur));
+  for (const obj of catapultMeshes.values()) {
+    if (!obj.hasPose) continue;
+    obj.root.position.lerpVectors(obj.prevPos, obj.targetPos, t);
+    obj.chassis.rotation.y = lerpAngleRad(obj.prevDir, obj.targetDir, t);
+    obj.turretYaw.rotation.y = lerpAngleRad(obj.prevAimDir, obj.targetAimDir, t);
+    obj.barrelPitch.rotation.z = obj.prevAimElev + (obj.targetAimElev - obj.prevAimElev) * t;
+  }
+  for (const mesh of ballMeshes.values()) {
+    if (!mesh.visible || !mesh.userData.prevPos) continue;
+    mesh.position.lerpVectors(mesh.userData.prevPos, mesh.userData.targetPos, t);
+  }
+}
+
 function updatePlayerVisuals3D(frame) {
   for (const child of [...aimPreviewGroup.children]) {
     if (child.geometry) child.geometry.dispose();
     if (child.material) child.material.dispose();
     aimPreviewGroup.remove(child);
   }
-  if (!playerCtrl || !frame) return;
+  if (!playerCtrl || !frame) {
+    renderCombatRadar(frame, null);
+    renderCombatOverlay(frame, null);
+    return;
+  }
   const mine = playerCtrl.getMyCatapult(frame);
-  if (!mine || !mine.alive) return;
+  if (!mine || !mine.alive) {
+    renderCombatRadar(frame, mine);
+    renderCombatOverlay(frame, mine);
+    return;
+  }
+
+  // Use smoothly interpolated 60fps 3D position so vehicle, halo & combat camera glide in lockstep
+  const myObj = catapultMeshes.get(mine.name);
+  const mx = myObj ? myObj.root.position.x : mine.pos.x;
+  const my = myObj ? myObj.root.position.y : mine.pos.z;
+  const mz = myObj ? myObj.root.position.z : -mine.pos.y;
 
   // Cyan selection ring under player catapult
   const haloGeo = new THREE.RingGeometry(2.6, 3.3, 32);
   haloGeo.rotateX(-Math.PI / 2);
   const haloMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
   const halo = new THREE.Mesh(haloGeo, haloMat);
-  halo.position.set(mine.pos.x, mine.pos.z + 0.18, -mine.pos.y);
+  halo.position.set(mx, my + 0.18, mz);
   aimPreviewGroup.add(halo);
 
   // Predicted ballistic trajectory arc & landing ring
@@ -2681,23 +3223,27 @@ function updatePlayerVisuals3D(frame) {
     aimPreviewGroup.add(landMesh);
   }
 
-  // Smooth third-person chase camera
-  if (playerCtrl.cameraMode === 'follow') {
-    const dirRad = (mine.direction * Math.PI) / 180;
-    const dist = 26;
-    const height = 14;
+  // Combat Mode: wide-FOV elevated over-the-shoulder battlefield camera aligned with turret aim
+  if (viewMode === 'combat' || playerCtrl.cameraMode === 'follow') {
+    const aimDeg = Number.isFinite(playerCtrl.aimDir) ? playerCtrl.aimDir : mine.aim_direction;
+    const dirRad = (aimDeg * Math.PI) / 180 + combatYawOffset;
+    const dist = combatDist;
+    const height = Math.max(9.5, dist * (0.56 + combatPitchOffset * 0.45) + 4.0);
+    const lookAhead = Math.max(16, dist * 0.85);
     _chaseCamPos.set(
-      mine.pos.x - Math.cos(dirRad) * dist,
-      mine.pos.z + height,
-      -(mine.pos.y - Math.sin(dirRad) * dist)
+      mx - Math.cos(dirRad) * dist,
+      my + height,
+      mz + Math.sin(dirRad) * dist
     );
     _chaseTarget.set(
-      mine.pos.x + Math.cos(dirRad) * 8,
-      mine.pos.z + 2.2,
-      -(mine.pos.y + Math.sin(dirRad) * 8)
+      mx + Math.cos(dirRad) * lookAhead,
+      my + 2.4,
+      mz - Math.sin(dirRad) * lookAhead
     );
     camCtrl.setChasePose(_chaseCamPos, _chaseTarget);
   }
+
+  renderCombatRadar(frame, mine);
 }
 
 const _audioPos = new THREE.Vector3();
@@ -2740,8 +3286,23 @@ function animate(now) {
   }
 
   const frame = frames[curIdx] || null;
-  if (playerCtrl && frame && followLive) {
-    playerCtrl.onFrame(frame);
+  const frameChanged = !!(frame && curIdx !== lastRenderedIdx);
+  if (frameChanged) {
+    const jumped = lastRenderedIdx < 0 || Math.abs(curIdx - lastRenderedIdx) > 1;
+    syncScene(frame, jumped);
+    renderSidebar(frame);
+    interpStartAt = now;
+    if (followLive) {
+      interpDurationMs = Math.max(24, Math.min(240, estLiveTickMs));
+    } else {
+      const speed = parseFloat(selSpeed.value) || 1;
+      const baseMs = ((frame && frame.tick_dt) ? frame.tick_dt : 0.1) * 1000;
+      interpDurationMs = Math.max(16, baseMs / speed);
+    }
+    if (playerCtrl && followLive) {
+      playerCtrl.onFrame(frame);
+    }
+    lastRenderedIdx = curIdx;
   }
   if (sfx) {
     const activePlay = playing || followLive;
@@ -2756,11 +3317,7 @@ function animate(now) {
       sfx.setWindSpeed(0);
     }
   }
-  if (frame && (curIdx !== lastRenderedIdx || followLive)) {
-    syncScene(frame);
-    renderSidebar(frame);
-    lastRenderedIdx = curIdx;
-  }
+  interpolateEntities(now);
   const elapsedSec = now * 0.001;
   for (const u of poolUniforms) {
     u.uTime.value = elapsedSec;
@@ -2770,9 +3327,16 @@ function animate(now) {
       mesh.rotation.y = now * 0.002;
     }
   }
+  // Smooth FOV transition (wide 62° in Combat Mode, 48° in Spectator Mode)
+  const targetFov = viewMode === 'combat' ? 62 : 48;
+  if (Math.abs(camera.fov - targetFov) > 0.05) {
+    camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-8 * dt));
+    camera.updateProjectionMatrix();
+  }
   updatePlayerVisuals3D(frame);
   camCtrl.update(dt);
   renderer.render(scene, camera);
+  renderCombatOverlay(frame, playerCtrl && frame ? playerCtrl.getMyCatapult(frame) : null);
 }
 
 connectSSE();
