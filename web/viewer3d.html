@@ -2108,14 +2108,14 @@ function fillRoundRect(g, x, y, w, h, r) {
   g.closePath();
 }
 
-function drawLabelCanvas(c, name, hexColor, ammoText, ammoEmpty, life, maxLife, alive) {
+function drawLabelCanvas(c, name, hexColor, life, maxLife, alive) {
   const g = c.getContext('2d');
   g.clearRect(0, 0, c.width, c.height);
 
-  // Rounded HUD card background
-  const pad = 6;
-  fillRoundRect(g, pad, pad, c.width - pad * 2, c.height - pad * 2, 14);
-  g.fillStyle = 'rgba(15, 23, 42, 0.88)';
+  // Compact rounded HUD card background (name + HP only; ammo is shown directly on vehicle body)
+  const pad = 5;
+  fillRoundRect(g, pad, pad, c.width - pad * 2, c.height - pad * 2, 12);
+  g.fillStyle = 'rgba(15, 23, 42, 0.86)';
   g.fill();
   g.strokeStyle = alive ? hexColor : '#7f1d1d';
   g.lineWidth = 3;
@@ -2123,21 +2123,21 @@ function drawLabelCanvas(c, name, hexColor, ammoText, ammoEmpty, life, maxLife, 
 
   // Bot name
   g.fillStyle = alive ? '#f8fafc' : '#94a3b8';
-  g.font = 'bold 24px ui-monospace, SFMono-Regular, Menlo, monospace';
+  g.font = 'bold 22px ui-monospace, SFMono-Regular, Menlo, monospace';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText(name, c.width / 2, 26);
+  g.fillText(name, c.width / 2, 23);
 
   // Health bar track
   const hpMax = Math.max(1, maxLife || 100);
   const hpCur = Math.max(0, alive ? (life || 0) : 0);
   const hpPct = Math.max(0, Math.min(1, hpCur / hpMax));
-  const barX = 20;
-  const barY = 44;
-  const barW = c.width - 40;
+  const barX = 16;
+  const barY = 40;
+  const barW = c.width - 32;
   const barH = 22;
 
-  fillRoundRect(g, barX, barY, barW, barH, 7);
+  fillRoundRect(g, barX, barY, barW, barH, 6);
   g.fillStyle = '#0f172a';
   g.fill();
   g.strokeStyle = '#334155';
@@ -2148,41 +2148,96 @@ function drawLabelCanvas(c, name, hexColor, ammoText, ammoEmpty, life, maxLife, 
   if (hpPct > 0) {
     const fillW = Math.max(6, (barW - 4) * hpPct);
     const barColor = hpPct > 0.5 ? '#22c55e' : (hpPct > 0.25 ? '#f59e0b' : '#ef4444');
-    fillRoundRect(g, barX + 2, barY + 2, fillW, barH - 4, 5);
+    fillRoundRect(g, barX + 2, barY + 2, fillW, barH - 4, 4);
     g.fillStyle = barColor;
     g.fill();
 
     // Subtle top gloss highlight
-    fillRoundRect(g, barX + 2, barY + 2, fillW, (barH - 4) * 0.45, 4);
+    fillRoundRect(g, barX + 2, barY + 2, fillW, (barH - 4) * 0.45, 3);
     g.fillStyle = 'rgba(255, 255, 255, 0.22)';
     g.fill();
   }
 
   // Health numeric overlay
   g.fillStyle = '#ffffff';
-  g.font = 'bold 15px ui-monospace, SFMono-Regular, Menlo, monospace';
+  g.font = 'bold 14px ui-monospace, SFMono-Regular, Menlo, monospace';
   g.fillText(alive ? `HP ${hpCur}/${hpMax}` : 'DESTROYED', c.width / 2, barY + barH / 2 + 1);
-
-  // Ammo status line
-  g.fillStyle = ammoEmpty ? '#f87171' : '#93c5fd';
-  g.font = 'bold 18px ui-monospace, SFMono-Regular, Menlo, monospace';
-  g.fillText(ammoText, c.width / 2, 86);
 }
 
 function createNameSprite(name, hexColor) {
   const c = document.createElement('canvas');
-  c.width = 280;
-  c.height = 104;
-  drawLabelCanvas(c, name, hexColor, '铅0 石0', false, 100, 100, true);
+  c.width = 260;
+  c.height = 74;
+  drawLabelCanvas(c, name, hexColor, 100, 100, true);
 
   const tex = new THREE.CanvasTexture(c);
   tex.needsUpdate = true;
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(6.8, 2.55, 1);
-  sprite.position.set(0, 5.1, 0);
+  sprite.scale.set(6.2, 1.76, 1);
+  sprite.position.set(0, 4.95, 0);
   sprite.renderOrder = 10;
   return { sprite, mat, canvas: c, tex, hexColor };
+}
+
+function drawHullAmmoCanvas(c, pbCount, stoneCount, loaded, loadedMat) {
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, c.width, c.height);
+
+  // Dark armored plate background
+  fillRoundRect(g, 3, 3, c.width - 6, c.height - 6, 10);
+  g.fillStyle = 'rgba(15, 23, 42, 0.94)';
+  g.fill();
+  const empty = (pbCount + stoneCount + (loaded ? 1 : 0)) === 0;
+  g.strokeStyle = empty ? '#ef4444' : '#38bdf8';
+  g.lineWidth = 4;
+  g.stroke();
+
+  // Left half: Lead (Plumbum) ball icon + count
+  g.beginPath();
+  g.arc(34, 48, 15, 0, Math.PI * 2);
+  g.fillStyle = pbCount > 0 ? '#38bdf8' : '#334155';
+  g.fill();
+  g.strokeStyle = '#bae6fd';
+  g.lineWidth = 2;
+  g.stroke();
+
+  g.textBaseline = 'middle';
+  g.textAlign = 'left';
+  g.fillStyle = pbCount > 0 ? '#7dd3fc' : '#64748b';
+  g.font = 'bold 34px ui-monospace, SFMono-Regular, Menlo, monospace';
+  g.fillText(`铅${pbCount}`, 56, 50);
+
+  // Center divider
+  g.strokeStyle = '#334155';
+  g.lineWidth = 2;
+  g.beginPath();
+  g.moveTo(132, 16);
+  g.lineTo(132, 80);
+  g.stroke();
+
+  // Right half: Stone ball icon + count
+  g.beginPath();
+  g.arc(158, 48, 15, 0, Math.PI * 2);
+  g.fillStyle = stoneCount > 0 ? '#f1f5f9' : '#334155';
+  g.fill();
+  g.strokeStyle = '#cbd5e1';
+  g.lineWidth = 2;
+  g.stroke();
+
+  g.fillStyle = stoneCount > 0 ? '#f8fafc' : '#64748b';
+  g.fillText(`石${stoneCount}`, 180, 50);
+
+  // Top-right chamber loaded indicator pill
+  if (loaded) {
+    fillRoundRect(g, 84, 4, 96, 18, 6);
+    g.fillStyle = loadedMat === 'plumbum' ? '#0284c7' : '#16a34a';
+    g.fill();
+    g.fillStyle = '#ffffff';
+    g.font = 'bold 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+    g.textAlign = 'center';
+    g.fillText(loadedMat === 'plumbum' ? '已装铅弹' : '已装石弹', 132, 14);
+  }
 }
 
 function getOrCreateCatapult(name) {
@@ -2271,6 +2326,52 @@ function getOrCreateCatapult(name) {
   const bustle = addPart(turretYaw, new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.82, 2.0), hullMat));
   bustle.position.set(-1.35, 0.52, 0);
 
+  // Diegetic 3D ammo racks mounted on left (lead) & right (stone) sides of the turret bustle
+  const rackFrameGeo = new THREE.BoxGeometry(1.55, 0.12, 0.44);
+  const rackPbGeo = new THREE.SphereGeometry(0.18, 10, 10);
+  const rackStoneGeo = new THREE.SphereGeometry(0.19, 10, 10);
+  const rackPbMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.55, metalness: 0.7, roughness: 0.22 });
+  const rackStoneMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, emissive: 0x94a3b8, emissiveIntensity: 0.25, roughness: 0.75 });
+  const pbSlots = [];
+  const stoneSlots = [];
+  const leftRackFrame = addPart(turretYaw, new THREE.Mesh(rackFrameGeo, darkMetalMat));
+  leftRackFrame.position.set(-1.35, 0.52, -1.24);
+  const rightRackFrame = addPart(turretYaw, new THREE.Mesh(rackFrameGeo, darkMetalMat));
+  rightRackFrame.position.set(-1.35, 0.52, 1.24);
+  for (let si = 0; si < 4; si++) {
+    const sx = -0.82 - si * 0.35;
+    const pbBall = new THREE.Mesh(rackPbGeo, rackPbMat);
+    pbBall.position.set(sx, 0.74, -1.24);
+    turretYaw.add(pbBall);
+    pbSlots.push(pbBall);
+
+    const stBall = new THREE.Mesh(rackStoneGeo, rackStoneMat);
+    stBall.position.set(sx, 0.75, 1.24);
+    turretYaw.add(stBall);
+    stoneSlots.push(stBall);
+  }
+
+  // Tilted hull-mounted ammo readout plate on rear-top of turret bustle (faces behind & up)
+  const ammoCanvas = document.createElement('canvas');
+  ammoCanvas.width = 264;
+  ammoCanvas.height = 96;
+  drawHullAmmoCanvas(ammoCanvas, 0, 0, false, '');
+  const ammoTex = new THREE.CanvasTexture(ammoCanvas);
+  ammoTex.needsUpdate = true;
+  const ammoPlateMat = new THREE.MeshBasicMaterial({ map: ammoTex, transparent: true });
+  const ammoPlate = new THREE.Mesh(new THREE.PlaneGeometry(2.15, 0.78), ammoPlateMat);
+  ammoPlate.rotation.order = 'YXZ';
+  ammoPlate.rotation.y = -Math.PI / 2;
+  ammoPlate.rotation.x = -0.72;
+  ammoPlate.position.set(-1.72, 1.18, 0);
+  turretYaw.add(ammoPlate);
+
+  // Chamber loaded glowing indicator orb on top of turret
+  const chamberMat = new THREE.MeshStandardMaterial({ color: 0x334155, emissive: 0x000000, emissiveIntensity: 0.8, roughness: 0.3 });
+  const chamberOrb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 12), chamberMat);
+  chamberOrb.position.set(0.35, 1.06, 0);
+  turretYaw.add(chamberOrb);
+
   // Commander cupola hatch + radio whip antenna
   const cupola = addPart(turretYaw, new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.54, 0.34, 12), darkMetalMat));
   cupola.position.set(-0.35, 1.1, -0.55);
@@ -2319,6 +2420,12 @@ function getOrCreateCatapult(name) {
     labelTex: label.tex,
     labelColor: label.hexColor,
     labelKey: '',
+    pbSlots,
+    stoneSlots,
+    chamberMat,
+    ammoCanvas,
+    ammoTex,
+    ammoKey: '',
     hasPose: false,
     prevPos: new THREE.Vector3(),
     targetPos: new THREE.Vector3(),
@@ -2817,13 +2924,32 @@ function syncScene(frame, snapImmediate) {
     }
     obj.bodyMat.color.setHex(c.alive ? 0x334155 : 0x451a1a);
     obj.labelMat.opacity = c.alive ? 1.0 : 0.45;
-    const totalAmmo = c.plumbum_count + c.stone_count + (c.loaded ? 1 : 0);
-    const ammoText = `铅${c.plumbum_count} 石${c.stone_count}${c.loaded ? '+1' : ''}`;
-    const labelKey = `${ammoText}|${c.life}/${c.max_life}|${c.alive}`;
+    const labelKey = `${c.life}/${c.max_life}|${c.alive}`;
     if (obj.labelKey !== labelKey) {
-      drawLabelCanvas(obj.labelCanvas, c.name, obj.labelColor, ammoText, totalAmmo === 0, c.life, c.max_life, c.alive);
+      drawLabelCanvas(obj.labelCanvas, c.name, obj.labelColor, c.life, c.max_life, c.alive);
       obj.labelTex.needsUpdate = true;
       obj.labelKey = labelKey;
+    }
+    // Update diegetic 3D ammo racks, chamber light & hull ammo plate on vehicle body
+    const ammoKey = `${c.plumbum_count}|${c.stone_count}|${c.loaded ? (c.loaded_material || 'stone') : ''}|${c.alive}`;
+    if (obj.ammoKey !== ammoKey) {
+      for (let si = 0; si < obj.pbSlots.length; si++) {
+        obj.pbSlots[si].visible = c.alive && si < c.plumbum_count;
+      }
+      for (let si = 0; si < obj.stoneSlots.length; si++) {
+        obj.stoneSlots[si].visible = c.alive && si < c.stone_count;
+      }
+      if (c.alive && c.loaded) {
+        const isPb = c.loaded_material === 'plumbum';
+        obj.chamberMat.color.setHex(isPb ? 0x38bdf8 : 0xf8fafc);
+        obj.chamberMat.emissive.setHex(isPb ? 0x0ea5e9 : 0x22c55e);
+      } else {
+        obj.chamberMat.color.setHex(0x334155);
+        obj.chamberMat.emissive.setHex(0x000000);
+      }
+      drawHullAmmoCanvas(obj.ammoCanvas, c.plumbum_count, c.stone_count, !!c.loaded, c.loaded_material || '');
+      obj.ammoTex.needsUpdate = true;
+      obj.ammoKey = ammoKey;
     }
   }
 
@@ -3398,7 +3524,7 @@ function animate(now) {
     } else {
       obj.labelSprite.position.y = 5.15 + (s - 0.8) * 1.4;
     }
-    obj.labelSprite.scale.set(6.8 * s, 2.55 * s, 1);
+    obj.labelSprite.scale.set(6.2 * s, 1.76 * s, 1);
   }
   renderer.render(scene, camera);
   renderCombatOverlay(frame, playerCtrl && frame ? playerCtrl.getMyCatapult(frame) : null);
