@@ -974,6 +974,17 @@ const camCtrl = (() => {
     followDist: 42,
     followYaw: 0,
     followPitch: -0.44,
+    chaseActive: false,
+    chaseAnchor: new THREE.Vector3(),
+    chaseDirRad: 0,
+    targetChaseDirRad: 0,
+    chaseDist: 32,
+    targetChaseDist: 32,
+    chaseHeight: 22,
+    targetChaseHeight: 22,
+    chaseLookAhead: 27,
+    targetChaseLookAhead: 27,
+    chaseInitialized: false,
     shakeTrauma: 0,
     keys: new Set(),
     drag: null, // { type: 'pan'|'look', pointerId, startX, startY, lastX, lastY, startPos, startYaw, startPitch, anchorWorld, planeY, moved }
@@ -1279,56 +1290,104 @@ const camCtrl = (() => {
       exitFollow();
     }
 
-    if (state.mode === 'follow' && state.followBot) {
+    if (state.chaseActive) {
+      // Rigid-anchor third-person camera: anchor is 100% locked to player tank position (zero screen-space pull-back/blur!),
+      // while orbit angle & zoom distance stay smoothly damped so only the surrounding world moves past the tank.
+      const kOrbit = 1 - Math.exp(-14.0 * dt);
+      if (!state.chaseInitialized) {
+        state.chaseDirRad = state.targetChaseDirRad;
+        state.chaseDist = state.targetChaseDist;
+        state.chaseHeight = state.targetChaseHeight;
+        state.chaseLookAhead = state.targetChaseLookAhead;
+        state.chaseInitialized = true;
+      } else {
+        state.chaseDirRad = lerpAngleRad(state.chaseDirRad, state.targetChaseDirRad, kOrbit);
+        state.chaseDist += (state.targetChaseDist - state.chaseDist) * kOrbit;
+        state.chaseHeight += (state.targetChaseHeight - state.chaseHeight) * kOrbit;
+        state.chaseLookAhead += (state.targetChaseLookAhead - state.chaseLookAhead) * kOrbit;
+      }
+      const ax = state.chaseAnchor.x;
+      const ay = state.chaseAnchor.y;
+      const az = state.chaseAnchor.z;
+      const cosD = Math.cos(state.chaseDirRad);
+      const sinD = Math.sin(state.chaseDirRad);
+      const camX = ax - cosD * state.chaseDist;
+      const camZ = az + sinD * state.chaseDist;
+      const groundY = sampleTerrainHeight(camX, camZ);
+      const camY = Math.max(groundY + MIN_CLEARANCE, ay + state.chaseHeight);
+      state.pos.set(camX, camY, camZ);
+      state.targetPos.copy(state.pos);
+
+      const lx = ax + cosD * state.chaseLookAhead;
+      const ly = ay + 2.4;
+      const lz = az - sinD * state.chaseLookAhead;
+      const dx = lx - camX;
+      const dy = ly - camY;
+      const dz = lz - camZ;
+      const horiz = Math.max(0.001, Math.hypot(dx, dz));
+      state.yaw = Math.atan2(-dx, -dz);
+      state.pitch = Math.max(TACTICAL_MIN_PITCH, Math.min(0.25, Math.atan2(dy, horiz)));
+      state.targetYaw = state.yaw;
+      state.targetPitch = state.pitch;
+      state.chaseActive = false;
+    } else if (state.mode === 'follow' && state.followBot) {
+      state.chaseInitialized = false;
       const botObj = catapultMeshes.get(state.followBot);
       if (botObj) {
+        const smoothRot = 1 - Math.exp(-13.0 * dt);
+        state.yaw += (normalizeAngleDelta(state.yaw, state.followYaw) - state.yaw) * smoothRot;
+        state.pitch += (state.followPitch - state.pitch) * smoothRot;
         const bp = botObj.root.position;
-        const horizDist = state.followDist * Math.cos(state.followPitch);
-        const vertOff = -state.followDist * Math.sin(state.followPitch);
-        state.targetPos.set(
-          bp.x + Math.sin(state.followYaw) * horizDist,
+        const horizDist = state.followDist * Math.cos(state.pitch);
+        const vertOff = -state.followDist * Math.sin(state.pitch);
+        state.pos.set(
+          bp.x + Math.sin(state.yaw) * horizDist,
           bp.y + 2.5 + vertOff,
-          bp.z + Math.cos(state.followYaw) * horizDist
+          bp.z + Math.cos(state.yaw) * horizDist
         );
-        state.targetYaw = normalizeAngleDelta(state.yaw, state.followYaw);
-        state.targetPitch = state.followPitch;
-        clampVec3ToArena(state.targetPos);
+        clampVec3ToArena(state.pos);
+        state.targetPos.copy(state.pos);
+        state.targetYaw = state.yaw;
+        state.targetPitch = state.pitch;
       }
-    } else if (hasMove) {
-      const groundY = sampleTerrainHeight(state.targetPos.x, state.targetPos.z);
-      const alt = Math.max(10, state.targetPos.y - groundY);
-      const boost = (state.keys.has('ShiftLeft') || state.keys.has('ShiftRight')) ? 2.2 : 1.0;
-      const speed = Math.max(42, alt * 0.95) * boost * dt;
+    } else {
+      state.chaseInitialized = false;
+      if (hasMove) {
+        const groundY = sampleTerrainHeight(state.targetPos.x, state.targetPos.z);
+        const alt = Math.max(10, state.targetPos.y - groundY);
+        const boost = (state.keys.has('ShiftLeft') || state.keys.has('ShiftRight')) ? 2.2 : 1.0;
+        const speed = Math.max(42, alt * 0.95) * boost * dt;
 
-      const forwardInput = (state.keys.has('KeyW') ? 1 : 0) - (state.keys.has('KeyS') ? 1 : 0);
-      const strafeInput = (state.keys.has('KeyD') ? 1 : 0) - (state.keys.has('KeyA') ? 1 : 0);
-      const vertInput = (state.keys.has('KeyE') ? 1 : 0) - (state.keys.has('KeyQ') ? 1 : 0);
+        const forwardInput = (state.keys.has('KeyW') ? 1 : 0) - (state.keys.has('KeyS') ? 1 : 0);
+        const strafeInput = (state.keys.has('KeyD') ? 1 : 0) - (state.keys.has('KeyA') ? 1 : 0);
+        const vertInput = (state.keys.has('KeyE') ? 1 : 0) - (state.keys.has('KeyQ') ? 1 : 0);
 
-      if (state.mode === 'fly') {
-        _fwd.set(
-          -Math.sin(state.targetYaw) * Math.cos(state.targetPitch),
-          Math.sin(state.targetPitch),
-          -Math.cos(state.targetYaw) * Math.cos(state.targetPitch)
-        ).normalize();
-      } else {
-        // Strictly horizontal flight in tactical mode
-        _fwd.set(-Math.sin(state.targetYaw), 0, -Math.cos(state.targetYaw)).normalize();
+        if (state.mode === 'fly') {
+          _fwd.set(
+            -Math.sin(state.targetYaw) * Math.cos(state.targetPitch),
+            Math.sin(state.targetPitch),
+            -Math.cos(state.targetYaw) * Math.cos(state.targetPitch)
+          ).normalize();
+        } else {
+          // Strictly horizontal flight in tactical mode
+          _fwd.set(-Math.sin(state.targetYaw), 0, -Math.cos(state.targetYaw)).normalize();
+        }
+        _right.set(Math.cos(state.targetYaw), 0, -Math.sin(state.targetYaw)).normalize();
+
+        if (forwardInput !== 0) state.targetPos.addScaledVector(_fwd, forwardInput * speed);
+        if (strafeInput !== 0) state.targetPos.addScaledVector(_right, strafeInput * speed);
+        if (vertInput !== 0) state.targetPos.y += vertInput * speed * 0.85;
+        clampTargets();
       }
-      _right.set(Math.cos(state.targetYaw), 0, -Math.sin(state.targetYaw)).normalize();
 
-      if (forwardInput !== 0) state.targetPos.addScaledVector(_fwd, forwardInput * speed);
-      if (strafeInput !== 0) state.targetPos.addScaledVector(_right, strafeInput * speed);
-      if (vertInput !== 0) state.targetPos.y += vertInput * speed * 0.85;
-      clampTargets();
+      // Smooth exponential damping (frame-rate independent) for free spectator camera
+      const smoothPos = 1 - Math.exp(-10.5 * dt);
+      const smoothRot = 1 - Math.exp(-13.0 * dt);
+      state.pos.lerp(state.targetPos, smoothPos);
+      clampVec3ToArena(state.pos);
+      state.yaw += (state.targetYaw - state.yaw) * smoothRot;
+      state.pitch += (state.targetPitch - state.pitch) * smoothRot;
     }
-
-    // Smooth exponential damping (frame-rate independent)
-    const smoothPos = 1 - Math.exp(-10.5 * dt);
-    const smoothRot = 1 - Math.exp(-13.0 * dt);
-    state.pos.lerp(state.targetPos, smoothPos);
-    clampVec3ToArena(state.pos); // Strictly prevent clipping underground mid-interpolation
-    state.yaw += (state.targetYaw - state.yaw) * smoothRot;
-    state.pitch += (state.targetPitch - state.pitch) * smoothRot;
 
     // Apply strictly horizon-locked pose (roll = 0) + subtle camera shake impulse
     camera.position.copy(state.pos);
@@ -1360,17 +1419,13 @@ const camCtrl = (() => {
     state.shakeTrauma = Math.min(1.0, state.shakeTrauma + amount);
   }
 
-  function setChasePose(camPos, lookTarget) {
-    state.targetPos.copy(camPos);
-    clampVec3ToArena(state.targetPos);
-    const dx = lookTarget.x - state.targetPos.x;
-    const dy = lookTarget.y - state.targetPos.y;
-    const dz = lookTarget.z - state.targetPos.z;
-    const horiz = Math.max(0.001, Math.hypot(dx, dz));
-    const yaw = Math.atan2(-dx, -dz);
-    const pitch = Math.max(TACTICAL_MIN_PITCH, Math.min(0.25, Math.atan2(dy, horiz)));
-    state.targetYaw = normalizeAngleDelta(state.yaw, yaw);
-    state.targetPitch = pitch;
+  function setRigidChase(ax, ay, az, dirRad, dist, height, lookAhead) {
+    state.chaseActive = true;
+    state.chaseAnchor.set(ax, ay, az);
+    state.targetChaseDirRad = dirRad;
+    state.targetChaseDist = dist;
+    state.targetChaseHeight = height;
+    state.targetChaseLookAhead = lookAhead;
   }
 
   return {
@@ -1381,7 +1436,7 @@ const camCtrl = (() => {
     followBot,
     exitFollow,
     flyToPreset,
-    setChasePose,
+    setRigidChase,
     addShake,
     update,
   };
@@ -3841,24 +3896,14 @@ function updatePlayerVisuals3D(frame, now) {
     aimVisuals.landMesh.visible = false;
   }
 
-  // Combat Mode: wide-FOV elevated over-the-shoulder battlefield camera aligned with turret aim
+  // Combat Mode: rigid-anchor over-the-shoulder camera — player tank stays 100% rock-steady on screen while the world glides past
   if (viewMode === 'combat' || playerCtrl.cameraMode === 'follow') {
     const aimDeg = Number.isFinite(playerCtrl.aimDir) ? playerCtrl.aimDir : mine.aim_direction;
     const dirRad = (aimDeg * Math.PI) / 180 + combatYawOffset;
     const dist = combatDist;
     const height = Math.max(9.5, dist * (0.56 + combatPitchOffset * 0.45) + 4.0);
     const lookAhead = Math.max(16, dist * 0.85);
-    _chaseCamPos.set(
-      mx - Math.cos(dirRad) * dist,
-      my + height,
-      mz + Math.sin(dirRad) * dist
-    );
-    _chaseTarget.set(
-      mx + Math.cos(dirRad) * lookAhead,
-      my + 2.4,
-      mz - Math.sin(dirRad) * lookAhead
-    );
-    camCtrl.setChasePose(_chaseCamPos, _chaseTarget);
+    camCtrl.setRigidChase(mx, my, mz, dirRad, dist, height, lookAhead);
   }
 
   renderCombatRadar(frame, mine);
@@ -4016,18 +4061,18 @@ function animate(now) {
   updatePlayerVisuals3D(latestFrame || frame, now);
   camCtrl.update(dt);
 
-  // Distance-adaptive compact nameplate scaling
+  // Distance-adaptive compact nameplate scaling (hide own tank billboard in Combat Mode for crisp, clutter-free view)
   const myBotName = (playerCtrl && playerCtrl.playerName) ? playerCtrl.playerName : '';
   for (const [bName, obj] of catapultMeshes.entries()) {
     if (!obj.labelSprite) continue;
-    const dCam = camera.position.distanceTo(obj.root.position);
-    let s = Math.max(0.75, Math.min(1.65, dCam / 110));
     if (viewMode === 'combat' && myBotName && bName === myBotName) {
-      s = Math.max(0.55, Math.min(0.78, dCam / 55));
-      obj.labelSprite.position.y = 4.65;
-    } else {
-      obj.labelSprite.position.y = 5.15 + (s - 0.8) * 1.4;
+      obj.labelSprite.visible = false;
+      continue;
     }
+    obj.labelSprite.visible = true;
+    const dCam = camera.position.distanceTo(obj.root.position);
+    const s = Math.max(0.75, Math.min(1.65, dCam / 110));
+    obj.labelSprite.position.y = 5.15 + (s - 0.8) * 1.4;
     obj.labelSprite.scale.set(5.0 * s, 1.18 * s, 1);
   }
 

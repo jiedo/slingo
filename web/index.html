@@ -1220,10 +1220,9 @@
 
     const myCata = playerCtrl ? playerCtrl.getMyCatapult(frame) : null;
     const myInterp = myCata ? interpCata(myCata) : null;
-    if (playerCtrl && playerCtrl.cameraMode === 'follow' && myCata && myCata.alive && myInterp) {
+    const isFollow = !!(playerCtrl && playerCtrl.cameraMode === 'follow' && myCata && myCata.alive && myInterp);
+    if (isFollow) {
       targetScale = (baseSize / (half * 2)) * 2.1;
-      targetCx = w / 2 - myInterp.x * targetScale;
-      targetCy = h / 2 + myInterp.y * targetScale;
     }
 
     if (!camInit) {
@@ -1231,8 +1230,14 @@
     } else {
       const kCam = 1 - Math.exp(-12 * dt);
       camScale += (targetScale - camScale) * kCam;
-      camCx += (targetCx - camCx) * kCam;
-      camCy += (targetCy - camCy) * kCam;
+      if (isFollow) {
+        // Rigidly lock player tank at screen center so only the world moves past it (zero pull-back jitter)
+        camCx = w / 2 - myInterp.x * camScale;
+        camCy = h / 2 + myInterp.y * camScale;
+      } else {
+        camCx += (targetCx - camCx) * kCam;
+        camCy += (targetCy - camCy) * kCam;
+      }
     }
     const scale = camScale;
     const cx = camCx;
