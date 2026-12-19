@@ -47,8 +47,9 @@
   /**
    * Simulates a projectile under exact Slingo physics (dt=0.1, g=9.8, airDrag=0.02, wind)
    * until it crosses horizontal distance targetDist along baseDirRad.
+   * When terrain is provided, also checks for intermediate hill collisions before targetDist.
    */
-  function simulateBallisticToDist(mx, my, mz, dirDeg, elevDeg, speed, wind, targetDist, baseDirRad) {
+  function simulateBallisticToDist(mx, my, mz, dirDeg, elevDeg, speed, wind, targetDist, baseDirRad, terrain, halfSize) {
     const dirRad = (dirDeg * Math.PI) / 180;
     const elevRad = (elevDeg * Math.PI) / 180;
     const cosE = Math.cos(elevRad);
@@ -79,75 +80,163 @@
         const frac = (targetDist - prevAlong) / Math.max(1e-5, along - prevAlong);
         return {
           reached: true,
+          blocked: false,
           zAtDist: prevZ + (z - prevZ) * frac,
           lateralErr: prevLat + (lat - prevLat) * frac,
           time: prevT + (t - prevT) * frac,
         };
       }
+      if (terrain && along < targetDist - 2.0) {
+        const groundZ = sampleTerrainHeight(terrain, halfSize, x, y);
+        if (z <= groundZ + 0.15) {
+          return { reached: false, blocked: true, zAtDist: -999, lateralErr: lat, time: t };
+        }
+      }
       prevAlong = along; prevZ = z; prevLat = lat; prevT = t;
       if (z < mz - 60) break;
     }
-    return { reached: false, zAtDist: -999, lateralErr: prevLat, time: prevT };
+    return { reached: false, blocked: false, zAtDist: -999, lateralErr: prevLat, time: prevT };
+  }
+
+  /**
+   * Computes the preferred high launch speed for auto-aim: favors MAX_FIRE_SPEED (75 m/s)
+   * for minimal flight time, while gently respecting low-energy situations to avoid misfires.
+   */
+  function getPreferredAutoAimSpeed(mine, preferredAmmo) {
+    if (!mine || typeof mine.energy !== 'number') return MAX_FIRE_SPEED;
+    let mat = preferredAmmo || 'stone';
+    let reloadCost = 0;
+    if (mine.loaded) {
+      mat = mine.loaded_material || mat;
+    } else {
+      const hasPlumbum = (mine.plumbum_count || 0) > 0;
+      const hasStone = (mine.stone_count || 0) > 0;
+      if (mat === 'plumbum' && !hasPlumbum && hasStone) mat = 'stone';
+      else if (mat !== 'plumbum' && !hasStone && hasPlumbum) mat = 'plumbum';
+      reloadCost = mat === 'plumbum' ? 5 : 2;
+    }
+    const weight = mat === 'plumbum' ? 25 : 10;
+    const availEnergy = mine.energy - reloadCost;
+    if (availEnergy <= 0) return MAX_FIRE_SPEED;
+    const affordable = Math.floor(availEnergy / (weight * 0.015));
+    if (affordable >= MAX_FIRE_SPEED) return MAX_FIRE_SPEED;
+    return clamp(affordable, MIN_FIRE_SPEED, MAX_FIRE_SPEED);
   }
 
   /**
    * Solves exact (aim_direction, aim_elevation, fire_speed) to hit a moving target with wind compensation.
+   * Strongly prefers high-velocity, low-arc trajectories to minimize projectile flight time so moving
+   * targets have much less time to evade, while automatically raising arc if terrain blocks a flat shot.
    */
-  function solveBallisticShot(mine, target, wind, terrain, halfSize) {
+  function solveBallisticShot(mine, target, wind, terrain, halfSize, preferredAmmo) {
     const mx = mine.pos.x, my = mine.pos.y, mz = mine.pos.z;
     const tvx = (target.speed && target.speed.x) || 0;
     const tvy = (target.speed && target.speed.y) || 0;
     const half = halfSize || 260;
 
-    let estTime = Math.hypot(target.pos.x - mx, target.pos.y - my) / 42;
+    const highSpeed = getPreferredAutoAimSpeed(mine, preferredAmmo);
+    let estTime = Math.hypot(target.pos.x - mx, target.pos.y - my) / Math.max(45, highSpeed * 0.9);
     let aimX = target.pos.x, aimY = target.pos.y, aimZ = target.pos.z;
-    let bestDir = 0, bestElev = 30, bestSpeed = 45, inRange = false, dist = 0;
+    let bestDir = 0, bestElev = 20, bestSpeed = highSpeed, inRange = false, dist = 0;
 
-    for (let leadPass = 0; leadPass < 2; leadPass++) {
-      const leadT = Math.min(2.6, estTime * 0.82);
+    const binarySearchSpeed = (baseDirDeg, elev, maxSpd, targetZ, distNow, baseDirRad) => {
+      let lo = MIN_FIRE_SPEED, hi = maxSpd;
+      let sim = simulateBallisticToDist(mx, my, mz, baseDirDeg, elev, hi, wind, distNow, baseDirRad, terrain, half);
+      if (!sim.reached || sim.zAtDist < targetZ) {
+        return { ok: false, speed: hi, sim };
+      }
+      for (let iter = 0; iter < 12; iter++) {
+        const mid = (lo + hi) * 0.5;
+        const s = simulateBallisticToDist(mx, my, mz, baseDirDeg, elev, mid, wind, distNow, baseDirRad, terrain, half);
+        if (s.reached && s.zAtDist >= targetZ) {
+          hi = mid;
+          sim = s;
+        } else {
+          lo = mid;
+        }
+      }
+      return { ok: true, speed: hi, sim };
+    };
+
+    for (let leadPass = 0; leadPass < 3; leadPass++) {
+      const leadT = Math.min(2.6, estTime * 0.88);
       aimX = clamp(target.pos.x + tvx * leadT, -half * 0.96, half * 0.96);
       aimY = clamp(target.pos.y + tvy * leadT, -half * 0.96, half * 0.96);
       aimZ = terrain ? sampleTerrainHeight(terrain, half, aimX, aimY) : target.pos.z;
 
       const dx = aimX - mx, dy = aimY - my;
       dist = Math.max(2.0, Math.hypot(dx, dy));
-      const dz = (aimZ + 0.85) - (mz + 1.0);
+      const targetZ = aimZ + 0.85;
       const baseDirRad = Math.atan2(dy, dx);
       const baseDirDeg = normDeg((baseDirRad * 180) / Math.PI);
 
-      // Choose elevation: flatter & faster up close, higher arc at long distance / uphill
-      const slopeDeg = (Math.atan2(Math.max(0, dz), Math.max(8, dist)) * 180) / Math.PI;
-      bestElev = clamp(15 + dist * 0.14 + slopeDeg * 0.85, 14, 48);
+      const minElev = 0.0;
+      const maxLowArcElev = 44.0;
+      let sim = null;
 
-      // Binary search speed in [14, 75]
-      let lo = 14, hi = MAX_FIRE_SPEED;
-      const targetZ = aimZ + 0.85;
-      let sim = simulateBallisticToDist(mx, my, mz, baseDirDeg, bestElev, hi, wind, dist, baseDirRad);
-      if (!sim.reached || sim.zAtDist < targetZ - 1.5) {
-        // Try higher optimal range angle (43 deg) before declaring out of range
-        bestElev = 43;
-        sim = simulateBallisticToDist(mx, my, mz, baseDirDeg, bestElev, hi, wind, dist, baseDirRad);
-        inRange = sim.reached && sim.zAtDist >= targetZ - 2.0;
-        bestSpeed = hi;
-      } else {
+      // 1. Try flattest trajectory at highSpeed (fastest arrival)
+      const simMin = simulateBallisticToDist(mx, my, mz, baseDirDeg, minElev, highSpeed, wind, dist, baseDirRad, terrain, half);
+      const simMax = simulateBallisticToDist(mx, my, mz, baseDirDeg, maxLowArcElev, highSpeed, wind, dist, baseDirRad, terrain, half);
+
+      if (simMin.reached && simMin.zAtDist >= targetZ) {
+        // Close downhill shot: even at 0 deg, highSpeed overshoots vertically; reduce speed at 0 deg
+        bestElev = minElev;
+        const solved = binarySearchSpeed(baseDirDeg, bestElev, highSpeed, targetZ, dist, baseDirRad);
+        bestSpeed = solved.speed;
+        sim = solved.sim;
         inRange = true;
-        for (let iter = 0; iter < 12; iter++) {
-          const mid = (lo + hi) * 0.5;
-          const s = simulateBallisticToDist(mx, my, mz, baseDirDeg, bestElev, mid, wind, dist, baseDirRad);
+      } else if (simMax.reached && simMax.zAtDist >= targetZ) {
+        // Binary search lowest elevation in [0, 44] at highSpeed that clears terrain and reaches targetZ
+        let loE = minElev, hiE = maxLowArcElev;
+        let hiSim = simMax;
+        for (let iter = 0; iter < 14; iter++) {
+          const midE = (loE + hiE) * 0.5;
+          const s = simulateBallisticToDist(mx, my, mz, baseDirDeg, midE, highSpeed, wind, dist, baseDirRad, terrain, half);
           if (s.reached && s.zAtDist >= targetZ) {
-            hi = mid;
-            sim = s;
+            hiE = midE;
+            hiSim = s;
           } else {
-            lo = mid;
+            loE = midE;
           }
         }
-        bestSpeed = hi;
+        bestElev = hiE;
+        bestSpeed = highSpeed;
+        sim = hiSim;
+        inRange = true;
+
+        // If an intermediate hill forced elevation high so highSpeed overshoots targetZ,
+        // step elevation slightly if needed and binary-search the highest speed that clears the hill and lands on target.
+        if (sim.zAtDist > targetZ + 1.5) {
+          let foundClear = false;
+          for (let tryE = hiE; tryE <= 68; tryE += 4) {
+            const solved = binarySearchSpeed(baseDirDeg, tryE, highSpeed, targetZ, dist, baseDirRad);
+            if (solved.ok && solved.sim.zAtDist <= targetZ + 1.8) {
+              bestElev = tryE;
+              bestSpeed = solved.speed;
+              sim = solved.sim;
+              foundClear = true;
+              break;
+            }
+          }
+          if (!foundClear) {
+            // Fallback: keep the clearing shot at reduced speed
+            const solved = binarySearchSpeed(baseDirDeg, bestElev, highSpeed, targetZ, dist, baseDirRad);
+            bestSpeed = solved.speed;
+            sim = solved.sim;
+          }
+        }
+      } else {
+        // Out of range at highSpeed (try full MAX_FIRE_SPEED at optimal 43 deg range angle)
+        bestElev = 43;
+        bestSpeed = MAX_FIRE_SPEED;
+        sim = simulateBallisticToDist(mx, my, mz, baseDirDeg, bestElev, MAX_FIRE_SPEED, wind, dist, baseDirRad, terrain, half);
+        inRange = sim.reached && sim.zAtDist >= targetZ - 2.0;
       }
 
       // Compensate wind lateral drift
-      const latDeg = (Math.atan2(sim.lateralErr, Math.max(4, dist)) * 180) / Math.PI;
+      const latDeg = (Math.atan2((sim && sim.lateralErr) || 0, Math.max(4, dist)) * 180) / Math.PI;
       bestDir = normDeg(baseDirDeg + latDeg);
-      estTime = sim.time || estTime;
+      estTime = (sim && sim.time) || estTime;
     }
 
     return {
@@ -383,7 +472,7 @@
         if (!sol.inRange) {
           this.flashStatus(`目标 ${sol.target.name} 超出射程 (${sol.dist.toFixed(0)}m)，请靠近后再射`, 2400);
         }
-        this.aimElev = clamp(sol.elev, 5, 85);
+        this.aimElev = clamp(sol.elev, 0, 85);
         this.lastFireSpeed = sol.speed;
         this.enqueueAction({
           name: 'fire',
@@ -532,7 +621,7 @@
         this.alive = !!mine.alive;
         if (!this.syncedAimFromServer) {
           this.aimDir = normDeg(mine.aim_direction || 0);
-          this.aimElev = clamp(mine.aim_elevation || 38, 5, 85);
+          this.aimElev = clamp(mine.aim_elevation || 38, 0, 85);
           this.syncedAimFromServer = true;
         }
       } else if (this.playerId) {
@@ -571,10 +660,10 @@
       }
 
       if (bestTarget) {
-        const sol = solveBallisticShot(mine, bestTarget, frame.wind, this.terrain, this.arenaHalf);
+        const sol = solveBallisticShot(mine, bestTarget, frame.wind, this.terrain, this.arenaHalf, this.preferredAmmo);
         this.lockedSolution = sol;
         // Keep HUD/trajectory preview synced with the auto-solved elevation & speed
-        this.aimElev = clamp(sol.elev, 5, 85);
+        this.aimElev = clamp(sol.elev, 0, 85);
         this.lastFireSpeed = sol.speed;
       } else {
         this.lockedSolution = null;
@@ -763,7 +852,7 @@
         this.leftForce = Math.round(leftF);
         this.rightForce = Math.round(rightF);
         this.aimDir = normDeg(this.aimDir + aimDirDelta);
-        this.aimElev = clamp(this.aimElev + aimElevDelta, 5, 85);
+        this.aimElev = clamp(this.aimElev + aimElevDelta, 0, 85);
 
         const forceZeroNow = this.leftForce === 0 && this.rightForce === 0;
         const payloadKey = `${this.leftForce},${this.rightForce},${Math.round(this.aimDir)},${Math.round(this.aimElev)}`;
