@@ -1001,6 +1001,43 @@
 
       const hud = document.createElement('div');
       hud.className = 'player-hud';
+      this._hudPointerDown = false;
+      this._lastHudHtml = '';
+
+      hud.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        if (e.target.closest('button[data-act]')) {
+          this._hudPointerDown = true;
+        }
+      });
+      const releaseHudPointer = () => {
+        if (!this._hudPointerDown) return;
+        this._hudPointerDown = false;
+        this._renderHUD();
+      };
+      hud.addEventListener('pointerup', releaseHudPointer);
+      hud.addEventListener('pointercancel', releaseHudPointer);
+      window.addEventListener('pointerup', releaseHudPointer);
+
+      hud.addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-act]');
+        if (!btn) return;
+        e.stopPropagation();
+        this._hudPointerDown = false;
+        const act = btn.getAttribute('data-act');
+        if (act === 'spawn') this.spawnPlayer();
+        else if (act === 'leave') this.leavePlayer();
+        else if (act === 'fire') this._fireLockedOrManual(true);
+        else if (act === 'scope') this.toggleScope();
+        else if (act === 'collapse') {
+          this.hudCollapsed = !this.hudCollapsed;
+          this._lastHudHtml = '';
+          this._renderHUD();
+        }
+        else if (act === 'camera') this.toggleCameraMode();
+        else if (act === 'drive') this.toggleDriveMode();
+        else if (act === 'ammo') this.toggleAmmoAndReload();
+      });
 
       dock.appendChild(scope);
       dock.appendChild(hud);
@@ -1312,7 +1349,8 @@
         : ((this.lastFireSpeed - MIN_FIRE_SPEED) / (MAX_FIRE_SPEED - MIN_FIRE_SPEED)) * 100;
 
       this._hudRoot.classList.toggle('collapsed', this.hudCollapsed);
-      this._hudRoot.innerHTML = `
+      if (this._hudPointerDown) return;
+      const nextHtml = `
         <div class="ph-head">
           <div class="ph-title">
             <span class="ph-dot ${gpConnected ? 'on' : ''}"></span>
@@ -1368,22 +1406,10 @@
           </div>
         </div>
       `;
-
-      this._hudRoot.querySelectorAll('button[data-act]').forEach((btn) => {
-        btn.onclick = () => {
-          const act = btn.getAttribute('data-act');
-          if (act === 'spawn') this.spawnPlayer();
-          else if (act === 'leave') this.leavePlayer();
-          else if (act === 'fire') {
-            this._fireLockedOrManual(true);
-          }
-          else if (act === 'scope') this.toggleScope();
-          else if (act === 'collapse') { this.hudCollapsed = !this.hudCollapsed; this._renderHUD(); }
-          else if (act === 'camera') this.toggleCameraMode();
-          else if (act === 'drive') this.toggleDriveMode();
-          else if (act === 'ammo') this.toggleAmmoAndReload();
-        };
-      });
+      if (nextHtml !== this._lastHudHtml) {
+        this._hudRoot.innerHTML = nextHtml;
+        this._lastHudHtml = nextHtml;
+      }
     }
   }
 
