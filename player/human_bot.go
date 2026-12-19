@@ -41,6 +41,7 @@ type InputPayload struct {
 	RightWheelForce *float64        `json:"right_wheel_force,omitempty"`
 	AimDirection    *float64        `json:"aim_direction,omitempty"`
 	AimElevation    *float64        `json:"aim_elevation,omitempty"`
+	TurretLocked    *bool           `json:"turret_locked,omitempty"`
 	PreferredAmmo   string          `json:"preferred_ammo,omitempty"`
 	Actions         []ActionRequest `json:"actions,omitempty"`
 }
@@ -60,6 +61,7 @@ type HumanBot struct {
 	desiredAimDir  float64
 	desiredAimElev float64
 	hasAimDesired  bool
+	turretLocked   bool
 
 	lastSentLeft    float64
 	lastSentRight   float64
@@ -80,6 +82,7 @@ func NewHumanBot(id, name string) *HumanBot {
 	return &HumanBot{
 		id:           id,
 		name:         name,
+		turretLocked: true,
 		preferredMat: ui.Stone,
 		notifyCh:     make(chan struct{}, 1),
 		stopCh:       make(chan struct{}),
@@ -129,6 +132,9 @@ func (b *HumanBot) ApplyInput(in InputPayload) {
 			b.desiredRight = clampFloat(*in.RightWheelForce, -core.MaxWheelForce, core.MaxWheelForce)
 		}
 		b.hasRunDesired = true
+	}
+	if in.TurretLocked != nil {
+		b.turretLocked = *in.TurretLocked
 	}
 	if in.AimDirection != nil || in.AimElevation != nil {
 		if in.AimDirection != nil {
@@ -292,6 +298,14 @@ func (b *HumanBot) takeAimDelta() (float64, float64, bool) {
 	if !b.hasSentAim {
 		return b.desiredAimDir, b.desiredAimElev, true
 	}
+	if b.turretLocked {
+		// When turret yaw is locked to chassis heading, physics keeps aim_direction synced;
+		// only send an aim command when elevation changes.
+		if math.Abs(b.desiredAimElev-b.lastSentAimElev) >= aimElevEpsilon {
+			return b.desiredAimDir, b.desiredAimElev, true
+		}
+		return 0, 0, false
+	}
 	if shortestAngleDiff(b.desiredAimDir, b.lastSentAimDir) >= aimDirEpsilon ||
 		math.Abs(b.desiredAimElev-b.lastSentAimElev) >= aimElevEpsilon {
 		return b.desiredAimDir, b.desiredAimElev, true
@@ -323,7 +337,11 @@ func (b *HumanBot) executeAction(commandChan chan ui.Command, act ActionRequest)
 		} else if b.hasAimDesired {
 			targetDir = b.desiredAimDir
 			targetElev = b.desiredAimElev
-			if !b.hasSentAim || shortestAngleDiff(targetDir, b.lastSentAimDir) >= 0.15 || math.Abs(targetElev-b.lastSentAimElev) >= 0.15 {
+			if b.turretLocked {
+				if !b.hasSentAim || math.Abs(targetElev-b.lastSentAimElev) >= 0.15 {
+					needAim = true
+				}
+			} else if !b.hasSentAim || shortestAngleDiff(targetDir, b.lastSentAimDir) >= 0.15 || math.Abs(targetElev-b.lastSentAimElev) >= 0.15 {
 				needAim = true
 			}
 		}

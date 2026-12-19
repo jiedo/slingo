@@ -278,6 +278,7 @@
       this.driveMode = 'arcade'; // 'arcade' | 'tank'
       this.cameraMode = 'free';  // 'free' | 'follow'
       this.scopeEnabled = true;  // First-person gunner auto-aim scope (optional / toggleable)
+      this.turretLocked = true;  // Lock turret yaw to vehicle driving direction (toggleable)
       this.preferredAmmo = 'stone';
 
       this.terrain = null;
@@ -392,6 +393,8 @@
             this.toggleCameraMode();
           } else if (code === 'KeyV') {
             this.toggleScope();
+          } else if (code === 'KeyL') {
+            this.toggleTurretLock();
           }
         }
       });
@@ -450,6 +453,20 @@
       this.driveMode = this.driveMode === 'arcade' ? 'tank' : 'arcade';
       this.flashStatus(this.driveMode === 'arcade' ? '驾驶: 单摇杆街机' : '驾驶: 双摇杆坦克');
       this._renderHUD(true);
+    }
+
+    toggleTurretLock() {
+      this.turretLocked = !this.turretLocked;
+      const mine = this.getMyCatapult(this.lastSnap);
+      if (this.turretLocked && mine) {
+        this.aimDir = normDeg(mine.direction || 0);
+      }
+      this._lastLockTick = -1;
+      this._lastScopeTick = -1;
+      this._sendInput(true);
+      this.flashStatus(this.turretLocked ? '🔒 炮台方向: 已锁定行车方向' : '🔓 炮台方向: 已解锁（自由旋转）');
+      this._renderHUD(true);
+      this._renderGunnerScope(this.lastSnap, mine, true);
     }
 
     toggleAmmoAndReload() {
@@ -635,9 +652,14 @@
       if (mine) {
         this.alive = !!mine.alive;
         if (!this.syncedAimFromServer) {
-          this.aimDir = normDeg(mine.aim_direction || 0);
+          this.aimDir = normDeg(this.turretLocked ? (mine.direction || 0) : (mine.aim_direction || 0));
           this.aimElev = clamp(mine.aim_elevation || 38, 0, 85);
           this.syncedAimFromServer = true;
+          if (typeof mine.turret_locked === 'boolean' && mine.turret_locked !== this.turretLocked) {
+            this._sendInput(true);
+          }
+        } else if (this.turretLocked) {
+          this.aimDir = normDeg(mine.direction || 0);
         }
       } else if (this.playerId) {
         this.alive = false;
@@ -790,6 +812,10 @@
         if (justPressed(6) || justPressed(11)) {
           this.toggleScope();
         }
+        // L3 (10): toggle turret lock to driving direction
+        if (justPressed(10)) {
+          this.toggleTurretLock();
+        }
 
         if (this.playerId && this.alive) {
           if (this.driveMode === 'tank') {
@@ -877,11 +903,19 @@
 
         this.leftForce = Math.round(leftF);
         this.rightForce = Math.round(rightF);
-        this.aimDir = normDeg(this.aimDir + aimDirDelta);
+        if (this.turretLocked) {
+          const mineNow = this.getMyCatapult(this.lastSnap);
+          if (mineNow) {
+            this.aimDir = normDeg(mineNow.direction || 0);
+          }
+        } else {
+          this.aimDir = normDeg(this.aimDir + aimDirDelta);
+        }
         this.aimElev = clamp(this.aimElev + aimElevDelta, 0, 85);
 
         const forceZeroNow = this.leftForce === 0 && this.rightForce === 0;
-        const payloadKey = `${this.leftForce},${this.rightForce},${Math.round(this.aimDir)},${Math.round(this.aimElev)}`;
+        const aimKey = this.turretLocked ? `L,${Math.round(this.aimElev)}` : `${Math.round(this.aimDir)},${Math.round(this.aimElev)}`;
+        const payloadKey = `${this.leftForce},${this.rightForce},${aimKey}`;
         const changed = payloadKey !== this.lastSentPayloadKey;
         const dueInterval = now - this.lastSendTime >= SEND_INTERVAL_MS;
         const dueHeartbeat = now - this.lastSendTime >= HEARTBEAT_MS;
@@ -912,6 +946,7 @@
         right_wheel_force: this.rightForce,
         aim_direction: Number(this.aimDir.toFixed(1)),
         aim_elevation: Number(this.aimElev.toFixed(1)),
+        turret_locked: this.turretLocked,
         preferred_ammo: this.preferredAmmo,
       };
       if (actions.length > 0) {
@@ -919,7 +954,8 @@
       }
 
       this.lastSendTime = performance.now();
-      this.lastSentPayloadKey = `${this.leftForce},${this.rightForce},${Math.round(this.aimDir)},${Math.round(this.aimElev)}`;
+      const aimKey = this.turretLocked ? `L,${Math.round(this.aimElev)}` : `${Math.round(this.aimDir)},${Math.round(this.aimElev)}`;
+      this.lastSentPayloadKey = `${this.leftForce},${this.rightForce},${aimKey}`;
       this.sending = true;
       try {
         await fetch('/api/player/input', {
@@ -938,14 +974,15 @@
      * Predicts ballistic trajectory matching core/physics.go (dt=0.1, g=9.8, airDrag=0.02).
      * Accepts optional overridePos {x, y, z} in Slingo coordinates for smooth 60fps anchored arcs.
      */
-    predictTrajectory(frame, heightAtFn, overridePos) {
+    predictTrajectory(frame, heightAtFn, overridePos, overrideDir) {
       const mine = this.getMyCatapult(frame);
       if (!mine || !mine.alive) return null;
 
       const speed = this.charging
         ? this.chargeSpeed
         : (this.scopeEnabled && this.lockedSolution ? this.lockedSolution.speed : this.lastFireSpeed);
-      const useDir = (this.scopeEnabled && this.lockedSolution) ? this.lockedSolution.dir : this.aimDir;
+      const baseAimDir = Number.isFinite(overrideDir) ? overrideDir : this.aimDir;
+      const useDir = (this.scopeEnabled && this.lockedSolution) ? this.lockedSolution.dir : baseAimDir;
       const useElev = (this.scopeEnabled && this.lockedSolution) ? this.lockedSolution.elev : this.aimElev;
       const dirRad = (useDir * Math.PI) / 180;
       const elevRad = (useElev * Math.PI) / 180;
@@ -1086,6 +1123,10 @@
       // Allow clicking/dragging inside the scope to pan or snap onto an enemy
       scopeCanvas.addEventListener('click', (e) => {
         if (!this.playerId || !this.alive) return;
+        if (this.turretLocked) {
+          this.flashStatus('炮台已锁定行车方向，按 L / L3 或点击按钮解锁后可自由旋转');
+          return;
+        }
         const rect = scopeCanvas.getBoundingClientRect();
         const cx = e.clientX - rect.left;
         const cy = e.clientY - rect.top;
@@ -1150,6 +1191,7 @@
         }
         else if (act === 'camera') this.toggleCameraMode();
         else if (act === 'drive') this.toggleDriveMode();
+        else if (act === 'turretLock') this.toggleTurretLock();
         else if (act === 'ammo') this.toggleAmmoAndReload();
       });
 
@@ -1515,13 +1557,14 @@
               <span class="ph-charge-lbl" style="width:48px;text-align:right;">${(this.charging ? this.chargeSpeed : this.lastFireSpeed).toFixed(0)} m/s</span>
             </div>
             <div class="ph-grid">
-              <div>瞄准: <b>${this.aimDir.toFixed(0)}° / 仰${this.aimElev.toFixed(0)}°</b></div>
+              <div>瞄准: <b>${this.aimDir.toFixed(0)}° / 仰${this.aimElev.toFixed(0)}°${this.turretLocked ? ' 🔒' : ''}</b></div>
               <div>轮力: <b>L${this.leftForce} R${this.rightForce}</b></div>
               <div>弹药: <b>石${mine.stone_count} 铅${mine.plumbum_count}</b></div>
               <div>炮膛: <b>${mine.loaded ? (mine.loaded_material === 'plumbum' ? '已装铅弹' : '已装石弹') : '空膛'}</b></div>
             </div>
             <div class="ph-row">
               <button class="ph-btn primary" data-act="fire">🔥 发射</button>
+              <button class="ph-btn ${this.turretLocked ? 'active' : ''}" data-act="turretLock" title="切换炮台是否锁定行车方向 (L / L3)">${this.turretLocked ? '🔒 炮台: 锁定' : '🔓 炮台: 自由'}</button>
               <button class="ph-btn ${this.scopeEnabled ? 'active' : ''}" data-act="scope">🎯 瞄准镜: ${this.scopeEnabled ? '开' : '关'}</button>
               <button class="ph-btn" data-act="camera">视角: ${this.cameraMode === 'follow' ? '跟随' : '全局'}</button>
               <button class="ph-btn" data-act="drive">模式: ${this.driveMode === 'arcade' ? '街机' : '坦克'}</button>
@@ -1532,8 +1575,8 @@
           `}
           ${showToast ? `<div class="ph-toast">${showToast}</div>` : ''}
           <div class="ph-help">
-            <b>手柄</b>: 左摇杆驾驶 · 右摇杆瞄准 · <b>RT/RB</b> 发射 · <b>LT/R3</b> 开关瞄准镜 · LB切弹 · A拾取 · Y修复 · Select切视角<br>
-            <b>键盘</b>: WASD驾驶 · 方向键瞄准 · <b>空格</b> 发射 · <b>V</b> 开关瞄准镜 · Q切弹 · F拾取 · R修复 · C切视角
+            <b>手柄</b>: 左摇杆驾驶 · 右摇杆瞄准 · <b>RT/RB</b> 发射 · <b>L3</b> 锁炮台 · <b>LT/R3</b> 开关瞄准镜 · LB切弹 · A拾取 · Y修复 · Select切视角<br>
+            <b>键盘</b>: WASD驾驶 · 方向键瞄准 · <b>空格</b> 发射 · <b>L</b> 锁炮台 · <b>V</b> 开关瞄准镜 · Q切弹 · F拾取 · R修复 · C切视角
           </div>
         </div>
       `;

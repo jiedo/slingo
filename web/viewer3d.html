@@ -3766,10 +3766,14 @@ function interpolateTimeline(idxA, idxB, alpha, dt) {
 
     // Client-side 0ms turret prediction for the human player's own tank
     if (myPlayerName && cA.name === myPlayerName) {
-      const predYaw = (playerCtrl.aimDir * Math.PI) / 180;
       const predElev = (playerCtrl.aimElev * Math.PI) / 180;
       const kTurret = 1 - Math.exp(-22 * dt);
-      obj.turretYaw.rotation.y = lerpAngleRad(obj.turretYaw.rotation.y, predYaw, kTurret);
+      if (playerCtrl.turretLocked) {
+        obj.turretYaw.rotation.y = dirRad;
+      } else {
+        const predYaw = (playerCtrl.aimDir * Math.PI) / 180;
+        obj.turretYaw.rotation.y = lerpAngleRad(obj.turretYaw.rotation.y, predYaw, kTurret);
+      }
       obj.barrelPitch.rotation.z += (predElev - obj.barrelPitch.rotation.z) * kTurret;
     } else {
       const aimDirRad = lerpAngleRad((cA.aim_direction * Math.PI) / 180, (cB.aim_direction * Math.PI) / 180, alpha);
@@ -3869,7 +3873,8 @@ function updatePlayerVisuals3D(frame, now) {
   _interpMinePos.x = mx;
   _interpMinePos.y = -mz;
   _interpMinePos.z = my;
-  const pred = playerCtrl.predictTrajectory(frame, null, _interpMinePos);
+  const lockedHeadingDeg = (playerCtrl.turretLocked && myObj) ? (myObj.chassis.rotation.y * 180) / Math.PI : undefined;
+  const pred = playerCtrl.predictTrajectory(frame, null, _interpMinePos, lockedHeadingDeg);
   if (pred && pred.points.length >= 2) {
     const count = Math.min(aimVisuals.MAX_ARC_PTS, pred.points.length);
     const arr = aimVisuals.arcArr;
@@ -3898,7 +3903,9 @@ function updatePlayerVisuals3D(frame, now) {
 
   // Combat Mode: rigid-anchor over-the-shoulder camera — player tank stays 100% rock-steady on screen while the world glides past
   if (viewMode === 'combat' || playerCtrl.cameraMode === 'follow') {
-    const aimDeg = Number.isFinite(playerCtrl.aimDir) ? playerCtrl.aimDir : mine.aim_direction;
+    const aimDeg = Number.isFinite(lockedHeadingDeg)
+      ? lockedHeadingDeg
+      : (Number.isFinite(playerCtrl.aimDir) ? playerCtrl.aimDir : mine.aim_direction);
     const dirRad = (aimDeg * Math.PI) / 180 + combatYawOffset;
     const dist = combatDist;
     const height = Math.max(9.5, dist * (0.56 + combatPitchOffset * 0.45) + 4.0);

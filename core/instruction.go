@@ -312,6 +312,14 @@ func (self *Catapult) aim(direction_angle float64, elevation_angle float64) bool
 	self.energy -= cost
 	self.aim_direction = direction_angle
 	self.aim_elevation = elevation_angle
+	if self.turretLocked {
+		if shortestAngleDiff(self.direction, direction_angle) > 0.1 {
+			self.aimOverrideTicks = 4
+		} else {
+			self.aim_direction = self.direction
+			self.aimOverrideTicks = 0
+		}
+	}
 	return true
 }
 
@@ -362,6 +370,9 @@ func (self *Catapult) fire(speed float64) bool {
 	ball.owner = self
 	ball.graceTicks = FireSelfGraceTicks
 	self.load_slot = nil
+	if self.turretLocked {
+		self.aimOverrideTicks = 0
+	}
 
 	g := self.getGround()
 	glog.Infof("[tick %d] %s fired (mat=%d, speed=%.1f, dir=%.1f, elev=%.1f, energy=%d)",

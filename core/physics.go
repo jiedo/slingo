@@ -171,8 +171,15 @@ func (self *Ground) updateCatapultPhysics(cata *Catapult, dt float64) {
 		omega = 0
 	}
 
-	// Update vehicle heading (turret aim_direction remains independent of chassis rotation)
+	// Update vehicle heading (turret aim_direction tracks chassis heading when turretLocked is enabled)
 	cata.direction = normalizeAngle(cata.direction + omega*dt*180.0/math.Pi)
+	if cata.turretLocked {
+		if cata.aimOverrideTicks > 0 {
+			cata.aimOverrideTicks--
+		} else {
+			cata.aim_direction = cata.direction
+		}
+	}
 	dirRad := cata.direction * math.Pi / 180.0
 	cosd := math.Cos(dirRad)
 	sind := math.Sin(dirRad)

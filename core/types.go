@@ -62,6 +62,8 @@ type Catapult struct {
 	right_wheel_force float64
 	aim_direction     float64
 	aim_elevation     float64
+	turretLocked      bool
+	aimOverrideTicks  int
 
 	// communicate with bot
 	command_chan     chan ui.Command
@@ -100,7 +102,28 @@ func (self *Catapult) SetController(controller, playerID string) {
 	self.mu.Lock()
 	self.controller = controller
 	self.playerID = playerID
+	if controller == "human" {
+		self.turretLocked = true
+		self.aim_direction = self.direction
+		self.aimOverrideTicks = 0
+	}
 	self.mu.Unlock()
+}
+
+func (self *Catapult) SetTurretLocked(locked bool) {
+	self.mu.Lock()
+	self.turretLocked = locked
+	self.aimOverrideTicks = 0
+	if locked {
+		self.aim_direction = self.direction
+	}
+	self.mu.Unlock()
+}
+
+func (self *Catapult) IsTurretLocked() bool {
+	self.mu.RLock()
+	defer self.mu.RUnlock()
+	return self.turretLocked
 }
 
 func (self *Catapult) IsAlive() bool {
@@ -235,6 +258,7 @@ type Ground struct {
 	eventMu sync.Mutex
 	events  []FrameEvent
 
+	cataMu        sync.RWMutex
 	spawnMu       sync.Mutex
 	pendingSpawns []spawnRequest
 	stopOnce      sync.Once
