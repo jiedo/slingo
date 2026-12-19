@@ -95,6 +95,44 @@
     background: #0b1120;
     overflow: hidden;
   }
+  .canvas-wrap:fullscreen,
+  .canvas-wrap:-webkit-full-screen {
+    width: 100vw;
+    height: 100vh;
+    background: #0b1120;
+  }
+  .canvas-wrap.pseudo-fullscreen {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 90;
+    background: #0b1120;
+  }
+  .hud-exit-fs {
+    position: absolute;
+    bottom: 12px;
+    right: 12px;
+    display: none;
+    align-items: center;
+    gap: 6px;
+    background: rgba(15, 23, 42, 0.86);
+    border: 1px solid #38bdf888;
+    color: #e2e8f0;
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    z-index: 30;
+    backdrop-filter: blur(6px);
+  }
+  .hud-exit-fs:hover { background: rgba(2, 132, 199, 0.35); border-color: var(--accent); }
+  .canvas-wrap:fullscreen .hud-exit-fs,
+  .canvas-wrap:-webkit-full-screen .hud-exit-fs,
+  .canvas-wrap.pseudo-fullscreen .hud-exit-fs {
+    display: inline-flex;
+  }
   canvas {
     display: block;
     width: 100%;
@@ -364,6 +402,7 @@
     </span>
     <button id="btnLoad">加载 .jsonl</button>
     <button id="btnExport">导出 .jsonl</button>
+    <button id="btnFullscreen" title="全屏战场视图 (F)">⛶ 全屏</button>
     <button onclick="location.href='/3d'" class="primary">3D 视图</button>
   </div>
 </header>
@@ -450,6 +489,7 @@
 <main>
   <div class="canvas-wrap" id="dropZone">
     <canvas id="arena"></canvas>
+    <button class="hud-exit-fs" id="btnExitFs" title="退出全屏 (Esc / F)">✕ 退出全屏</button>
     <div class="drop-overlay" id="dropOverlay">释放以加载 .jsonl 战报回放</div>
   </div>
   <aside>
@@ -500,6 +540,8 @@
   const btnExport = document.getElementById('btnExport');
   const dropZone = document.getElementById('dropZone');
   const dropOverlay = document.getElementById('dropOverlay');
+  const btnFullscreen = document.getElementById('btnFullscreen');
+  const btnExitFs = document.getElementById('btnExitFs');
   const serverControls = document.getElementById('serverControls');
   const btnRematch = document.getElementById('btnRematch');
   const btnJoinCar = document.getElementById('btnJoinCar');
@@ -601,7 +643,52 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
   window.addEventListener('resize', resizeCanvas);
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(() => resizeCanvas()).observe(dropZone);
+  }
   resizeCanvas();
+
+  function isFullscreenActive() {
+    return document.fullscreenElement === dropZone
+      || document.webkitFullscreenElement === dropZone
+      || dropZone.classList.contains('pseudo-fullscreen');
+  }
+
+  function syncFullscreenUI() {
+    const active = isFullscreenActive();
+    btnFullscreen.textContent = active ? '⛶ 退出全屏' : '⛶ 全屏';
+    btnFullscreen.classList.toggle('primary', active);
+    requestAnimationFrame(resizeCanvas);
+  }
+
+  async function toggleFullscreen() {
+    if (isFullscreenActive()) {
+      dropZone.classList.remove('pseudo-fullscreen');
+      if (document.fullscreenElement || document.webkitFullscreenElement) {
+        try {
+          if (document.exitFullscreen) await document.exitFullscreen();
+          else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+        } catch (_) {}
+      }
+      syncFullscreenUI();
+      return;
+    }
+    const req = dropZone.requestFullscreen || dropZone.webkitRequestFullscreen;
+    if (req) {
+      try {
+        await req.call(dropZone);
+        syncFullscreenUI();
+        return;
+      } catch (_) {}
+    }
+    dropZone.classList.add('pseudo-fullscreen');
+    syncFullscreenUI();
+  }
+
+  btnFullscreen.onclick = toggleFullscreen;
+  btnExitFs.onclick = toggleFullscreen;
+  document.addEventListener('fullscreenchange', syncFullscreenUI);
+  document.addEventListener('webkitfullscreenchange', syncFullscreenUI);
 
   function setStatus(text, cls) {
     statusBadge.textContent = text;
@@ -891,6 +978,14 @@
     if (e.code === 'ArrowLeft') { e.preventDefault(); btnPrev.click(); }
     if (e.code === 'ArrowRight') { e.preventDefault(); btnNext.click(); }
     if (e.code === 'KeyM' && sfx) { e.preventDefault(); sfx.toggle(); }
+    if (e.code === 'KeyF' && !(playerCtrl && playerCtrl.playerId && playerCtrl.alive)) {
+      e.preventDefault();
+      toggleFullscreen();
+    }
+    if (e.code === 'Escape' && dropZone.classList.contains('pseudo-fullscreen')) {
+      dropZone.classList.remove('pseudo-fullscreen');
+      syncFullscreenUI();
+    }
   });
 
   function renderSidebar(frame) {

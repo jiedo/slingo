@@ -243,6 +243,44 @@
   #sceneRoot canvas.looking {
     cursor: move;
   }
+  .viewport-wrap:fullscreen,
+  .viewport-wrap:-webkit-full-screen {
+    width: 100vw;
+    height: 100vh;
+    background: #0b1120;
+  }
+  .viewport-wrap.pseudo-fullscreen {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 90;
+    background: #0b1120;
+  }
+  .hud-exit-fs {
+    position: absolute;
+    bottom: 12px;
+    right: 12px;
+    display: none;
+    align-items: center;
+    gap: 6px;
+    background: rgba(15, 23, 42, 0.86);
+    border: 1px solid #38bdf888;
+    color: #e2e8f0;
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    z-index: 30;
+    backdrop-filter: blur(6px);
+  }
+  .hud-exit-fs:hover { background: rgba(2, 132, 199, 0.35); border-color: var(--accent); }
+  .viewport-wrap:fullscreen .hud-exit-fs,
+  .viewport-wrap:-webkit-full-screen .hud-exit-fs,
+  .viewport-wrap.pseudo-fullscreen .hud-exit-fs {
+    display: inline-flex;
+  }
   .fallback-msg {
     position: absolute;
     inset: 0;
@@ -539,6 +577,7 @@
     </span>
     <button id="btnLoad">加载 .jsonl</button>
     <button id="btnExport">导出 .jsonl</button>
+    <button id="btnFullscreen" title="全屏战场视图 (F)">⛶ 全屏</button>
     <button onclick="location.href='/'" class="primary">2D 视图</button>
   </div>
 </header>
@@ -648,6 +687,7 @@
       </div>
     </div>
     <div class="hud-help" id="hudHelp">左键平移地图 · 滚轮缩放 · 右键原地环视 · WASD飞行 · E/Q升降 · 点击战车跟随</div>
+    <button class="hud-exit-fs" id="btnExitFs" title="退出全屏 (Esc / F)">✕ 退出全屏</button>
     <div class="fallback-msg" id="fallbackMsg">
       <div>无法加载 Three.js CDN（可能处于离线环境）。</div>
       <button onclick="location.href='/'" class="primary">切换至离线 2D 视图</button>
@@ -721,6 +761,8 @@ const btnLoad = document.getElementById('btnLoad');
 const btnExport = document.getElementById('btnExport');
 const dropZone = document.getElementById('dropZone');
 const dropOverlay = document.getElementById('dropOverlay');
+const btnFullscreen = document.getElementById('btnFullscreen');
+const btnExitFs = document.getElementById('btnExitFs');
 
 // Three.js scene setup (mapping Slingo (x, y, z) -> Three (x, z, -y))
 const scene = new THREE.Scene();
@@ -1392,6 +1434,51 @@ function resize() {
   renderer.setSize(w, h);
 }
 window.addEventListener('resize', resize);
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(() => resize()).observe(dropZone);
+}
+
+function isFullscreenActive() {
+  return document.fullscreenElement === dropZone
+    || document.webkitFullscreenElement === dropZone
+    || dropZone.classList.contains('pseudo-fullscreen');
+}
+
+function syncFullscreenUI() {
+  const active = isFullscreenActive();
+  btnFullscreen.textContent = active ? '⛶ 退出全屏' : '⛶ 全屏';
+  btnFullscreen.classList.toggle('primary', active);
+  requestAnimationFrame(resize);
+}
+
+async function toggleFullscreen() {
+  if (isFullscreenActive()) {
+    dropZone.classList.remove('pseudo-fullscreen');
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+      try {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      } catch (_) {}
+    }
+    syncFullscreenUI();
+    return;
+  }
+  const req = dropZone.requestFullscreen || dropZone.webkitRequestFullscreen;
+  if (req) {
+    try {
+      await req.call(dropZone);
+      syncFullscreenUI();
+      return;
+    } catch (_) {}
+  }
+  dropZone.classList.add('pseudo-fullscreen');
+  syncFullscreenUI();
+}
+
+btnFullscreen.onclick = toggleFullscreen;
+btnExitFs.onclick = toggleFullscreen;
+document.addEventListener('fullscreenchange', syncFullscreenUI);
+document.addEventListener('webkitfullscreenchange', syncFullscreenUI);
 
 function setDefaultCamera(half, instant) {
   if (half) currentArenaHalf = half;
@@ -2319,8 +2406,16 @@ window.addEventListener('keydown', (e) => {
     camCtrl.setMode(camCtrl.mode === 'fly' ? 'tactical' : 'fly');
     return;
   }
+  if (e.code === 'KeyF' && !(playerCtrl && playerCtrl.playerId && playerCtrl.alive)) {
+    e.preventDefault();
+    toggleFullscreen();
+    return;
+  }
   if (e.code === 'Escape') {
-    if (matchModal.classList.contains('open')) {
+    if (dropZone.classList.contains('pseudo-fullscreen')) {
+      dropZone.classList.remove('pseudo-fullscreen');
+      syncFullscreenUI();
+    } else if (matchModal.classList.contains('open')) {
       matchModal.classList.remove('open');
     } else if (camCtrl.mode === 'follow') {
       camCtrl.exitFollow();
