@@ -11,7 +11,9 @@ const (
 const (
 	TickDT            float64 = 0.1   // seconds per simulation tick
 	Gravity           float64 = 9.8   // m/s^2
-	GroundFriction    float64 = 0.34  // baseline ground friction coefficient
+	GroundFriction          float64 = 0.80 // baseline ground rolling friction coefficient
+	AngularFrictionScale    float64 = 4.5  // lateral track scrubbing multiplier for differential steering
+	DrivetrainBrakeFriction float64 = 0.75 // extra motor/drivetrain braking when coasting or reverse-braking
 	AirDrag           float64 = 0.02  // aerodynamic drag coefficient
 	ArenaHalfSize     float64 = 260.0 // arena spans [-ArenaHalfSize, ArenaHalfSize] on X and Y
 	TerrainGridSize   int     = 81    // terrain snapshot sample resolution (81x81)
@@ -35,8 +37,8 @@ const (
 	PickUpRadius          float64 = 5.0
 	MuzzleHeight          float64 = 1.0
 	MaxWheelForce         float64 = 200.0
-	WheelThrustScale      float64 = 3.6 // propulsion multiplier for agile vehicle speed and dodging
-	WheelTurnScale        float64 = 3.0 // differential steering responsiveness multiplier
+	WheelThrustScale      float64 = 6.8 // propulsion multiplier balanced with GroundFriction for snappy acceleration
+	WheelTurnScale        float64 = 5.5 // differential steering responsiveness balanced with AngularFrictionScale
 	MaxFireSpeed          float64 = 75.0
 )
 

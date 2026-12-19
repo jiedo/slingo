@@ -151,11 +151,18 @@ func (self *Ground) updateCatapultPhysics(cata *Catapult, dt float64) {
 	v += aLinear * dt
 	omega += aAngular * dt
 
-	// Apply spatially varying ground friction damping
+	// Apply spatially varying ground friction damping:
+	// - Linear motion adds drivetrain braking when coasting or actively braking against velocity
+	// - Angular motion experiences stronger skid-steer lateral scrubbing friction
 	localFriction := self.FrictionAt(cata.pos.X, cata.pos.Y)
-	damping := math.Exp(-localFriction * dt)
-	v *= damping
-	omega *= damping
+	linFriction := localFriction
+	if (fl == 0 && fr == 0) || (fl+fr)*v < -1e-3 {
+		linFriction += DrivetrainBrakeFriction
+	}
+	angFriction := localFriction * AngularFrictionScale
+
+	v *= math.Exp(-linFriction * dt)
+	omega *= math.Exp(-angFriction * dt)
 
 	if math.Abs(v) < 1e-3 && math.Abs(slopeAlong) < 1e-2 {
 		v = 0

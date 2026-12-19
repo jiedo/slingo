@@ -259,7 +259,7 @@ func (t *Terrain) FrictionAt(x, y float64) float64 {
 			inv2Sig2 := 1.0 / (2.0 * p.sigma * p.sigma)
 			mu += p.delta * math.Exp(-(dx*dx+dy*dy)*inv2Sig2)
 		}
-		mu = clampFloat(mu, 0.10, 0.75)
+		mu = clampFloat(mu, 0.35, 1.35)
 	}
 	if ob := t.ObstacleAt(x, y); ob != nil {
 		switch ob.Kind {

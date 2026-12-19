@@ -50,7 +50,7 @@ func (self *Catapult) calcCommandTicks(cmd ui.Command) int {
 	case "run":
 		if para, ok := cmd.Parameter.(ui.ParaRun); ok {
 			delta := math.Abs(para.Left_wheel_force-curLeft) + math.Abs(para.Right_wheel_force-curRight)
-			return clampInt(1+int(delta/100.0), 1, 3)
+			return clampInt(1+int(delta/250.0), 1, 2)
 		}
 		return 1
 	case "aim":
