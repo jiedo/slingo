@@ -1730,7 +1730,7 @@
       const bB = _ballMapB.get(b.id);
       let bxW = b.pos.x, byW = b.pos.y, bzW = b.pos.z;
       if (bB && idxA !== idxB) {
-        if (b.in_flight || bB.in_flight) {
+        if (b.in_flight && bB.in_flight) {
           bxW = hermite(b.pos.x, (b.speed.x || 0) * tickDt, bB.pos.x, (bB.speed.x || 0) * tickDt, alpha);
           byW = hermite(b.pos.y, (b.speed.y || 0) * tickDt, bB.pos.y, (bB.speed.y || 0) * tickDt, alpha);
           bzW = hermite(b.pos.z, (b.speed.z || 0) * tickDt, bB.pos.z, (bB.speed.z || 0) * tickDt, alpha);

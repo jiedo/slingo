@@ -373,6 +373,8 @@ func (self *Catapult) fire(speed float64) bool {
 
 	ball.is_carried = false
 	ball.in_flight = true
+	ball.rolling = false
+	ball.bounces = 0
 	ball.owner = self
 	ball.graceTicks = FireSelfGraceTicks
 	self.load_slot = nil
@@ -464,6 +466,8 @@ func (self *Catapult) pick_up(material ui.Material, number int) int {
 		self.energy -= cost
 		ball.is_carried = true
 		ball.in_flight = false
+		ball.rolling = false
+		ball.bounces = 0
 		ball.speed = ui.Vector{}
 		ball.pos = self.pos
 		self.balls = append(self.balls, ball)
@@ -489,6 +493,8 @@ func (self *Catapult) throw_away(material ui.Material, number int) int {
 		if thrown < number && ball != nil && !ball.destroyed && ball.material == material && ball.is_carried {
 			ball.is_carried = false
 			ball.in_flight = false
+			ball.rolling = false
+			ball.bounces = 0
 			ball.speed = ui.Vector{}
 			ball.pos = ui.Vector{X: self.pos.X, Y: self.pos.Y, Z: self.getGround().HeightAt(self.pos.X, self.pos.Y)}
 			thrown++

@@ -20,7 +20,9 @@ type Ball struct {
 	id         int
 	is_carried bool
 	in_flight  bool
+	rolling    bool
 	destroyed  bool
+	bounces    int
 
 	// update by physics engine
 	speed   ui.Vector
@@ -223,6 +225,8 @@ func (self *Catapult) kill() {
 			y := clampFloat(origin.Y+dropRadius*math.Sin(angle), -half, half)
 			b.is_carried = false
 			b.in_flight = false
+			b.rolling = false
+			b.bounces = 0
 			b.speed = ui.Vector{}
 			b.owner = nil
 			b.pos = ui.Vector{

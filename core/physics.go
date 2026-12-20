@@ -87,10 +87,12 @@ func (self *Ground) Update_ground() {
 		if math.Abs(ball.pos.X) > limit || math.Abs(ball.pos.Y) > limit {
 			ball.destroyed = true
 			ball.in_flight = false
+			ball.rolling = false
 		}
 	}
 
-	// 2.5. Run automated bunker defense turrets and update telegraphs/beams
+	// 2.5. Integrate rolling ground projectiles & run automated bunker defenses
+	self.updateRollingBalls(dt)
 	self.updateBunkers()
 
 	// 3. Mid-air ball-vs-ball interception
@@ -600,14 +602,123 @@ func elasticCollision3D(a, b *Ball) {
 	b.speed.Z += (impulse / mB) * nz
 }
 
+func ballGroundParams(material ui.Material) (restitution, tangRetention, rollFriction float64) {
+	switch material {
+	case ui.Plumbum:
+		return BallBounceRestitutionPlumbum, BallImpactTangentialRetentionPlumbum, BallRollFrictionPlumbum
+	default:
+		return BallBounceRestitutionStone, BallImpactTangentialRetentionStone, BallRollFrictionStone
+	}
+}
+
+func (self *Ground) updateRollingBalls(dt float64) {
+	for _, ball := range self.balls {
+		if ball == nil || ball.destroyed || ball.is_carried || ball.in_flight || !ball.rolling {
+			continue
+		}
+		self.stepRollingBall(ball, dt)
+	}
+}
+
+func (self *Ground) stepRollingBall(ball *Ball, dt float64) {
+	if dt <= 0 {
+		return
+	}
+	ball.prevPos = ball.pos
+
+	dhdx, dhdy := self.SlopeAt(ball.pos.X, ball.pos.Y)
+	slopeNormSq := 1.0 + dhdx*dhdx + dhdy*dhdy
+	axSlope := -self.gravity * BallRollSlopeGravityScale * dhdx / slopeNormSq
+	aySlope := -self.gravity * BallRollSlopeGravityScale * dhdy / slopeNormSq
+	slopeAccelMag := math.Hypot(axSlope, aySlope)
+
+	_, _, baseRollMu := ballGroundParams(ball.material)
+	localFriction := self.FrictionAt(ball.pos.X, ball.pos.Y)
+	rollMu := baseRollMu * (localFriction / GroundFriction)
+	cosSlope := 1.0 / math.Sqrt(slopeNormSq)
+	rollDecelRate := rollMu * self.gravity * cosSlope
+
+	vx := ball.speed.X + axSlope*dt
+	vy := ball.speed.Y + aySlope*dt
+
+	viscous := BallRollViscousDrag
+	if self.terrain != nil && self.terrain.ObstacleAt(ball.pos.X, ball.pos.Y) != nil {
+		viscous += BallRollLiquidDrag
+	}
+	if viscous > 0 {
+		dragFactor := math.Exp(-viscous * dt)
+		vx *= dragFactor
+		vy *= dragFactor
+	}
+
+	horizSpeed := math.Hypot(vx, vy)
+	decel := rollDecelRate * dt
+	if horizSpeed <= decel {
+		if slopeAccelMag <= rollDecelRate {
+			ball.speed = ui.Vector{}
+			ball.rolling = false
+			ball.pos.Z = self.HeightAt(ball.pos.X, ball.pos.Y)
+			return
+		}
+		vx, vy = 0, 0
+	} else {
+		scale := (horizSpeed - decel) / horizSpeed
+		vx *= scale
+		vy *= scale
+	}
+
+	prevZ := ball.pos.Z
+	ball.pos.X += vx * dt
+	ball.pos.Y += vy * dt
+
+	hitWall := false
+	if ball.pos.X > self.halfSize {
+		ball.pos.X = self.halfSize
+		vx = -vx * 0.35
+		hitWall = true
+	} else if ball.pos.X < -self.halfSize {
+		ball.pos.X = -self.halfSize
+		vx = -vx * 0.35
+		hitWall = true
+	}
+	if ball.pos.Y > self.halfSize {
+		ball.pos.Y = self.halfSize
+		vy = -vy * 0.35
+		hitWall = true
+	} else if ball.pos.Y < -self.halfSize {
+		ball.pos.Y = -self.halfSize
+		vy = -vy * 0.35
+		hitWall = true
+	}
+
+	ball.pos.Z = self.HeightAt(ball.pos.X, ball.pos.Y)
+	vz := (ball.pos.Z - prevZ) / dt
+	ball.speed = ui.Vector{X: vx, Y: vy, Z: vz}
+
+	speedAfter := math.Hypot(vx, vy)
+	if (speedAfter < BallRollStopSpeed || (hitWall && speedAfter < BallRollStopSpeed*2.0)) && slopeAccelMag <= rollDecelRate {
+		ball.speed = ui.Vector{}
+		ball.rolling = false
+	}
+}
+
 func (self *Ground) resolveCatapultHits() {
 	for _, ball := range self.balls {
-		if ball == nil || ball.destroyed || !ball.in_flight {
+		if ball == nil || ball.destroyed || (!ball.in_flight && !ball.rolling) {
 			continue
+		}
+		if !ball.in_flight && ball.rolling {
+			rollSpeed := math.Hypot(ball.speed.X, ball.speed.Y)
+			if rollSpeed < BallRollHitMinSpeed {
+				continue
+			}
 		}
 
 		// Ensure terrain ridges and bunker walls block shots before reaching a target behind them.
-		_, groundTOI, _ := self.findGroundImpactT(ball.prevPos, ball.pos)
+		groundTOI := 1.0
+		if ball.in_flight {
+			_, groundTOI, _ = self.findGroundImpactT(ball.prevPos, ball.pos)
+		}
 		bunkerHit, bunkerTOI, _, _, _, _ := self.findBunkerHitT(ball.prevPos, ball.pos, ball.radius, ball.bunkerOwnerID, ball.graceTicks)
 		limitTOI := groundTOI
 		if bunkerHit && bunkerTOI < limitTOI {
@@ -662,6 +773,7 @@ func (self *Ground) resolveCatapultHits() {
 
 			// 砸中战车的石弹和铅弹完好，落于命中点正下方地面（地堡炮塔弹药命中后销毁避免污染地图）
 			ball.in_flight = false
+			ball.rolling = false
 			ball.speed = ui.Vector{}
 			if ball.isMortar {
 				self.applyMortarSplash(ball, bestHitPos)
@@ -706,22 +818,23 @@ func (self *Ground) resolveGroundImpacts() {
 		if ball == nil || ball.destroyed || !ball.in_flight {
 			continue
 		}
-		hit, _, impactPos := self.findGroundImpactT(ball.prevPos, ball.pos)
+		hit, toi, impactPos := self.findGroundImpactT(ball.prevPos, ball.pos)
 		if !hit {
 			continue
 		}
 
 		ball.pos = impactPos
 		ball.prevPos = impactPos
-		ball.in_flight = false
-		ball.speed = ui.Vector{}
-		ball.owner = nil
 
 		if ball.isMortar {
 			self.applyMortarSplash(ball, impactPos)
 		}
 		if ball.bunkerOwnerID > 0 {
 			ball.destroyed = true
+			ball.in_flight = false
+			ball.rolling = false
+			ball.speed = ui.Vector{}
+			ball.owner = nil
 			continue
 		}
 
@@ -736,11 +849,85 @@ func (self *Ground) resolveGroundImpacts() {
 				// 砸中散落的弹药时，石弹都破碎，铅弹完好
 				if other.material == ui.Stone {
 					other.destroyed = true
+					other.rolling = false
 				}
 			}
 		}
 		if hitScattered && ball.material == ui.Stone {
 			ball.destroyed = true
+			ball.in_flight = false
+			ball.rolling = false
+			ball.speed = ui.Vector{}
+			ball.owner = nil
+			continue
+		}
+
+		self.recordEvent(FrameEvent{
+			Type:   "land",
+			Pos:    toVec3(impactPos),
+			Detail: materialName(ball.material),
+		})
+
+		dhdx, dhdy := self.SlopeAt(impactPos.X, impactPos.Y)
+		nLen := math.Sqrt(dhdx*dhdx + dhdy*dhdy + 1.0)
+		nx, ny, nz := -dhdx/nLen, -dhdy/nLen, 1.0/nLen
+
+		vn := ball.speed.X*nx + ball.speed.Y*ny + ball.speed.Z*nz
+		vtx := ball.speed.X - vn*nx
+		vty := ball.speed.Y - vn*ny
+		vtz := ball.speed.Z - vn*nz
+
+		inLiquid := self.terrain != nil && self.terrain.ObstacleAt(impactPos.X, impactPos.Y) != nil
+		remDT := (1.0 - toi) * TickDT
+		restitution, tangRetention, _ := ballGroundParams(ball.material)
+
+		// Damped low skip/hop on solid terrain when hitting fast enough
+		if !inLiquid && vn < 0 {
+			vBounce := -vn * restitution
+			if vBounce >= BallMinBounceSpeed && ball.bounces < BallMaxBounces {
+				ball.bounces++
+				ball.speed = ui.Vector{
+					X: vtx*tangRetention + vBounce*nx,
+					Y: vty*tangRetention + vBounce*ny,
+					Z: vtz*tangRetention + vBounce*nz,
+				}
+				ball.prevPos = impactPos
+				if remDT > 0 {
+					ball.pos.X += ball.speed.X * remDT
+					ball.pos.Y += ball.speed.Y * remDT
+					ball.pos.Z += ball.speed.Z * remDT
+					if zGround := self.HeightAt(ball.pos.X, ball.pos.Y); ball.pos.Z < zGround+0.02 {
+						ball.pos.Z = zGround + 0.02
+					}
+				}
+				continue
+			}
+		}
+
+		// Settle onto the terrain surface and roll forward along tangential velocity
+		retention := tangRetention
+		if inLiquid {
+			retention = BallLiquidImpactRetention
+		}
+		ball.in_flight = false
+		ball.owner = nil
+		ball.prevPos = impactPos
+		ball.pos = impactPos
+		ball.speed = ui.Vector{
+			X: vtx * retention,
+			Y: vty * retention,
+			Z: 0,
+		}
+
+		horizSpeed := math.Hypot(ball.speed.X, ball.speed.Y)
+		if horizSpeed >= BallRollStopSpeed || math.Hypot(dhdx, dhdy) > 0.15 {
+			ball.rolling = true
+			if remDT > 1e-4 {
+				self.stepRollingBall(ball, remDT)
+			}
+		} else {
+			ball.rolling = false
+			ball.speed = ui.Vector{}
 		}
 	}
 }

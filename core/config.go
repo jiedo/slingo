@@ -61,6 +61,24 @@ const (
 	PlumbumRadius float64 = 0.4
 )
 
+// Projectile ground impact, bounce, and rolling physics
+const (
+	BallBounceRestitutionStone           float64 = 0.15 // low dirt-impact bounce for rough stone
+	BallBounceRestitutionPlumbum         float64 = 0.20 // slightly higher bounce for dense lead/iron ball
+	BallImpactTangentialRetentionStone   float64 = 0.44 // horizontal speed kept on dirt impact (stone)
+	BallImpactTangentialRetentionPlumbum float64 = 0.52 // horizontal speed kept on dirt impact (plumbum)
+	BallLiquidImpactRetention            float64 = 0.22 // heavy splash damping when landing in water/lava
+	BallMinBounceSpeed                   float64 = 3.5  // minimum post-impact normal speed (m/s) to hop
+	BallMaxBounces                       int     = 2    // maximum ground hops before settling into roll
+	BallRollFrictionStone                float64 = 0.36 // rolling resistance coefficient on baseline terrain (stone)
+	BallRollFrictionPlumbum              float64 = 0.24 // rolling resistance coefficient on baseline terrain (plumbum)
+	BallRollViscousDrag                  float64 = 0.25 // gentle turf/grass drag proportional to rolling speed
+	BallRollLiquidDrag                   float64 = 2.5  // extra viscous drag while rolling inside water/lava
+	BallRollSlopeGravityScale            float64 = 0.71 // solid sphere rolling acceleration along slope (5/7 * g)
+	BallRollStopSpeed                    float64 = 0.35 // speed threshold (m/s) below which a rolling ball settles
+	BallRollHitMinSpeed                  float64 = 6.0  // minimum rolling speed (m/s) that still inflicts impact damage
+)
+
 // Initial ammo per catapult
 const (
 	InitialStoneCount   int = 5

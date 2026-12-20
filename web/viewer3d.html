@@ -3020,9 +3020,11 @@ function getOrCreateCatapult(name) {
   return obj;
 }
 
-const stoneGeo = new THREE.SphereGeometry(0.65, 12, 12);
-const pbGeo = new THREE.SphereGeometry(0.55, 12, 12);
-const stoneMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.85 });
+const STONE_BALL_RADIUS = 0.45;
+const PB_BALL_RADIUS = 0.38;
+const stoneGeo = new THREE.IcosahedronGeometry(STONE_BALL_RADIUS, 1);
+const pbGeo = new THREE.SphereGeometry(PB_BALL_RADIUS, 12, 12);
+const stoneMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.88, flatShading: true });
 const pbMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.75, roughness: 0.25, emissive: 0x0284c7, emissiveIntensity: 0.25 });
 
 let controlsDirty = false;
@@ -3654,10 +3656,11 @@ const trailPool = (() => {
       slot.line.material = rec.mat === 'plumbum' ? pbLineMat : stLineMat;
       let k = 0;
       const srcLen = Math.min(rec.pts.length, hasLiveTip ? MAX_PTS - 1 : MAX_PTS);
+      const trailYOffset = rec.mat === 'plumbum' ? PB_BALL_RADIUS : STONE_BALL_RADIUS;
       for (let i = 0; i < srcLen; i++) {
         const p = rec.pts[i];
         slot.arr[k++] = p.x;
-        slot.arr[k++] = p.z + 0.35;
+        slot.arr[k++] = p.z + trailYOffset;
         slot.arr[k++] = -p.y;
       }
       if (hasLiveTip) {
@@ -3811,6 +3814,9 @@ const fxSystem = (() => {
     } else if (ev.type === 'bounce') {
       spawnRing(x, y, z, 3.8, 0x38bdf8, 0.32);
       spawnParticles(x, y, z, 6, 9, 0x7dd3fc, 0.35, 0.6, 18);
+    } else if (ev.type === 'land') {
+      spawnRing(x, y - 0.35, z, 2.8, 0xd6c7a1, 0.28);
+      spawnParticles(x, y - 0.2, z, 7, 7, 0xd6c7a1, 0.38, 0.65, 14);
     } else if (ev.type === 'pickup_energy') {
       spawnRing(x, y, z, 6.0, 0x34d399, 0.5);
       spawnParticles(x, y + 0.5, z, 12, 10, 0x34d399, 0.55, 0.8, -6);
@@ -4473,23 +4479,38 @@ function interpolateTimeline(idxA, idxB, alpha, dt) {
       scene.add(mesh);
       ballMeshes.set(bA.id, mesh);
     }
+    const ballRadius = bA.material === 'plumbum' ? PB_BALL_RADIUS : STONE_BALL_RADIUS;
+    const prevX = mesh.position.x;
+    const prevZ = mesh.position.z;
+    const hadPos = mesh.userData.hasPos;
     const bB = _ballMapB.get(bA.id);
     if (bB && idxA !== idxB) {
-      if (bA.in_flight || bB.in_flight) {
+      if (bA.in_flight && bB.in_flight) {
         const bx = hermite(bA.pos.x, (bA.speed.x || 0) * tickDt, bB.pos.x, (bB.speed.x || 0) * tickDt, alpha);
         const by = hermite(bA.pos.y, (bA.speed.y || 0) * tickDt, bB.pos.y, (bB.speed.y || 0) * tickDt, alpha);
         const bz = hermite(bA.pos.z, (bA.speed.z || 0) * tickDt, bB.pos.z, (bB.speed.z || 0) * tickDt, alpha);
-        mesh.position.set(bx, bz + 0.35, -by);
+        mesh.position.set(bx, bz + ballRadius, -by);
       } else {
         mesh.position.set(
           bA.pos.x + (bB.pos.x - bA.pos.x) * alpha,
-          bA.pos.z + (bB.pos.z - bA.pos.z) * alpha + 0.35,
+          bA.pos.z + (bB.pos.z - bA.pos.z) * alpha + ballRadius,
           -(bA.pos.y + (bB.pos.y - bA.pos.y) * alpha)
         );
       }
     } else {
-      mesh.position.set(bA.pos.x, bA.pos.z + 0.35, -bA.pos.y);
+      mesh.position.set(bA.pos.x, bA.pos.z + ballRadius, -bA.pos.y);
     }
+    // Visually roll the ball along its ground displacement
+    if (hadPos && !bA.in_flight) {
+      const dx = mesh.position.x - prevX;
+      const dz = mesh.position.z - prevZ;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 1e-4 && dist < 12) {
+        _rollAxis.set(dz / dist, 0, -dx / dist);
+        mesh.rotateOnWorldAxis(_rollAxis, dist / ballRadius);
+      }
+    }
+    mesh.userData.hasPos = true;
     mesh.visible = true;
   }
   for (const [id, mesh] of ballMeshes.entries()) {
@@ -4497,6 +4518,7 @@ function interpolateTimeline(idxA, idxB, alpha, dt) {
   }
 }
 
+const _rollAxis = new THREE.Vector3();
 const _interpMinePos = { x: 0, y: 0, z: 0 };
 function updatePlayerVisuals3D(frame, now) {
   if (!playerCtrl || !frame) {
