@@ -123,6 +123,79 @@
     return clamp(affordable, MIN_FIRE_SPEED, MAX_FIRE_SPEED);
   }
 
+  const BUNKER_TURRET_LABELS = {
+    mortar: '迫击炮',
+    autocannon: '速射炮',
+    interceptor: '拦截炮',
+    laser: '激光塔',
+  };
+
+  /**
+   * Collects key destructible bunker targets (core, alive defense turrets, intact blast gates)
+   * with their exact 3D hitbox centers for auto-aim locking and gunner scope rendering.
+   */
+  function collectBunkerKeyTargets(frame) {
+    if (!frame || !Array.isArray(frame.bunkers) || frame.bunkers.length === 0) return [];
+    const multiBunker = frame.bunkers.length > 1;
+    const out = [];
+    for (const b of frame.bunkers) {
+      if (!b || b.destroyed) continue;
+      const prefix = multiBunker ? `${(b.name || '地堡').replace(/^Citadel-/i, '')}·` : '';
+
+      if (Array.isArray(b.segments)) {
+        for (const s of b.segments) {
+          if (!s || s.destroyed) continue;
+          if (s.kind !== 'core' && s.kind !== 'gate') continue;
+          const cx = (s.min_x + s.max_x) * 0.5;
+          const cy = (s.min_y + s.max_y) * 0.5;
+          const cz = (s.min_z + s.max_z) * 0.5;
+          let shortLabel = '反应堆核心';
+          if (s.kind === 'gate') {
+            shortLabel = cx >= b.center.x ? '东闸门' : '西闸门';
+          }
+          const fullName = `${prefix}${shortLabel}`;
+          out.push({
+            id: s.id,
+            lockKey: `bunker:${s.id}`,
+            name: fullName,
+            shortName: shortLabel,
+            isBunkerTarget: true,
+            bunkerKind: s.kind,
+            turretKind: '',
+            pos: { x: cx, y: cy, z: cz },
+            speed: { x: 0, y: 0, z: 0 },
+            life: s.hp,
+            max_life: s.max_hp || 1,
+            useExactZ: true,
+          });
+        }
+      }
+
+      if (Array.isArray(b.turrets)) {
+        for (const t of b.turrets) {
+          if (!t || !t.alive || !t.pos) continue;
+          const kindLabel = BUNKER_TURRET_LABELS[t.kind] || '炮塔';
+          const fullName = `${prefix}${kindLabel}`;
+          out.push({
+            id: t.id,
+            lockKey: `bunker:${t.id}`,
+            name: fullName,
+            shortName: kindLabel,
+            isBunkerTarget: true,
+            bunkerKind: 'turret',
+            turretKind: t.kind || '',
+            pos: { x: t.pos.x, y: t.pos.y, z: t.pos.z },
+            speed: { x: 0, y: 0, z: 0 },
+            life: t.hp,
+            max_life: t.max_hp || 1,
+            useExactZ: true,
+          });
+        }
+      }
+    }
+    return out;
+  }
+
   /**
    * Solves exact (aim_direction, aim_elevation, fire_speed) to hit a moving target with wind compensation.
    * Strongly prefers high-velocity, low-arc trajectories to minimize projectile flight time so moving
@@ -133,6 +206,7 @@
     const tvx = (target.speed && target.speed.x) || 0;
     const tvy = (target.speed && target.speed.y) || 0;
     const half = halfSize || 260;
+    const useExactZ = !!target.useExactZ;
 
     const highSpeed = getPreferredAutoAimSpeed(mine, preferredAmmo);
     let estTime = Math.hypot(target.pos.x - mx, target.pos.y - my) / Math.max(45, highSpeed * 0.9);
@@ -162,16 +236,19 @@
       const leadT = Math.min(2.6, estTime * 0.88);
       aimX = clamp(target.pos.x + tvx * leadT, -half * 0.96, half * 0.96);
       aimY = clamp(target.pos.y + tvy * leadT, -half * 0.96, half * 0.96);
-      aimZ = terrain ? sampleTerrainHeight(terrain, half, aimX, aimY) : target.pos.z;
+      aimZ = useExactZ
+        ? target.pos.z
+        : (terrain ? sampleTerrainHeight(terrain, half, aimX, aimY) : target.pos.z);
 
       const dx = aimX - mx, dy = aimY - my;
       dist = Math.max(2.0, Math.hypot(dx, dy));
-      const targetZ = aimZ + 0.85;
+      const targetZ = useExactZ ? aimZ : (aimZ + 0.85);
       const baseDirRad = Math.atan2(dy, dx);
       const baseDirDeg = normDeg((baseDirRad * 180) / Math.PI);
 
       const minElev = 0.0;
-      const maxLowArcElev = 44.0;
+      const directPitchDeg = (Math.atan2(Math.max(0, targetZ - (mz + 1.0)), dist) * 180) / Math.PI;
+      const maxLowArcElev = Math.max(44.0, Math.min(72.0, directPitchDeg + 18.0));
       let sim = null;
 
       // 1. Try flattest trajectory at highSpeed (fastest arrival)
@@ -676,7 +753,7 @@
     }
 
     _updateAutoLock(frame, mine, force = false) {
-      if (!this.scopeEnabled || !mine || !mine.alive || !frame || !Array.isArray(frame.catapults)) {
+      if (!this.scopeEnabled || !mine || !mine.alive || !frame) {
         this.lockedSolution = null;
         this._lastLockTick = -1;
         this._lastLockScope = this.scopeEnabled;
@@ -694,21 +771,45 @@
       const LOCK_CONE_DEG = 14.0;
       let bestTarget = null;
       let bestAbsYaw = LOCK_CONE_DEG;
+      let bestDist = Infinity;
 
-      for (const c of frame.catapults) {
-        if (!c || !c.alive || c.name === mine.name || (this.playerId && c.player_id === this.playerId)) continue;
-        const dx = c.pos.x - mine.pos.x;
-        const dy = c.pos.y - mine.pos.y;
+      const considerCandidate = (cand) => {
+        const dx = cand.pos.x - mine.pos.x;
+        const dy = cand.pos.y - mine.pos.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 0.8) return;
         const bearing = normDeg((Math.atan2(dy, dx) * 180) / Math.PI);
         const absYaw = Math.abs(signedAngleDiff(bearing, this.aimDir));
-        if (absYaw <= bestAbsYaw) {
+        if (absYaw > LOCK_CONE_DEG) return;
+        if (!bestTarget) {
           bestAbsYaw = absYaw;
-          bestTarget = c;
+          bestDist = dist;
+          bestTarget = cand;
+          return;
         }
+        // Prefer targets closer to crosshair; break near-ties (e.g. gate in front of core) by closer distance
+        if (absYaw < bestAbsYaw - 1.5 || (Math.abs(absYaw - bestAbsYaw) <= 1.5 && dist < bestDist)) {
+          bestAbsYaw = absYaw;
+          bestDist = dist;
+          bestTarget = cand;
+        }
+      };
+
+      if (Array.isArray(frame.catapults)) {
+        for (const c of frame.catapults) {
+          if (!c || !c.alive || c.name === mine.name || (this.playerId && c.player_id === this.playerId)) continue;
+          considerCandidate(c);
+        }
+      }
+
+      const bunkerTargets = collectBunkerKeyTargets(frame);
+      for (const bt of bunkerTargets) {
+        considerCandidate(bt);
       }
 
       if (bestTarget) {
         const sol = solveBallisticShot(mine, bestTarget, frame.wind, this.terrain, this.arenaHalf, this.preferredAmmo);
+        sol.lockKey = bestTarget.lockKey || bestTarget.name;
         this.lockedSolution = sol;
         // Keep HUD/trajectory preview synced with the auto-solved elevation & speed
         this.aimElev = clamp(sol.elev, 0, 85);
@@ -1339,67 +1440,108 @@
         }
       }
 
-      // 5. Enemy catapults in first-person view + off-screen directional hints
+      // 5. Enemy catapults & bunker key targets in first-person view + off-screen directional hints
       this.scopeProjectedTargets = [];
       let leftHint = null, rightHint = null;
-      const lockedName = this.lockedSolution && this.lockedSolution.target ? this.lockedSolution.target.name : '';
+      const lockedKey = this.lockedSolution
+        ? (this.lockedSolution.lockKey || (this.lockedSolution.target && this.lockedSolution.target.name) || '')
+        : '';
 
+      const scopeItems = [];
       if (Array.isArray(frame.catapults)) {
-        const enemies = frame.catapults
-          .filter((c) => c && c.alive && c.name !== mine.name && (!this.playerId || c.player_id !== this.playerId))
-          .map((c) => ({ c, pr: project3D(c.pos.x, c.pos.y, c.pos.z + 1.2) }))
-          .filter((item) => item.pr !== null)
-          .sort((a, b) => b.pr.dist - a.pr.dist); // back-to-front
+        for (const c of frame.catapults) {
+          if (!c || !c.alive || c.name === mine.name || (this.playerId && c.player_id === this.playerId)) continue;
+          const pr = project3D(c.pos.x, c.pos.y, c.pos.z + 1.2);
+          if (pr) scopeItems.push({ target: c, lockKey: c.name, isBunker: false, pr });
+        }
+      }
+      for (const bt of collectBunkerKeyTargets(frame)) {
+        const pr = project3D(bt.pos.x, bt.pos.y, bt.pos.z);
+        if (pr) scopeItems.push({ target: bt, lockKey: bt.lockKey, isBunker: true, pr });
+      }
+      scopeItems.sort((a, b) => b.pr.dist - a.pr.dist); // back-to-front
 
-        for (const { c, pr } of enemies) {
-          if (!pr.inFov) {
-            if (pr.relYaw > 0 && (!leftHint || pr.dist < leftHint.dist)) {
-              leftHint = { name: c.name, dist: pr.dist };
-            } else if (pr.relYaw < 0 && (!rightHint || pr.dist < rightHint.dist)) {
-              rightHint = { name: c.name, dist: pr.dist };
-            }
-            continue;
+      for (const { target: t, lockKey, isBunker, pr } of scopeItems) {
+        if (!pr.inFov) {
+          const label = isBunker ? t.shortName : t.name;
+          if (pr.relYaw > 0 && (!leftHint || pr.dist < leftHint.dist)) {
+            leftHint = { name: label, dist: pr.dist };
+          } else if (pr.relYaw < 0 && (!rightHint || pr.dist < rightHint.dist)) {
+            rightHint = { name: label, dist: pr.dist };
           }
+          continue;
+        }
 
-          const isLocked = c.name === lockedName;
-          const sz = clamp(820 / pr.dist, 9, 34);
-          const sy = clamp(pr.sy, 26, H - 20);
-          this.scopeProjectedTargets.push({ name: c.name, sx: pr.sx, sy, bearing: pr.bearing, dist: pr.dist });
+        const isLocked = lockKey === lockedKey;
+        const sz = clamp(820 / pr.dist, 9, 34);
+        const sy = clamp(pr.sy, 26, H - 20);
+        this.scopeProjectedTargets.push({ name: t.name, sx: pr.sx, sy, bearing: pr.bearing, dist: pr.dist });
 
+        ctx.save();
+        if (isBunker) {
+          if (t.bunkerKind === 'core') {
+            // Glowing reactor core diamond
+            const r = sz * 0.48;
+            ctx.fillStyle = isLocked ? '#22d3ee' : '#e879f9';
+            ctx.beginPath();
+            ctx.moveTo(pr.sx, sy - r);
+            ctx.lineTo(pr.sx + r, sy);
+            ctx.lineTo(pr.sx, sy + r);
+            ctx.lineTo(pr.sx - r, sy);
+            ctx.closePath();
+            ctx.fill();
+          } else if (t.bunkerKind === 'gate') {
+            // Armored blast gate bar
+            ctx.fillStyle = isLocked ? '#fb923c' : '#94a3b8';
+            ctx.fillRect(pr.sx - sz * 0.55, sy - sz * 0.34, sz * 1.1, sz * 0.68);
+            ctx.strokeStyle = '#f59e0b';
+            ctx.lineWidth = 1.2;
+            ctx.strokeRect(pr.sx - sz * 0.55, sy - sz * 0.34, sz * 1.1, sz * 0.68);
+          } else {
+            // Defense turret dome
+            ctx.fillStyle = isLocked ? '#facc15' : '#f59e0b';
+            ctx.beginPath();
+            ctx.arc(pr.sx, sy, sz * 0.36, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else {
           // Tank silhouette
-          ctx.save();
           ctx.fillStyle = isLocked ? '#ef4444' : '#f97316';
           ctx.fillRect(pr.sx - sz * 0.55, sy - sz * 0.22, sz * 1.1, sz * 0.44);
           ctx.fillStyle = isLocked ? '#fca5a5' : '#fdba74';
           ctx.fillRect(pr.sx - sz * 0.28, sy - sz * 0.45, sz * 0.56, sz * 0.25);
-
-          // Target bracket
-          const pad = sz * 0.72 + (isLocked ? 5 : 2);
-          ctx.strokeStyle = isLocked ? (this.lockedSolution.inRange ? '#4ade80' : '#f59e0b') : 'rgba(248, 113, 113, 0.75)';
-          ctx.lineWidth = isLocked ? 2 : 1.2;
-          const corner = Math.max(4, pad * 0.38);
-          ctx.beginPath();
-          // 4 corners
-          ctx.moveTo(pr.sx - pad, sy - pad + corner); ctx.lineTo(pr.sx - pad, sy - pad); ctx.lineTo(pr.sx - pad + corner, sy - pad);
-          ctx.moveTo(pr.sx + pad - corner, sy - pad); ctx.lineTo(pr.sx + pad, sy - pad); ctx.lineTo(pr.sx + pad, sy - pad + corner);
-          ctx.moveTo(pr.sx - pad, sy + pad - corner); ctx.lineTo(pr.sx - pad, sy + pad); ctx.lineTo(pr.sx - pad + corner, sy + pad);
-          ctx.moveTo(pr.sx + pad - corner, sy + pad); ctx.lineTo(pr.sx + pad, sy + pad); ctx.lineTo(pr.sx + pad, sy + pad - corner);
-          ctx.stroke();
-
-          // HP bar & label
-          const hpRatio = clamp(c.life / Math.max(1, c.max_life || 100), 0, 1);
-          const bw = Math.max(24, sz * 1.3);
-          ctx.fillStyle = 'rgba(0,0,0,0.65)';
-          ctx.fillRect(pr.sx - bw * 0.5, sy - pad - 10, bw, 4);
-          ctx.fillStyle = hpRatio > 0.4 ? '#22c55e' : '#ef4444';
-          ctx.fillRect(pr.sx - bw * 0.5, sy - pad - 10, bw * hpRatio, 4);
-
-          ctx.fillStyle = isLocked ? '#86efac' : '#f8fafc';
-          ctx.font = 'bold 10px ui-monospace, monospace';
-          ctx.textAlign = 'center';
-          ctx.fillText(`${c.name} ${pr.dist.toFixed(0)}m`, pr.sx, sy - pad - 13);
-          ctx.restore();
         }
+
+        // Target bracket
+        const pad = sz * 0.72 + (isLocked ? 5 : 2);
+        const defaultStroke = isBunker
+          ? (t.bunkerKind === 'core' ? 'rgba(232, 121, 249, 0.85)' : 'rgba(251, 191, 36, 0.8)')
+          : 'rgba(248, 113, 113, 0.75)';
+        ctx.strokeStyle = isLocked ? (this.lockedSolution.inRange ? '#4ade80' : '#f59e0b') : defaultStroke;
+        ctx.lineWidth = isLocked ? 2 : 1.2;
+        const corner = Math.max(4, pad * 0.38);
+        ctx.beginPath();
+        // 4 corners
+        ctx.moveTo(pr.sx - pad, sy - pad + corner); ctx.lineTo(pr.sx - pad, sy - pad); ctx.lineTo(pr.sx - pad + corner, sy - pad);
+        ctx.moveTo(pr.sx + pad - corner, sy - pad); ctx.lineTo(pr.sx + pad, sy - pad); ctx.lineTo(pr.sx + pad, sy - pad + corner);
+        ctx.moveTo(pr.sx - pad, sy + pad - corner); ctx.lineTo(pr.sx - pad, sy + pad); ctx.lineTo(pr.sx - pad + corner, sy + pad);
+        ctx.moveTo(pr.sx + pad - corner, sy + pad); ctx.lineTo(pr.sx + pad, sy + pad); ctx.lineTo(pr.sx + pad, sy + pad - corner);
+        ctx.stroke();
+
+        // HP bar & label
+        const hpRatio = clamp(t.life / Math.max(1, t.max_life || 100), 0, 1);
+        const bw = Math.max(24, sz * 1.3);
+        ctx.fillStyle = 'rgba(0,0,0,0.65)';
+        ctx.fillRect(pr.sx - bw * 0.5, sy - pad - 10, bw, 4);
+        ctx.fillStyle = hpRatio > 0.4 ? (isBunker ? '#f59e0b' : '#22c55e') : '#ef4444';
+        ctx.fillRect(pr.sx - bw * 0.5, sy - pad - 10, bw * hpRatio, 4);
+
+        ctx.fillStyle = isLocked ? '#86efac' : (isBunker ? '#fde68a' : '#f8fafc');
+        ctx.font = 'bold 10px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        const dispLabel = isBunker ? t.shortName : t.name;
+        ctx.fillText(`${dispLabel} ${pr.dist.toFixed(0)}m`, pr.sx, sy - pad - 13);
+        ctx.restore();
       }
 
       // 6. Off-screen enemy arrows

@@ -641,11 +641,28 @@ func (self *Ground) AliveCatapults() []*Catapult {
 	return alive
 }
 
-func (self *Ground) IsGameOver() bool {
-	if len(self.catapults) <= 1 {
-		return len(self.AliveCatapults()) == 0
+func (self *Ground) ActiveBunkers() int {
+	count := 0
+	for _, b := range self.bunkers {
+		if b != nil && !b.Destroyed {
+			count++
+		}
 	}
-	return len(self.AliveCatapults()) <= 1
+	return count
+}
+
+func (self *Ground) IsGameOver() bool {
+	alive := len(self.AliveCatapults())
+	if alive == 0 {
+		return true
+	}
+	if self.ActiveBunkers() > 0 {
+		return false
+	}
+	if len(self.catapults) <= 1 {
+		return len(self.bunkers) > 0
+	}
+	return alive <= 1
 }
 
 func (self *Ground) Summary() string {

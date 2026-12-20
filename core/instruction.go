@@ -464,6 +464,7 @@ func (self *Catapult) pick_up(material ui.Material, number int) int {
 		}
 
 		self.energy -= cost
+		clearBunkerBallFlags(ball)
 		ball.is_carried = true
 		ball.in_flight = false
 		ball.rolling = false

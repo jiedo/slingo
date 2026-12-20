@@ -4221,6 +4221,17 @@ function renderCombatRadar(frame, mine) {
     }
   }
 
+  // Highlight locked bunker target on radar
+  const lockedSol = playerCtrl && playerCtrl.lockedSolution;
+  if (lockedSol && lockedSol.target && lockedSol.target.isBunkerTarget && lockedSol.target.pos) {
+    const lp = toR(lockedSol.target.pos.x, lockedSol.target.pos.y);
+    ctx.strokeStyle = lockedSol.inRange ? '#22c55e' : '#f59e0b';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(lp.x, lp.y, 6.5, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
   // Cardinal labels
   ctx.fillStyle = 'rgba(148, 163, 184, 0.75)';
   ctx.font = 'bold 9px ui-monospace, monospace';
@@ -4332,6 +4343,43 @@ function renderCombatOverlay(frame, mine) {
     ctx.fillRect(lx - tw / 2, ly - 8, tw, 16);
     ctx.fillStyle = color;
     ctx.fillText(tag, lx, ly);
+  }
+
+  // Draw 3D combat lock bracket when auto-aim is locked onto a bunker key target (core, turret, or gate)
+  const lockedSol = playerCtrl && playerCtrl.lockedSolution;
+  if (lockedSol && lockedSol.target && lockedSol.target.isBunkerTarget && lockedSol.target.pos) {
+    const bt = lockedSol.target;
+    const myObj = catapultMeshes.get(mine.name);
+    const mx = myObj ? myObj.root.position.x : mine.pos.x;
+    const mz = myObj ? myObj.root.position.z : -mine.pos.y;
+    const bx = bt.pos.x;
+    const by = bt.pos.z;
+    const bz = -bt.pos.y;
+    const dist = Math.hypot(bx - mx, bz - mz);
+
+    _projVec.set(bx, by, bz);
+    _projVec.project(camera);
+    const behind = _projVec.z > 1.0;
+    const sx = (_projVec.x * 0.5 + 0.5) * w;
+    const sy = (-_projVec.y * 0.5 + 0.5) * h;
+    if (!behind && sx >= margin && sx <= w - margin && sy >= margin && sy <= h - margin) {
+      const b = 20;
+      const arm = 7;
+      const col = lockedSol.inRange ? '#22c55e' : '#f59e0b';
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(sx - b, sy - b + arm); ctx.lineTo(sx - b, sy - b); ctx.lineTo(sx - b + arm, sy - b);
+      ctx.moveTo(sx + b - arm, sy - b); ctx.lineTo(sx + b, sy - b); ctx.lineTo(sx + b, sy - b + arm);
+      ctx.moveTo(sx - b, sy + b - arm); ctx.lineTo(sx - b, sy + b); ctx.lineTo(sx - b + arm, sy + b);
+      ctx.moveTo(sx + b - arm, sy + b); ctx.lineTo(sx + b, sy + b); ctx.lineTo(sx + b, sy + b - arm);
+      ctx.stroke();
+
+      ctx.fillStyle = lockedSol.inRange ? '#4ade80' : '#fbbf24';
+      ctx.font = 'bold 11px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`LOCKED ${bt.name} · ${Math.round(dist)}m`, sx, sy + b + 15);
+    }
   }
 }
 

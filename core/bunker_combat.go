@@ -305,22 +305,45 @@ func (self *Ground) resolveBunkerProjectileHits() {
 			self.applyMortarSplash(ball, hitPos)
 		}
 
-		// Stop the projectile: bunker-fired rounds and stones shatter on concrete; player plumbum drops intact nearby
+		// Stop the projectile: player stones shatter on concrete; plumbum and bunker-fired shells drop intact nearby
+		wasBunkerBall := ball.bunkerOwnerID > 0
 		ball.in_flight = false
+		ball.rolling = false
 		ball.speed = ui.Vector{}
 		ball.owner = nil
-		if ball.bunkerOwnerID > 0 || ball.material == ui.Stone {
+		if wasBunkerBall {
+			clearBunkerBallFlags(ball)
+		}
+		if !wasBunkerBall && ball.material == ui.Stone {
 			ball.destroyed = true
 			ball.pos = hitPos
 			ball.prevPos = hitPos
 		} else {
-			// Step back slightly along trajectory so plumbum lands outside the concrete wall
+			// Step back slightly along trajectory so the round lands outside the concrete wall
 			dropPos := lerpVec3(ball.prevPos, hitPos, 0.85)
 			dropPos.Z = self.HeightAt(dropPos.X, dropPos.Y)
 			ball.pos = dropPos
 			ball.prevPos = dropPos
 		}
 	}
+}
+
+// clearBunkerBallFlags converts a landed or stopped bunker-fired shell into a normal
+// pickable ammo round so players can forage and fire it back at bunkers without friendly-fire
+// guards or repeated mortar splashes.
+func clearBunkerBallFlags(ball *Ball) {
+	if ball == nil {
+		return
+	}
+	ball.bunkerOwnerID = 0
+	ball.isMortar = false
+	ball.splashRadius = 0
+	ball.splashDamage = 0
+	ball.isInterceptor = false
+	w, s, r := BallSpec(ball.material)
+	ball.weight = w
+	ball.size = s
+	ball.radius = r
 }
 
 func (self *Ground) onBunkerCoreDestroyed(bunker *Bunker, attacker *Catapult, attackerName string, hitPos ui.Vector) {

@@ -261,3 +261,111 @@ func TestBunkerDefenseWeaponsEngageTargets(t *testing.T) {
 		t.Errorf("snapshot expected laser beams")
 	}
 }
+
+func TestBunkerShellsDropIntactAndArePickable(t *testing.T) {
+	g := NewGround()
+	g.SetSeed(31)
+	g.ConfigureEnvironment("flat", false)
+	g.ConfigureBunkers(1)
+
+	b := g.Bunkers()[0]
+
+	// 1. Bunker mortar shell hits ground: should apply splash, clear bunker flags, and remain pickable (not destroyed)
+	mortar := g.NewBall(ui.Plumbum, ui.Vector{X: 120, Y: 0, Z: 2.0}, false)
+	mortar.in_flight = true
+	mortar.bunkerOwnerID = b.ID
+	mortar.isMortar = true
+	mortar.splashRadius = BunkerMortarSplashRadius
+	mortar.splashDamage = BunkerMortarSplashDamage
+	mortar.weight = 30
+	mortar.radius = 0.55
+	mortar.prevPos = ui.Vector{X: 118, Y: 0, Z: 2.0}
+	mortar.pos = ui.Vector{X: 120, Y: 0, Z: -0.5}
+	mortar.speed = ui.Vector{X: 2.0, Y: 0, Z: -4.0}
+
+	// 2. Bunker autocannon stone hits ground: should also remain intact and pickable
+	autoRound := g.NewBall(ui.Stone, ui.Vector{X: 121, Y: 1, Z: 2.0}, false)
+	autoRound.in_flight = true
+	autoRound.bunkerOwnerID = b.ID
+	autoRound.weight = 6
+	autoRound.radius = 0.35
+	autoRound.prevPos = ui.Vector{X: 119, Y: 1, Z: 2.0}
+	autoRound.pos = ui.Vector{X: 121, Y: 1, Z: -0.5}
+	autoRound.speed = ui.Vector{X: 2.0, Y: 0, Z: -4.0}
+
+	g.resolveGroundImpacts()
+
+	if mortar.destroyed {
+		t.Fatalf("bunker mortar shell should not be destroyed on ground impact")
+	}
+	if mortar.bunkerOwnerID != 0 || mortar.isMortar {
+		t.Fatalf("bunker mortar flags should be cleared on impact: owner=%d isMortar=%v", mortar.bunkerOwnerID, mortar.isMortar)
+	}
+	if mortar.weight != PlumbumWeight {
+		t.Fatalf("landed mortar weight=%d, want standard PlumbumWeight=%d", mortar.weight, PlumbumWeight)
+	}
+
+	if autoRound.destroyed {
+		t.Fatalf("bunker autocannon round should not be destroyed on ground impact")
+	}
+	if autoRound.bunkerOwnerID != 0 {
+		t.Fatalf("bunker autocannon owner flag should be cleared on impact: owner=%d", autoRound.bunkerOwnerID)
+	}
+	if autoRound.weight != StoneWeight {
+		t.Fatalf("landed autocannon weight=%d, want standard StoneWeight=%d", autoRound.weight, StoneWeight)
+	}
+
+	// Verify a player standing nearby can pick up both landed bunker shells
+	cata := g.New_catapult_at(0, 2)
+	cata.mu.Lock()
+	cata.pos = ui.Vector{X: 120, Y: 0, Z: 0}
+	cata.balls = cata.balls[:0]
+	cata.load_slot = nil
+	cata.energy = 100
+	cata.mu.Unlock()
+
+	if got := cata.pick_up(ui.Plumbum, 1); got != 1 {
+		t.Fatalf("expected to pick up 1 landed bunker mortar plumbum, got %d", got)
+	}
+	if got := cata.pick_up(ui.Stone, 1); got != 1 {
+		t.Fatalf("expected to pick up 1 landed bunker autocannon stone, got %d", got)
+	}
+}
+
+func TestIsGameOverRespectsActiveBunkers(t *testing.T) {
+	g := NewGround()
+	g.SetSeed(37)
+	g.ConfigureEnvironment("flat", false)
+	g.ConfigureBunkers(1)
+
+	c1 := g.New_catapult_at(0, 2)
+	c2 := g.New_catapult_at(1, 2)
+
+	if g.IsGameOver() {
+		t.Fatalf("match should not be over with 2 alive players and 1 active bunker")
+	}
+
+	// Kill all other players leaving only 1 survivor while bunker is still standing
+	c2.kill()
+	if g.IsGameOver() {
+		t.Fatalf("match must NOT end/pause when 1 player survives and an active bunker remains")
+	}
+
+	// Destroying the bunker should now complete the match with c1 as winner
+	b := g.Bunkers()[0]
+	b.Destroyed = true
+	if !g.IsGameOver() {
+		t.Fatalf("match should end once only 1 player survives and all bunkers are destroyed")
+	}
+	snap := g.Snapshot()
+	if !snap.GameOver || snap.Winner != c1.name {
+		t.Fatalf("expected GameOver=true and Winner=%q, got GameOver=%v Winner=%q", c1.name, snap.GameOver, snap.Winner)
+	}
+
+	// If the last survivor dies while a bunker is still active, match should end
+	b.Destroyed = false
+	c1.kill()
+	if !g.IsGameOver() {
+		t.Fatalf("match should end when all players are dead even if a bunker remains")
+	}
+}

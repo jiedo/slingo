@@ -771,7 +771,7 @@ func (self *Ground) resolveCatapultHits() {
 			cataName := bestCata.name
 			bestCata.mu.Unlock()
 
-			// 砸中战车的石弹和铅弹完好，落于命中点正下方地面（地堡炮塔弹药命中后销毁避免污染地图）
+			// 砸中战车的石弹和铅弹完好，落于命中点正下方地面（含地堡炮弹，落地后可拾取）
 			ball.in_flight = false
 			ball.rolling = false
 			ball.speed = ui.Vector{}
@@ -779,17 +779,14 @@ func (self *Ground) resolveCatapultHits() {
 				self.applyMortarSplash(ball, bestHitPos)
 			}
 			if ball.bunkerOwnerID > 0 {
-				ball.destroyed = true
-				ball.pos = bestHitPos
-				ball.prevPos = bestHitPos
-			} else {
-				ball.pos = ui.Vector{
-					X: bestHitPos.X,
-					Y: bestHitPos.Y,
-					Z: self.HeightAt(bestHitPos.X, bestHitPos.Y),
-				}
-				ball.prevPos = ball.pos
+				clearBunkerBallFlags(ball)
 			}
+			ball.pos = ui.Vector{
+				X: bestHitPos.X,
+				Y: bestHitPos.Y,
+				Z: self.HeightAt(bestHitPos.X, bestHitPos.Y),
+			}
+			ball.prevPos = ball.pos
 			ball.owner = nil
 
 			glog.Infof("[tick %d] HIT! %s took %d kinetic damage (life=%d)", self.tick, cataName, damage, remainingLife)
@@ -830,12 +827,7 @@ func (self *Ground) resolveGroundImpacts() {
 			self.applyMortarSplash(ball, impactPos)
 		}
 		if ball.bunkerOwnerID > 0 {
-			ball.destroyed = true
-			ball.in_flight = false
-			ball.rolling = false
-			ball.speed = ui.Vector{}
-			ball.owner = nil
-			continue
+			clearBunkerBallFlags(ball)
 		}
 
 		// Check if it landed on any scattered ammo on the ground
@@ -1024,12 +1016,30 @@ func (self *Ground) resolveTerrainHazards() {
 }
 
 func (self *Ground) Refresh_ground() {
-	// Compact destroyed balls
+	// Compact destroyed balls and cap excess grounded ammo so long bunker fights stay fast
+	const maxGroundedBalls = 160
 	active := self.balls[:0]
+	groundedCount := 0
 	for _, ball := range self.balls {
 		if ball != nil && !ball.destroyed {
 			active = append(active, ball)
+			if !ball.is_carried && !ball.in_flight {
+				groundedCount++
+			}
 		}
+	}
+	if groundedCount > maxGroundedBalls {
+		toDrop := groundedCount - maxGroundedBalls
+		pruned := active[:0]
+		for _, ball := range active {
+			if toDrop > 0 && !ball.is_carried && !ball.in_flight {
+				ball.destroyed = true
+				toDrop--
+				continue
+			}
+			pruned = append(pruned, ball)
+		}
+		active = pruned
 	}
 	self.balls = active
 
