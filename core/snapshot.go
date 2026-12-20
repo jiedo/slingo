@@ -33,12 +33,15 @@ type CatapultSnapshot struct {
 }
 
 type BallSnapshot struct {
-	ID       int          `json:"id"`
-	Material string       `json:"material"`
-	InFlight bool         `json:"in_flight"`
-	Pos      Vec3Snapshot `json:"pos"`
-	Speed    Vec3Snapshot `json:"speed"`
-	Radius   float64      `json:"radius"`
+	ID            int          `json:"id"`
+	Material      string       `json:"material"`
+	InFlight      bool         `json:"in_flight"`
+	Pos           Vec3Snapshot `json:"pos"`
+	Speed         Vec3Snapshot `json:"speed"`
+	Radius        float64      `json:"radius"`
+	BunkerOwnerID int          `json:"bunker_owner_id,omitempty"`
+	IsMortar      bool         `json:"is_mortar,omitempty"`
+	IsInterceptor bool         `json:"is_interceptor,omitempty"`
 }
 
 type FrameEvent struct {
@@ -79,18 +82,76 @@ type EnergyPackSnapshot struct {
 	Radius float64      `json:"radius"`
 }
 
+type BunkerSegmentSnapshot struct {
+	ID         string  `json:"id"`
+	Kind       string  `json:"kind"` // wall, gate, baffle, roof, core
+	MinX       float64 `json:"min_x"`
+	MaxX       float64 `json:"max_x"`
+	MinY       float64 `json:"min_y"`
+	MaxY       float64 `json:"max_y"`
+	MinZ       float64 `json:"min_z"`
+	MaxZ       float64 `json:"max_z"`
+	HP         int     `json:"hp"`
+	MaxHP      int     `json:"max_hp"`
+	Destroyed  bool    `json:"destroyed"`
+	BlocksMove bool    `json:"blocks_move"`
+}
+
+type BunkerTurretSnapshot struct {
+	ID           string       `json:"id"`
+	Kind         string       `json:"kind"` // mortar, autocannon, interceptor, laser
+	Pos          Vec3Snapshot `json:"pos"`
+	Radius       float64      `json:"radius"`
+	AimDirection float64      `json:"aim_direction"`
+	AimElevation float64      `json:"aim_elevation"`
+	HP           int          `json:"hp"`
+	MaxHP        int          `json:"max_hp"`
+	Alive        bool         `json:"alive"`
+}
+
+type BunkerSnapshot struct {
+	ID          int                     `json:"id"`
+	Name        string                  `json:"name"`
+	Center      Vec3Snapshot            `json:"center"`
+	HalfSize    float64                 `json:"half_size"`
+	Destroyed   bool                    `json:"destroyed"`
+	DestroyedBy string                  `json:"destroyed_by,omitempty"`
+	CoreHP      int                     `json:"core_hp"`
+	CoreMaxHP   int                     `json:"core_max_hp"`
+	Segments    []BunkerSegmentSnapshot `json:"segments"`
+	Turrets     []BunkerTurretSnapshot  `json:"turrets"`
+}
+
+type MortarWarningSnapshot struct {
+	ID     int          `json:"id"`
+	Pos    Vec3Snapshot `json:"pos"`
+	Radius float64      `json:"radius"`
+	TTL    int          `json:"ttl"`
+}
+
+type LaserBeamSnapshot struct {
+	BunkerID int          `json:"bunker_id"`
+	TurretID string       `json:"turret_id"`
+	From     Vec3Snapshot `json:"from"`
+	To       Vec3Snapshot `json:"to"`
+	TTL      int          `json:"ttl"`
+}
+
 type FrameSnapshot struct {
-	Tick          int                  `json:"tick"`
-	TickDT        float64              `json:"tick_dt"`
-	ArenaHalfSize float64              `json:"arena_half_size"`
-	GameOver      bool                 `json:"game_over"`
-	Winner        string               `json:"winner,omitempty"`
-	Wind          Vec3Snapshot         `json:"wind"`
-	Terrain       *TerrainSnapshot     `json:"terrain,omitempty"`
-	Catapults     []CatapultSnapshot   `json:"catapults"`
-	Balls         []BallSnapshot       `json:"balls"`
-	EnergyPacks   []EnergyPackSnapshot `json:"energy_packs,omitempty"`
-	Events        []FrameEvent         `json:"events,omitempty"`
+	Tick           int                     `json:"tick"`
+	TickDT         float64                 `json:"tick_dt"`
+	ArenaHalfSize  float64                 `json:"arena_half_size"`
+	GameOver       bool                    `json:"game_over"`
+	Winner         string                  `json:"winner,omitempty"`
+	Wind           Vec3Snapshot            `json:"wind"`
+	Terrain        *TerrainSnapshot        `json:"terrain,omitempty"`
+	Catapults      []CatapultSnapshot      `json:"catapults"`
+	Balls          []BallSnapshot          `json:"balls"`
+	EnergyPacks    []EnergyPackSnapshot    `json:"energy_packs,omitempty"`
+	Bunkers        []BunkerSnapshot        `json:"bunkers,omitempty"`
+	MortarWarnings []MortarWarningSnapshot `json:"mortar_warnings,omitempty"`
+	LaserBeams     []LaserBeamSnapshot     `json:"laser_beams,omitempty"`
+	Events         []FrameEvent            `json:"events,omitempty"`
 }
 
 func materialName(m ui.Material) string {
@@ -181,12 +242,15 @@ func (self *Ground) Snapshot() FrameSnapshot {
 			continue
 		}
 		balls = append(balls, BallSnapshot{
-			ID:       b.id,
-			Material: materialName(b.material),
-			InFlight: b.in_flight,
-			Pos:      toVec3(b.pos),
-			Speed:    toVec3(b.speed),
-			Radius:   b.radius,
+			ID:            b.id,
+			Material:      materialName(b.material),
+			InFlight:      b.in_flight,
+			Pos:           toVec3(b.pos),
+			Speed:         toVec3(b.speed),
+			Radius:        b.radius,
+			BunkerOwnerID: b.bunkerOwnerID,
+			IsMortar:      b.isMortar,
+			IsInterceptor: b.isInterceptor,
 		})
 	}
 
@@ -217,22 +281,113 @@ func (self *Ground) Snapshot() FrameSnapshot {
 		})
 	}
 
+	bunkers := make([]BunkerSnapshot, 0, len(self.bunkers))
+	for _, b := range self.bunkers {
+		if b == nil {
+			continue
+		}
+		segs := make([]BunkerSegmentSnapshot, 0, len(b.Segments))
+		coreHP, coreMaxHP := 0, 0
+		for _, s := range b.Segments {
+			if s == nil {
+				continue
+			}
+			if s.Kind == BunkerSegCore {
+				coreHP = s.HP
+				coreMaxHP = s.MaxHP
+			}
+			segs = append(segs, BunkerSegmentSnapshot{
+				ID:         s.ID,
+				Kind:       string(s.Kind),
+				MinX:       s.MinX,
+				MaxX:       s.MaxX,
+				MinY:       s.MinY,
+				MaxY:       s.MaxY,
+				MinZ:       s.MinZ,
+				MaxZ:       s.MaxZ,
+				HP:         s.HP,
+				MaxHP:      s.MaxHP,
+				Destroyed:  s.Destroyed,
+				BlocksMove: s.BlocksMove,
+			})
+		}
+		turrets := make([]BunkerTurretSnapshot, 0, len(b.Turrets))
+		for _, t := range b.Turrets {
+			if t == nil {
+				continue
+			}
+			turrets = append(turrets, BunkerTurretSnapshot{
+				ID:           t.ID,
+				Kind:         string(t.Kind),
+				Pos:          toVec3(t.Pos),
+				Radius:       t.Radius,
+				AimDirection: t.AimDirection,
+				AimElevation: t.AimElevation,
+				HP:           t.HP,
+				MaxHP:        t.MaxHP,
+				Alive:        t.Alive,
+			})
+		}
+		bunkers = append(bunkers, BunkerSnapshot{
+			ID:          b.ID,
+			Name:        b.Name,
+			Center:      toVec3(b.Center),
+			HalfSize:    b.HalfSize,
+			Destroyed:   b.Destroyed,
+			DestroyedBy: b.DestroyedBy,
+			CoreHP:      coreHP,
+			CoreMaxHP:   coreMaxHP,
+			Segments:    segs,
+			Turrets:     turrets,
+		})
+	}
+
+	warnings := make([]MortarWarningSnapshot, 0, len(self.mortarWarnings))
+	for _, w := range self.mortarWarnings {
+		if w == nil || w.TTL <= 0 {
+			continue
+		}
+		warnings = append(warnings, MortarWarningSnapshot{
+			ID:     w.ID,
+			Pos:    toVec3(w.Pos),
+			Radius: w.Radius,
+			TTL:    w.TTL,
+		})
+	}
+
+	beams := make([]LaserBeamSnapshot, 0, len(self.bunkerLaserBeams))
+	for _, beam := range self.bunkerLaserBeams {
+		if beam == nil || beam.TTL <= 0 {
+			continue
+		}
+		beams = append(beams, LaserBeamSnapshot{
+			BunkerID: beam.BunkerID,
+			TurretID: beam.TurretID,
+			From:     toVec3(beam.From),
+			To:       toVec3(beam.To),
+			TTL:      beam.TTL,
+		})
+	}
+
 	var terrainSnap *TerrainSnapshot
 	if self.tick == 0 && self.terrain != nil {
 		terrainSnap = self.terrain.SampleGrid(self.halfSize, TerrainGridSize)
 	}
 
 	return FrameSnapshot{
-		Tick:          self.tick,
-		TickDT:        TickDT,
-		ArenaHalfSize: self.halfSize,
-		GameOver:      gameOver,
-		Winner:        winner,
-		Wind:          toVec3(self.wind),
-		Terrain:       terrainSnap,
-		Catapults:     catas,
-		Balls:         balls,
-		EnergyPacks:   packs,
-		Events:        evs,
+		Tick:           self.tick,
+		TickDT:         TickDT,
+		ArenaHalfSize:  self.halfSize,
+		GameOver:       gameOver,
+		Winner:         winner,
+		Wind:           toVec3(self.wind),
+		Terrain:        terrainSnap,
+		Catapults:      catas,
+		Balls:          balls,
+		EnergyPacks:    packs,
+		Bunkers:        bunkers,
+		MortarWarnings: warnings,
+		LaserBeams:     beams,
+		Events:         evs,
 	}
 }

@@ -35,6 +35,13 @@ type Ball struct {
 	// shooter grace period to avoid instant self-hit at muzzle
 	owner      *Catapult
 	graceTicks int
+
+	// bunker-fired projectile metadata
+	bunkerOwnerID int
+	isMortar      bool
+	splashRadius  float64
+	splashDamage  int
+	isInterceptor bool
 }
 
 type Instruction struct {
@@ -232,9 +239,12 @@ func (self *Catapult) kill() {
 type Ground struct {
 	name string
 
-	catapults   []*Catapult
-	balls       []*Ball
-	energyPacks []*EnergyPack
+	catapults        []*Catapult
+	balls            []*Ball
+	energyPacks      []*EnergyPack
+	bunkers          []*Bunker
+	mortarWarnings   []*MortarWarning
+	bunkerLaserBeams []*BunkerLaserBeam
 
 	// simulation state & environment
 	tick                   int

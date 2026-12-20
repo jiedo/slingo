@@ -31,6 +31,7 @@ type MatchConfig struct {
 	EnergyPackRespawn int      `json:"energy_pack_respawn"`
 	RepairEnabled     bool     `json:"repair_enabled"`
 	RepairCost        int      `json:"repair_cost"`
+	Bunkers           *int     `json:"bunkers,omitempty"`
 }
 
 // MatchResult captures the outcome of a completed or cancelled match.
@@ -84,6 +85,16 @@ func (c MatchConfig) Normalize() (MatchConfig, error) {
 	}
 	if out.EnergyPackRespawn == 0 {
 		out.EnergyPackRespawn = core.DefaultEnergyPackRespawnTicks
+	}
+	if out.Bunkers == nil {
+		v := core.DefaultBunkerCount
+		out.Bunkers = &v
+	} else {
+		v := *out.Bunkers
+		if v < 0 || v > core.MaxBunkerCount {
+			return out, fmt.Errorf("invalid bunkers count %d (must be 0..%d)", v, core.MaxBunkerCount)
+		}
+		out.Bunkers = &v
 	}
 
 	cleanedBots := make([]string, 0, len(out.Bots))
@@ -219,6 +230,11 @@ func RunMatchWithPlayers(
 	g := core.NewGround()
 	g.SetSeed(cfg.Seed)
 	g.ConfigureEnvironment(cfg.Terrain, cfg.Wind)
+	bunkerCount := core.DefaultBunkerCount
+	if cfg.Bunkers != nil {
+		bunkerCount = *cfg.Bunkers
+	}
+	g.ConfigureBunkers(bunkerCount)
 	g.ConfigureRecovery(cfg.EnergyRegen, cfg.RepairEnabled, cfg.RepairCost)
 	energyPacksEnabled := cfg.EnergyPacks == nil || *cfg.EnergyPacks
 	g.ConfigureEnergyPacks(
@@ -252,6 +268,9 @@ func RunMatchWithPlayers(
 		{ui.Stone, 0, -70},
 	}
 	for _, a := range neutralAmmo {
+		if g.IsPointInsideAnyBunker(a.x, a.y, 4.0) {
+			continue
+		}
 		g.NewBall(a.mat, ui.Vector{X: a.x, Y: a.y, Z: 0}, false)
 	}
 

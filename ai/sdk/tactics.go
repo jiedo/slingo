@@ -108,6 +108,43 @@ func PickOpportunisticTarget(pos ui.Vector, enemies []*ui.Sling, minSafeDist, ma
 	return best, bestDist
 }
 
+// PickBunkerTarget selects the highest-priority bunker target (gate to breach first,
+// then core when close/inside, then nearby defense turrets).
+func PickBunkerTarget(pos ui.Vector, targets []*ui.BunkerTarget) (*ui.BunkerTarget, float64) {
+	if len(targets) == 0 {
+		return nil, 0
+	}
+	var best *ui.BunkerTarget
+	bestScore := math.Inf(1)
+	bestDist := 0.0
+	for _, t := range targets {
+		if t == nil || t.HP <= 0 {
+			continue
+		}
+		d := Dist2D(pos, t.Pos)
+		score := d
+		switch t.Kind {
+		case "core":
+			// Strongly prioritize core when already inside/close to the bunker
+			if d < 42.0 {
+				score -= 45.0
+			} else {
+				score += 30.0
+			}
+		case "gate":
+			score -= 20.0
+		case "turret":
+			score -= 8.0
+		}
+		if score < bestScore {
+			bestScore = score
+			best = t
+			bestDist = d
+		}
+	}
+	return best, bestDist
+}
+
 // SolveBallistic3D computes bearing, adjusted elevation, launch speed, and flight time
 // accounting for 3D elevation delta (target.Z - muzzle.Z) and first-order air drag.
 func SolveBallistic3D(shooter, target ui.Vector, preferredElev float64) (bearing, elev, speed, flightTime float64, ok bool) {

@@ -1,0 +1,263 @@
+package core
+
+import (
+	"math"
+	"testing"
+
+	"slingo/ui"
+)
+
+func TestConfigureBunkersAndTerrainFlattening(t *testing.T) {
+	g := NewGround()
+	g.SetSeed(42)
+	g.ConfigureEnvironment("hills", false)
+	g.ConfigureBunkers(2)
+
+	if len(g.Bunkers()) != 2 {
+		t.Fatalf("expected 2 bunkers, got %d", len(g.Bunkers()))
+	}
+
+	for _, b := range g.Bunkers() {
+		// Floor across interior should be completely level at Center.Z
+		for _, off := range [][2]float64{{0, 0}, {10, -10}, {-15, 12}, {20, 20}} {
+			h := g.HeightAt(b.Center.X+off[0], b.Center.Y+off[1])
+			if math.Abs(h-b.Center.Z) > 0.05 {
+				t.Errorf("bunker %s interior height at offset %v = %.2f, want %.2f", b.Name, off, h, b.Center.Z)
+			}
+		}
+		// No lava/water pool should overlap the bunker interior
+		if ob := g.ObstacleAt(b.Center.X, b.Center.Y); ob != nil {
+			t.Errorf("bunker %s center overlaps obstacle %v", b.Name, ob.Kind)
+		}
+		if len(b.Turrets) != 8 {
+			t.Errorf("bunker %s expected 8 turrets, got %d", b.Name, len(b.Turrets))
+		}
+	}
+
+	// Configuring 0 bunkers clears them
+	g.ConfigureBunkers(0)
+	if len(g.Bunkers()) != 0 {
+		t.Fatalf("expected 0 bunkers after reset, got %d", len(g.Bunkers()))
+	}
+}
+
+func TestBunkerGateBlocksVehicleUntilBreached(t *testing.T) {
+	g := NewGround()
+	g.SetSeed(7)
+	g.ConfigureEnvironment("flat", false)
+	g.ConfigureBunkers(1)
+
+	b := g.Bunkers()[0]
+	var eastGate *BunkerSegment
+	for _, seg := range b.Segments {
+		if seg.Kind == BunkerSegGate && seg.MinX > b.Center.X {
+			eastGate = seg
+			break
+		}
+	}
+	if eastGate == nil {
+		t.Fatalf("expected east blast gate on bunker")
+	}
+
+	cata := g.New_catapult_at(0, 2)
+	// Place catapult trying to penetrate the east gate from outside
+	cata.mu.Lock()
+	cata.pos = ui.Vector{X: eastGate.MaxX + 1.0, Y: 0, Z: 0}
+	cata.prevPos = cata.pos
+	cata.mu.Unlock()
+
+	g.resolveBunkerVehicleCollisions()
+
+	cata.mu.RLock()
+	pushedX := cata.pos.X
+	r := cata.collisionProfile.MoveRadius
+	cata.mu.RUnlock()
+
+	if pushedX < eastGate.MaxX+r-0.05 {
+		t.Fatalf("intact gate should push vehicle out to >= %.2f, got %.2f", eastGate.MaxX+r, pushedX)
+	}
+
+	// Now breach the gate and verify vehicle can drive right through the opening
+	eastGate.Destroyed = true
+	eastGate.HP = 0
+
+	cata.mu.Lock()
+	cata.pos = ui.Vector{X: (eastGate.MinX + eastGate.MaxX) * 0.5, Y: 0, Z: 0}
+	cata.mu.Unlock()
+	g.resolveBunkerVehicleCollisions()
+
+	cata.mu.RLock()
+	insideX := cata.pos.X
+	cata.mu.RUnlock()
+	if math.Abs(insideX-(eastGate.MinX+eastGate.MaxX)*0.5) > 0.1 {
+		t.Fatalf("breached gate should allow vehicle passage, but pos.X shifted to %.2f", insideX)
+	}
+}
+
+func TestBunkerRoofBlocksHighArcCoreShot(t *testing.T) {
+	g := NewGround()
+	g.SetSeed(11)
+	g.ConfigureEnvironment("flat", false)
+	g.ConfigureBunkers(1)
+
+	b := g.Bunkers()[0]
+	core := b.CoreSegment()
+	if core == nil {
+		t.Fatalf("expected core segment")
+	}
+	initialCoreHP := core.HP
+
+	// Drop a high-arc plumbum shell straight down from above the roof toward the core
+	ball := g.NewBall(ui.Plumbum, ui.Vector{X: b.Center.X, Y: b.Center.Y, Z: b.Center.Z + 18.0}, false)
+	ball.in_flight = true
+	ball.prevPos = ui.Vector{X: b.Center.X, Y: b.Center.Y, Z: b.Center.Z + 18.0}
+	ball.pos = ui.Vector{X: b.Center.X, Y: b.Center.Y, Z: b.Center.Z + 4.0}
+	ball.speed = ui.Vector{X: 0, Y: 0, Z: -45.0}
+
+	g.resolveBunkerProjectileHits()
+
+	if core.HP != initialCoreHP {
+		t.Fatalf("overhead roof should shield core from vertical shell: core HP changed %d -> %d", initialCoreHP, core.HP)
+	}
+	if ball.in_flight {
+		t.Fatalf("shell should have stopped on the roof canopy")
+	}
+}
+
+func TestBunkerCoreDestructionDropsLootAndBuffsAttacker(t *testing.T) {
+	g := NewGround()
+	g.SetSeed(19)
+	g.ConfigureEnvironment("flat", false)
+	g.ConfigureBunkers(1)
+
+	b := g.Bunkers()[0]
+	core := b.CoreSegment()
+	core.HP = 10 // low HP so a single direct shot destroys it
+
+	attacker := g.New_catapult_at(0, 2)
+	attacker.mu.Lock()
+	attacker.name = "raider-1"
+	attacker.life = 90
+	attacker.energy = 40
+	initMaxLife := attacker.max_life
+	initMaxEnergy := attacker.capacity_energy
+	attacker.mu.Unlock()
+
+	packsBefore := len(g.energyPacks)
+
+	// Fire a direct horizontal shot from inside the core chamber into the core
+	ball := g.NewBall(ui.Plumbum, ui.Vector{X: b.Center.X + 8.0, Y: b.Center.Y, Z: b.Center.Z + 3.0}, false)
+	ball.in_flight = true
+	ball.owner = attacker
+	ball.prevPos = ui.Vector{X: b.Center.X + 8.0, Y: b.Center.Y, Z: b.Center.Z + 3.0}
+	ball.pos = ui.Vector{X: b.Center.X, Y: b.Center.Y, Z: b.Center.Z + 3.0}
+	ball.speed = ui.Vector{X: -55.0, Y: 0, Z: 0}
+
+	g.resolveBunkerProjectileHits()
+
+	if !b.Destroyed {
+		t.Fatalf("expected bunker to be marked destroyed")
+	}
+	if b.DestroyedBy != "raider-1" {
+		t.Fatalf("expected DestroyedBy=raider-1, got %q", b.DestroyedBy)
+	}
+	// All turrets should be powered down
+	for _, tur := range b.Turrets {
+		if tur.Alive {
+			t.Errorf("turret %s should be disabled after core destruction", tur.ID)
+		}
+	}
+	// Loot packs spawned
+	if len(g.energyPacks) < packsBefore+4 {
+		t.Errorf("expected at least 4 loot energy packs, before=%d after=%d", packsBefore, len(g.energyPacks))
+	}
+	// Conqueror buff applied
+	attacker.mu.RLock()
+	gotMaxLife := attacker.max_life
+	gotLife := attacker.life
+	gotMaxEnergy := attacker.capacity_energy
+	gotEnergy := attacker.energy
+	attacker.mu.RUnlock()
+
+	if gotMaxLife != initMaxLife+BunkerRewardMaxLifeBonus {
+		t.Errorf("max_life=%d, want %d", gotMaxLife, initMaxLife+BunkerRewardMaxLifeBonus)
+	}
+	if gotLife <= 90 {
+		t.Errorf("expected attacker heal, life=%d", gotLife)
+	}
+	if gotMaxEnergy != initMaxEnergy+BunkerRewardMaxEnergyBonus {
+		t.Errorf("capacity_energy=%d, want %d", gotMaxEnergy, initMaxEnergy+BunkerRewardMaxEnergyBonus)
+	}
+	if gotEnergy <= 40 {
+		t.Errorf("expected attacker energy refill, energy=%d", gotEnergy)
+	}
+}
+
+func TestBunkerDefenseWeaponsEngageTargets(t *testing.T) {
+	g := NewGround()
+	g.SetSeed(23)
+	g.ConfigureEnvironment("flat", false)
+	g.ConfigureBunkers(1)
+
+	b := g.Bunkers()[0]
+	// Zero all turret cooldowns so they fire immediately on update
+	for _, tur := range b.Turrets {
+		tur.CooldownRemain = 0
+	}
+
+	// 1. Place a target at mortar & autocannon range outside the East gate
+	outerCata := g.New_catapult_at(0, 2)
+	outerCata.mu.Lock()
+	outerCata.pos = ui.Vector{X: b.Center.X + 75.0, Y: b.Center.Y + 12.0, Z: b.Center.Z}
+	outerCata.mu.Unlock()
+
+	// 2. Place an intruder right inside the core chamber within laser range
+	innerCata := g.New_catapult_at(1, 2)
+	innerCata.mu.Lock()
+	innerCata.pos = ui.Vector{X: b.Center.X + 8.0, Y: b.Center.Y + 8.0, Z: b.Center.Z}
+	innerLifeBefore := innerCata.life
+	innerCata.mu.Unlock()
+
+	// 3. Spawn an incoming high-arc shell heading toward the bunker for the interceptor turret
+	incoming := g.NewBall(ui.Stone, ui.Vector{X: b.Center.X - 70.0, Y: b.Center.Y + 70.0, Z: 35.0}, false)
+	incoming.in_flight = true
+	incoming.speed = ui.Vector{X: 35.0, Y: -35.0, Z: 10.0}
+
+	g.updateBunkers()
+
+	if len(g.mortarWarnings) == 0 {
+		t.Errorf("expected mortar turret to fire and create a mortar warning")
+	}
+	if len(g.bunkerLaserBeams) == 0 {
+		t.Errorf("expected inner laser turret to fire at intruder")
+	}
+	innerCata.mu.RLock()
+	innerLifeAfter := innerCata.life
+	innerCata.mu.RUnlock()
+	if innerLifeAfter >= innerLifeBefore {
+		t.Errorf("expected inner laser to damage intruder: before=%d after=%d", innerLifeBefore, innerLifeAfter)
+	}
+
+	foundInterceptor := false
+	for _, ball := range g.balls {
+		if ball != nil && ball.isInterceptor && ball.in_flight {
+			foundInterceptor = true
+			break
+		}
+	}
+	if !foundInterceptor {
+		t.Errorf("expected point-defense interceptor turret to launch an intercept shell")
+	}
+
+	// Verify snapshot includes bunkers, mortar warnings, and laser beams
+	snap := g.Snapshot()
+	if len(snap.Bunkers) != 1 {
+		t.Errorf("snapshot expected 1 bunker, got %d", len(snap.Bunkers))
+	}
+	if len(snap.MortarWarnings) == 0 {
+		t.Errorf("snapshot expected mortar warnings")
+	}
+	if len(snap.LaserBeams) == 0 {
+		t.Errorf("snapshot expected laser beams")
+	}
+}

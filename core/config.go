@@ -85,6 +85,43 @@ const (
 	WaterFrictionBonus    float64 = 0.85 // water drag bonus slowing vehicles
 )
 
+// Bunker fortress defaults
+const (
+	DefaultBunkerCount         int     = 1
+	MaxBunkerCount             int     = 2
+	BunkerSingleHalfSize       float64 = 42.0 // 84m x 84m when 1 bunker is active
+	BunkerDualHalfSize         float64 = 36.0 // 72m x 72m each when 2 bunkers are active
+	BunkerPadBlendMargin       float64 = 16.0 // smooth ramp transition from terrain to bunker floor
+	BunkerWallThickness        float64 = 3.5
+	BunkerWallHeight           float64 = 8.5
+	BunkerGateWidth            float64 = 16.0
+	BunkerGateHeight           float64 = 7.2
+	BunkerRoofHeight           float64 = 8.8
+	BunkerRoofThickness        float64 = 2.0
+	BunkerWallHP               int     = 900
+	BunkerGateHP               int     = 320
+	BunkerBaffleHP             int     = 450
+	BunkerRoofHP               int     = 4000
+	BunkerCoreHP               int     = 500
+	BunkerTurretHP             int     = 160
+	BunkerMortarRangeMin       float64 = 52.0
+	BunkerMortarRangeMax       float64 = 210.0
+	BunkerMortarSplashRadius   float64 = 9.5
+	BunkerMortarSplashDamage   int     = 28
+	BunkerMortarCooldownTicks  int     = 48
+	BunkerAutoRangeMax         float64 = 96.0
+	BunkerAutoCooldownTicks    int     = 32
+	BunkerInterceptorRangeMax  float64 = 115.0
+	BunkerInterceptorCooldown  int     = 14
+	BunkerLaserRangeMax        float64 = 44.0
+	BunkerLaserDamage          int     = 16
+	BunkerLaserCooldownTicks   int     = 22
+	BunkerRewardMaxLifeBonus   int     = 50
+	BunkerRewardHealAmount     int     = 80
+	BunkerRewardMaxEnergyBonus int     = 40
+	BunkerRewardEnergyRefill   int     = 60
+)
+
 // Energy & damage scaling
 const (
 	DamageScale            float64 = 0.0055 // damage = 0.5 * weight * speed^2 * DamageScale (avoids instant one-shots)

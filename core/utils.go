@@ -126,9 +126,12 @@ func (self *Ground) SpawnEnergyPack(pos ui.Vector, amount int) *EnergyPack {
 func (self *Ground) spawnRandomEnergyPack() *EnergyPack {
 	span := self.halfSize * 0.78
 	var x, y float64
-	for attempt := 0; attempt < 25; attempt++ {
+	for attempt := 0; attempt < 30; attempt++ {
 		x = (self.rng.Float64()*2.0 - 1.0) * span
 		y = (self.rng.Float64()*2.0 - 1.0) * span
+		if self.IsPointInsideAnyBunker(x, y, 4.0) {
+			continue
+		}
 		if ob := self.ObstacleAt(x, y); ob == nil || ob.Kind != ObstacleLava {
 			break
 		}
@@ -201,14 +204,20 @@ func (self *Ground) New_catapult() (cata *Catapult) {
 // New_catapult_at spawns a catapult evenly spaced around a ring when total > 0.
 func (self *Ground) New_catapult_at(idx, total int) (cata *Catapult) {
 	spawnRadius := 65.0
-	if self.halfSize > 0 && spawnRadius > self.halfSize*0.45 {
-		spawnRadius = self.halfSize * 0.45
+	if len(self.bunkers) > 0 {
+		spawnRadius = 118.0
+	}
+	if self.halfSize > 0 && spawnRadius > self.halfSize*0.62 {
+		spawnRadius = self.halfSize * 0.62
 	}
 	var angle float64
 	if total > 0 {
 		angle = float64(idx) * (2.0 * math.Pi / float64(total))
 	} else {
 		spawnRadius = 50.0
+		if len(self.bunkers) > 0 {
+			spawnRadius = 110.0
+		}
 		angle = float64(idx) * math.Pi
 		if idx >= 2 {
 			angle = float64(idx) * (2.0 * math.Pi / 6.0)
@@ -217,21 +226,21 @@ func (self *Ground) New_catapult_at(idx, total int) (cata *Catapult) {
 	spawnX := spawnRadius * math.Cos(angle)
 	spawnY := spawnRadius * math.Sin(angle)
 
-	// Ensure catapults do not spawn inside a lava or water pool
-	if self.terrain != nil {
-		for attempt := 0; attempt < 24; attempt++ {
-			if ob := self.terrain.ObstacleAt(spawnX, spawnY); ob == nil {
-				break
-			}
-			// Nudge outward along spawn angle or rotate slightly
-			r := spawnRadius + float64((attempt/4)+1)*14.0
-			a := angle + float64(attempt%4)*0.18
-			if r > self.halfSize*0.82 {
-				r = self.halfSize * 0.82
-			}
-			spawnX = r * math.Cos(a)
-			spawnY = r * math.Sin(a)
+	// Ensure catapults do not spawn inside a lava/water pool or inside any bunker
+	for attempt := 0; attempt < 32; attempt++ {
+		inPool := self.terrain != nil && self.terrain.ObstacleAt(spawnX, spawnY) != nil
+		inBunker := self.IsPointInsideAnyBunker(spawnX, spawnY, 12.0)
+		if !inPool && !inBunker {
+			break
 		}
+		// Nudge outward along spawn angle or rotate slightly
+		r := spawnRadius + float64((attempt/4)+1)*16.0
+		a := angle + float64(attempt%4)*0.22
+		if r > self.halfSize*0.84 {
+			r = self.halfSize * 0.84
+		}
+		spawnX = r * math.Cos(a)
+		spawnY = r * math.Sin(a)
 	}
 
 	spawnPos := ui.Vector{
@@ -375,14 +384,23 @@ func (self *Ground) ProcessPendingSpawns() {
 
 func (self *Ground) chooseSafeSpawnPos() ui.Vector {
 	// Try candidate points around a ring and pick the one farthest from existing alive catapults
-	bestPos := ui.Vector{X: 0, Y: 0}
+	bestPos := ui.Vector{X: 110, Y: 0}
 	bestMinDist := -1.0
-	for i := 0; i < 16; i++ {
+	for i := 0; i < 32; i++ {
 		angle := self.rng.Float64() * 2.0 * math.Pi
 		r := 25.0 + self.rng.Float64()*45.0
+		if len(self.bunkers) > 0 {
+			r = 85.0 + self.rng.Float64()*75.0
+		}
 		cand := ui.Vector{
 			X: clampFloat(r*math.Cos(angle), -self.halfSize*0.8, self.halfSize*0.8),
 			Y: clampFloat(r*math.Sin(angle), -self.halfSize*0.8, self.halfSize*0.8),
+		}
+		if self.IsPointInsideAnyBunker(cand.X, cand.Y, 10.0) {
+			continue
+		}
+		if self.terrain != nil && self.terrain.ObstacleAt(cand.X, cand.Y) != nil {
+			continue
 		}
 		minDist := 1e9
 		for _, c := range self.catapults {
@@ -513,9 +531,9 @@ func (self *Ground) Step_all_catapults() {
 	}
 }
 
-func (self *Ground) scan(scanner *Catapult, origin ui.Vector, direction float64, scope float64, distance float64) ([]*Ball, []*Catapult, []*EnergyPack) {
+func (self *Ground) scan(scanner *Catapult, origin ui.Vector, direction float64, scope float64, distance float64) ([]*Ball, []*Catapult, []*EnergyPack, []*ui.BunkerTarget) {
 	if distance <= 0 || scope <= 0 {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	halfScope := scope / 2.0
 	if halfScope > 180.0 {
@@ -571,7 +589,46 @@ func (self *Ground) scan(scanner *Catapult, origin ui.Vector, direction float64,
 		}
 	}
 
-	return foundBalls, foundCatas, foundPacks
+	foundBunkers := make([]*ui.BunkerTarget, 0)
+	for _, b := range self.bunkers {
+		if b == nil || b.Destroyed {
+			continue
+		}
+		for _, seg := range b.Segments {
+			if seg == nil || seg.Destroyed {
+				continue
+			}
+			if seg.Kind != BunkerSegGate && seg.Kind != BunkerSegCore {
+				continue
+			}
+			c := seg.Center()
+			if inSector(c) {
+				foundBunkers = append(foundBunkers, &ui.BunkerTarget{
+					BunkerID: b.ID,
+					Kind:     string(seg.Kind),
+					Pos:      c,
+					HP:       seg.HP,
+					MaxHP:    seg.MaxHP,
+				})
+			}
+		}
+		for _, t := range b.Turrets {
+			if t == nil || !t.Alive {
+				continue
+			}
+			if inSector(t.Pos) {
+				foundBunkers = append(foundBunkers, &ui.BunkerTarget{
+					BunkerID: b.ID,
+					Kind:     "turret",
+					Pos:      t.Pos,
+					HP:       t.HP,
+					MaxHP:    t.MaxHP,
+				})
+			}
+		}
+	}
+
+	return foundBalls, foundCatas, foundPacks, foundBunkers
 }
 
 func (self *Ground) AliveCatapults() []*Catapult {

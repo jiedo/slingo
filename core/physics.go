@@ -55,6 +55,9 @@ func (self *Ground) Update_ground() {
 	// 1.5. Resolve vehicle-to-vehicle 2D collisions (separation, impulse, ram damage)
 	self.resolveCatapultCollisions()
 
+	// 1.6. Resolve vehicle-to-bunker structural collisions
+	self.resolveBunkerVehicleCollisions()
+
 	// 2. Integrate in-flight ball trajectories
 	for _, ball := range self.balls {
 		if ball == nil || ball.destroyed || !ball.in_flight {
@@ -87,11 +90,17 @@ func (self *Ground) Update_ground() {
 		}
 	}
 
+	// 2.5. Run automated bunker defense turrets and update telegraphs/beams
+	self.updateBunkers()
+
 	// 3. Mid-air ball-vs-ball interception
 	self.resolveMidAirCollisions()
 
-	// 4. Ball-vs-catapult hits
+	// 4. Ball-vs-catapult hits (shielded by terrain ridges and bunker walls)
 	self.resolveCatapultHits()
+
+	// 4.5. Ball-vs-bunker structural & turret hits
+	self.resolveBunkerProjectileHits()
 
 	// 5. Ball-vs-ground & scattered ammo impacts
 	self.resolveGroundImpacts()
@@ -597,11 +606,16 @@ func (self *Ground) resolveCatapultHits() {
 			continue
 		}
 
-		// Ensure terrain ridges block shots before reaching a target behind them.
+		// Ensure terrain ridges and bunker walls block shots before reaching a target behind them.
 		_, groundTOI, _ := self.findGroundImpactT(ball.prevPos, ball.pos)
+		bunkerHit, bunkerTOI, _, _, _, _ := self.findBunkerHitT(ball.prevPos, ball.pos, ball.radius, ball.bunkerOwnerID, ball.graceTicks)
+		limitTOI := groundTOI
+		if bunkerHit && bunkerTOI < limitTOI {
+			limitTOI = bunkerTOI
+		}
 
 		var bestCata *Catapult
-		bestTOI := groundTOI + 1e-9
+		bestTOI := limitTOI + 1e-9
 		var bestHitPos ui.Vector
 
 		for _, cata := range self.catapults {
@@ -646,15 +660,24 @@ func (self *Ground) resolveCatapultHits() {
 			cataName := bestCata.name
 			bestCata.mu.Unlock()
 
-			// 砸中战车的石弹和铅弹完好，落于命中点正下方地面
+			// 砸中战车的石弹和铅弹完好，落于命中点正下方地面（地堡炮塔弹药命中后销毁避免污染地图）
 			ball.in_flight = false
 			ball.speed = ui.Vector{}
-			ball.pos = ui.Vector{
-				X: bestHitPos.X,
-				Y: bestHitPos.Y,
-				Z: self.HeightAt(bestHitPos.X, bestHitPos.Y),
+			if ball.isMortar {
+				self.applyMortarSplash(ball, bestHitPos)
 			}
-			ball.prevPos = ball.pos
+			if ball.bunkerOwnerID > 0 {
+				ball.destroyed = true
+				ball.pos = bestHitPos
+				ball.prevPos = bestHitPos
+			} else {
+				ball.pos = ui.Vector{
+					X: bestHitPos.X,
+					Y: bestHitPos.Y,
+					Z: self.HeightAt(bestHitPos.X, bestHitPos.Y),
+				}
+				ball.prevPos = ball.pos
+			}
 			ball.owner = nil
 
 			glog.Infof("[tick %d] HIT! %s took %d kinetic damage (life=%d)", self.tick, cataName, damage, remainingLife)
@@ -693,6 +716,14 @@ func (self *Ground) resolveGroundImpacts() {
 		ball.in_flight = false
 		ball.speed = ui.Vector{}
 		ball.owner = nil
+
+		if ball.isMortar {
+			self.applyMortarSplash(ball, impactPos)
+		}
+		if ball.bunkerOwnerID > 0 {
+			ball.destroyed = true
+			continue
+		}
 
 		// Check if it landed on any scattered ammo on the ground
 		hitScattered := false

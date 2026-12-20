@@ -495,6 +495,14 @@
         </select>
       </div>
       <div class="form-field">
+        <span>地堡要塞系统</span>
+        <select id="cfgBunkers">
+          <option value="1">1 座居中要塞 (默认)</option>
+          <option value="2">2 座对角要塞</option>
+          <option value="0">关闭 (0 座)</option>
+        </select>
+      </div>
+      <div class="form-field">
         <span>维修能耗 (能量/HP)</span>
         <input type="number" id="cfgRepairCost" min="1" max="20" step="1" value="2" />
       </div>
@@ -590,6 +598,7 @@
   const cfgMaxTicks = document.getElementById('cfgMaxTicks');
   const cfgEnergyRegen = document.getElementById('cfgEnergyRegen');
   const cfgEnergyPacks = document.getElementById('cfgEnergyPacks');
+  const cfgBunkers = document.getElementById('cfgBunkers');
   const cfgRepairEnabled = document.getElementById('cfgRepairEnabled');
   const cfgRepairCost = document.getElementById('cfgRepairCost');
   const cfgSeed = document.getElementById('cfgSeed');
@@ -858,6 +867,7 @@
       cfgMaxTicks.value = cfg.max_ticks != null ? cfg.max_ticks : 2000;
       cfgEnergyRegen.value = cfg.energy_regen != null ? cfg.energy_regen : 0;
       cfgEnergyPacks.value = String(cfg.energy_packs !== false);
+      if (cfgBunkers) cfgBunkers.value = String(cfg.bunkers != null ? cfg.bunkers : 1);
       cfgRepairEnabled.value = String(cfg.repair_enabled !== false);
       cfgRepairCost.value = cfg.repair_cost != null && cfg.repair_cost > 0 ? cfg.repair_cost : 2;
       cfgRepairCost.disabled = cfgRepairEnabled.value !== 'true';
@@ -940,6 +950,7 @@
       max_ticks: Math.max(50, parseInt(cfgMaxTicks.value, 10) || 2000),
       energy_regen: Number.isFinite(regenVal) ? Math.max(0, regenVal) : 0,
       energy_packs: cfgEnergyPacks.value === 'true',
+      bunkers: cfgBunkers ? (parseInt(cfgBunkers.value, 10) || 0) : 1,
       repair_enabled: cfgRepairEnabled.value === 'true',
       repair_cost: Number.isFinite(repairCostVal) && repairCostVal > 0 ? repairCostVal : 2,
       seed: Number.isFinite(seedVal) ? seedVal : 0,
@@ -1422,6 +1433,132 @@
         ctx.stroke();
         ctx.restore();
       }
+    }
+
+    // 2.4. Draw fortified bunkers (floor, walls, gates, baffles, core, roof outline, turrets, warnings, lasers)
+    for (const bk of frame.bunkers || []) {
+      const x0 = toX(bk.center.x - bk.half_size);
+      const y0 = toY(bk.center.y + bk.half_size);
+      const szPx = bk.half_size * 2 * scale;
+      ctx.save();
+      // Concrete foundation pad
+      ctx.fillStyle = bk.destroyed ? 'rgba(30, 41, 59, 0.45)' : 'rgba(51, 65, 85, 0.58)';
+      ctx.strokeStyle = bk.destroyed ? 'rgba(100, 116, 139, 0.35)' : 'rgba(148, 163, 184, 0.55)';
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(x0, y0, szPx, szPx);
+      ctx.strokeRect(x0, y0, szPx, szPx);
+
+      // Structural segments
+      for (const seg of bk.segments || []) {
+        if (seg.destroyed) continue;
+        const sx = toX(seg.min_x);
+        const sy = toY(seg.max_y);
+        const sw = Math.max(2, (seg.max_x - seg.min_x) * scale);
+        const sh = Math.max(2, (seg.max_y - seg.min_y) * scale);
+        if (seg.kind === 'roof') {
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.5)';
+          ctx.setLineDash([4, 4]);
+          ctx.fillRect(sx, sy, sw, sh);
+          ctx.strokeRect(sx, sy, sw, sh);
+          ctx.setLineDash([]);
+          continue;
+        }
+        if (seg.kind === 'wall') {
+          ctx.fillStyle = '#475569';
+          ctx.strokeStyle = '#94a3b8';
+        } else if (seg.kind === 'gate') {
+          ctx.fillStyle = '#d97706';
+          ctx.strokeStyle = '#fde68a';
+        } else if (seg.kind === 'baffle') {
+          ctx.fillStyle = '#64748b';
+          ctx.strokeStyle = '#cbd5e1';
+        } else if (seg.kind === 'core') {
+          const low = seg.max_hp > 0 && seg.hp / seg.max_hp < 0.45;
+          ctx.fillStyle = low ? '#ef4444' : '#0ea5e9';
+          ctx.strokeStyle = low ? '#fecaca' : '#bae6fd';
+        }
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(sx, sy, sw, sh);
+        ctx.strokeRect(sx, sy, sw, sh);
+      }
+
+      // Automated turrets
+      for (const t of bk.turrets || []) {
+        const tx = toX(t.pos.x);
+        const ty = toY(t.pos.y);
+        const tr = Math.max(3.5, (t.radius || 2.0) * scale * 0.85);
+        ctx.save();
+        ctx.translate(tx, ty);
+        let tColor = '#94a3b8';
+        if (!t.alive) tColor = '#334155';
+        else if (t.kind === 'mortar') tColor = '#f97316';
+        else if (t.kind === 'autocannon') tColor = '#fbbf24';
+        else if (t.kind === 'interceptor') tColor = '#38bdf8';
+        else if (t.kind === 'laser') tColor = '#ef4444';
+
+        ctx.fillStyle = tColor;
+        ctx.beginPath();
+        ctx.arc(0, 0, tr, 0, Math.PI * 2);
+        ctx.fill();
+        if (t.alive) {
+          const rad = -(t.aim_direction || 0) * Math.PI / 180;
+          ctx.strokeStyle = '#f8fafc';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(Math.cos(rad) * tr * 1.9, Math.sin(rad) * tr * 1.9);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Bunker label & Core HP bar
+      const cx = toX(bk.center.x);
+      const cy = toY(bk.center.y);
+      ctx.font = 'bold 10px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = bk.destroyed ? '#94a3b8' : '#e0f2fe';
+      ctx.fillText(bk.destroyed ? `${bk.name} [已摧毁]` : `${bk.name} (${bk.core_hp}/${bk.core_max_hp})`, cx, y0 - 6);
+      if (!bk.destroyed && bk.core_max_hp > 0) {
+        const bw = 48;
+        const bh = 4;
+        const ratio = Math.max(0, Math.min(1, bk.core_hp / bk.core_max_hp));
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+        ctx.fillRect(cx - bw / 2, cy - 16, bw, bh);
+        ctx.fillStyle = ratio < 0.45 ? '#ef4444' : '#38bdf8';
+        ctx.fillRect(cx - bw / 2, cy - 16, bw * ratio, bh);
+      }
+      ctx.restore();
+    }
+
+    // Mortar landing warning circles
+    for (const w of frame.mortar_warnings || []) {
+      const wx = toX(w.pos.x);
+      const wy = toY(w.pos.y);
+      const wr = Math.max(6, w.radius * scale);
+      ctx.save();
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.16)';
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.85)';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.arc(wx, wy, wr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Inner defense laser beams
+    for (const lb of frame.laser_beams || []) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.92)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(toX(lb.from.x), toY(lb.from.y));
+      ctx.lineTo(toX(lb.to.x), toY(lb.to.y));
+      ctx.stroke();
+      ctx.restore();
     }
 
     // 2.5. Draw collectible energy packs

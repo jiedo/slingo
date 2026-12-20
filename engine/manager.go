@@ -51,6 +51,7 @@ type StartRequest struct {
 	EnergyPackRespawn *int     `json:"energy_pack_respawn,omitempty"`
 	RepairEnabled     *bool    `json:"repair_enabled,omitempty"`
 	RepairCost        *int     `json:"repair_cost,omitempty"`
+	Bunkers           *int     `json:"bunkers,omitempty"`
 }
 
 // ResetEventPayload is sent over SSE `event: reset` when a new match begins.
@@ -345,6 +346,10 @@ func (m *SessionManager) mergeConfigLocked(req StartRequest) MatchConfig {
 	}
 	if req.RepairCost != nil {
 		out.RepairCost = *req.RepairCost
+	}
+	if req.Bunkers != nil {
+		v := *req.Bunkers
+		out.Bunkers = &v
 	}
 	return out
 }

@@ -197,7 +197,7 @@ func (self *Catapult) execute(instruction Instruction) {
 			instruction.result = [2]float64{direction_angle, elevation_angle}
 		case "scan":
 			if para, ok := instruction.parameter.(ui.ParaScan); ok {
-				balls, catapults, packs := self.scan(
+				balls, catapults, packs, bunkerTargets := self.scan(
 					para.Direction,
 					para.Scope,
 					para.Distance)
@@ -246,6 +246,7 @@ func (self *Catapult) execute(instruction Instruction) {
 					Pills:       ui_pills,
 					Slings:      ui_slings,
 					EnergyPacks: ui_packs,
+					Bunkers:     bunkerTargets,
 				}
 			}
 		}
@@ -617,11 +618,11 @@ func (self *Catapult) get_aim() (direction_angle float64, elevation_angle float6
 
 // 耗时随scan面积不同而不同
 // direction是方位角度，scope是左右范围角度和，distance是扫描距离深度
-func (self *Catapult) scan(direction float64, scope float64, distance float64) ([]*Ball, []*Catapult, []*EnergyPack) {
+func (self *Catapult) scan(direction float64, scope float64, distance float64) ([]*Ball, []*Catapult, []*EnergyPack, []*ui.BunkerTarget) {
 	self.mu.Lock()
 	if self.energy < ScanEnergyBase {
 		self.mu.Unlock()
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	self.energy -= ScanEnergyBase
 	origin := self.pos

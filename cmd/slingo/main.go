@@ -30,6 +30,7 @@ func main() {
 	energyPackRespawn := flag.Int("energy-pack-respawn", core.DefaultEnergyPackRespawnTicks, "ticks between respawning a map energy pack")
 	repairEnabled := flag.Bool("repair", true, "enable bot life repair command (false disables life recovery)")
 	repairCost := flag.Int("repair-cost", core.RepairEnergyPerLife, "energy cost per 1 life point repaired")
+	bunkerCount := flag.Int("bunkers", core.DefaultBunkerCount, "number of fortified bunkers on the map (0, 1, or 2)")
 	botsFlag := flag.String("bots", "", "comma-separated built-in AI roster (e.g. sniper,brawler,dodger,interceptor,scavenger)")
 	listBots := flag.Bool("list-bots", false, "list all available built-in AI types and exit")
 	localBots := flag.Int("local-bots", 2, "number of built-in ibot instances (used when -bots is empty)")
@@ -72,6 +73,7 @@ func main() {
 		EnergyPackRespawn: *energyPackRespawn,
 		RepairEnabled:     *repairEnabled,
 		RepairCost:        *repairCost,
+		Bunkers:           bunkerCount,
 	}
 
 	// Validate config upfront so invalid flags fail fast

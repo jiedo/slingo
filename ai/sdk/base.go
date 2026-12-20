@@ -261,16 +261,21 @@ func (b *BaseBot) Scan(direction, scope, distance float64) ([]*ui.Pill, []*ui.Sl
 }
 
 func (b *BaseBot) ScanAll(direction, scope, distance float64) ([]*ui.Pill, []*ui.Sling, []*ui.EnergyPack) {
+	pills, slings, packs, _ := b.ScanFull(direction, scope, distance)
+	return pills, slings, packs
+}
+
+func (b *BaseBot) ScanFull(direction, scope, distance float64) ([]*ui.Pill, []*ui.Sling, []*ui.EnergyPack, []*ui.BunkerTarget) {
 	res, ok := b.sendCommand("scan", ui.ParaScan{
 		Direction: direction,
 		Scope:     scope,
 		Distance:  distance,
 	})
 	if !ok {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	if v, ok := res.(ui.ResultScan); ok {
-		return v.Pills, v.Slings, v.EnergyPacks
+		return v.Pills, v.Slings, v.EnergyPacks, v.Bunkers
 	}
-	return nil, nil, nil
+	return nil, nil, nil, nil
 }

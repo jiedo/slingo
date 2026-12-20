@@ -37,13 +37,22 @@ type frictionPatch struct {
 	sigma float64
 }
 
+type bunkerFlatPad struct {
+	cx          float64
+	cy          float64
+	halfSize    float64
+	baseZ       float64
+	blendMargin float64
+}
+
 // Terrain defines a continuous, differentiable 3D heightfield, spatially varying ground friction,
-// and surface obstacle pools (lava and water).
+// surface obstacle pools (lava and water), and leveled bunker foundation pads.
 type Terrain struct {
-	flat      bool
-	hills     []gaussianHill
-	patches   []frictionPatch
-	obstacles []TerrainObstacle
+	flat       bool
+	hills      []gaussianHill
+	patches    []frictionPatch
+	obstacles  []TerrainObstacle
+	bunkerPads []bunkerFlatPad
 }
 
 func NewTerrain(rng *rand.Rand, halfSize float64, flat bool) *Terrain {
@@ -211,7 +220,42 @@ func (t *Terrain) baseHeightAt(x, y float64) float64 {
 	return z
 }
 
-// HeightAt returns the ground elevation Z at (x, y), including carved pool basins.
+// AddBunkerPad levels a square terrain foundation for a bunker fortress, smoothly blending
+// to surrounding hills over blendMargin, and removes any overlapping lava/water pools.
+// Returns the leveled foundation elevation baseZ.
+func (t *Terrain) AddBunkerPad(cx, cy, halfSize, blendMargin float64) float64 {
+	if t == nil {
+		return 0
+	}
+	if blendMargin < 4.0 {
+		blendMargin = 4.0
+	}
+	// Sample average elevation around center for a natural plateau height
+	baseZ := t.baseHeightAt(cx, cy)
+	baseZ = math.Round(baseZ*100) / 100
+
+	// Remove any lava/water pools whose rim overlaps the bunker pad + margin
+	padClearR := halfSize*math.Sqrt2 + blendMargin + 6.0
+	kept := t.obstacles[:0]
+	for _, ob := range t.obstacles {
+		if math.Hypot(ob.X-cx, ob.Y-cy) < padClearR+ob.Radius*1.48 {
+			continue
+		}
+		kept = append(kept, ob)
+	}
+	t.obstacles = kept
+
+	t.bunkerPads = append(t.bunkerPads, bunkerFlatPad{
+		cx:          cx,
+		cy:          cy,
+		halfSize:    halfSize,
+		baseZ:       baseZ,
+		blendMargin: blendMargin,
+	})
+	return baseZ
+}
+
+// HeightAt returns the ground elevation Z at (x, y), including carved pool basins and bunker pads.
 func (t *Terrain) HeightAt(x, y float64) float64 {
 	if t == nil {
 		return 0
@@ -232,12 +276,27 @@ func (t *Terrain) HeightAt(x, y float64) float64 {
 		s := u * u * (3.0 - 2.0*u) // smoothstep [0, 1]
 		z = ob.RimZ*(1.0-s) + z*s
 	}
+	for _, pad := range t.bunkerPads {
+		dx := math.Abs(x-pad.cx) - pad.halfSize
+		dy := math.Abs(y-pad.cy) - pad.halfSize
+		outsideX := math.Max(0, dx)
+		outsideY := math.Max(0, dy)
+		dist := math.Hypot(outsideX, outsideY)
+		if dist <= 0 {
+			return pad.baseZ
+		}
+		if dist < pad.blendMargin {
+			u := dist / pad.blendMargin
+			s := u * u * (3.0 - 2.0*u)
+			z = pad.baseZ*(1.0-s) + z*s
+		}
+	}
 	return z
 }
 
 // SlopeAt returns the partial derivatives (dZ/dx, dZ/dy) at (x, y).
 func (t *Terrain) SlopeAt(x, y float64) (dhdx float64, dhdy float64) {
-	if t == nil || (t.flat && len(t.obstacles) == 0) {
+	if t == nil || (t.flat && len(t.obstacles) == 0 && len(t.bunkerPads) == 0) {
 		return 0, 0
 	}
 	const eps = 0.05

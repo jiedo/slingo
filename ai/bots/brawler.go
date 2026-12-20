@@ -33,7 +33,7 @@ func (b *Brawler) Start(commandChan chan ui.Command) {
 
 		pos := b.GetPosition()
 		dir := b.GetDirection()
-		pills, enemies, packs := b.ScanAll(0, 360, 280)
+		pills, enemies, packs, bunkerTargets := b.ScanFull(0, 360, 280)
 		if b.IsStopped() {
 			return
 		}
@@ -83,6 +83,26 @@ func (b *Brawler) Start(commandChan chan ui.Command) {
 		}
 
 		target, dist := sdk.ClosestEnemy(pos, enemies)
+		bunkerTarget, bunkerDist := sdk.PickBunkerTarget(pos, bunkerTargets)
+		if target == nil && bunkerTarget != nil {
+			if bunkerDist > 26.0 {
+				lf, rf := sdk.SteerTowards(pos, dir, bunkerTarget.Pos, 185)
+				b.Run(lf, rf)
+			} else {
+				b.Run(0, 0)
+			}
+			if b.IsLoaded() && energy >= 32 {
+				prefElev := 26.0
+				if bunkerTarget.Kind == "core" && bunkerDist < 36.0 {
+					prefElev = 14.0
+				}
+				bearing, elev, speed, _, ok := sdk.SolveBallistic3D(pos, bunkerTarget.Pos, prefElev)
+				if ok && b.Aim(bearing, elev) {
+					b.Fire(speed)
+				}
+			}
+			continue
+		}
 		if target == nil {
 			lf, rf := sdk.SteerTowards(pos, dir, ui.Vector{}, 165)
 			b.Run(lf, rf)
