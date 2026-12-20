@@ -53,76 +53,78 @@
       .slingo-subtitle-bar {
         position: absolute;
         left: 50%;
-        bottom: 22px;
+        bottom: 26px;
         transform: translateX(-50%);
-        max-width: min(680px, calc(100% - 40px));
+        max-width: min(860px, calc(100% - 48px));
         pointer-events: none;
         z-index: 45;
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 6px;
+        gap: 8px;
       }
       .slingo-sub-item {
-        padding: 7px 14px;
-        border-radius: 10px;
-        background: rgba(15, 23, 42, 0.86);
-        border: 1px solid rgba(148, 163, 184, 0.32);
-        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+        padding: 10px 20px;
+        border-radius: 12px;
+        background: rgba(15, 23, 42, 0.88);
+        border: 1px solid rgba(148, 163, 184, 0.38);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
         color: #f8fafc;
-        font-size: 14px;
+        font-size: 20px;
+        font-weight: 500;
         line-height: 1.45;
         text-align: center;
+        text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
         backdrop-filter: blur(8px);
         transition: opacity 0.25s ease;
       }
       .slingo-sub-item.live {
-        border-color: rgba(56, 189, 248, 0.7);
+        border-color: rgba(56, 189, 248, 0.78);
       }
       .slingo-sub-item b {
-        margin-right: 8px;
+        margin-right: 10px;
         font-weight: 700;
       }
       .slingo-talk-bubble {
         position: absolute;
         left: 0;
         top: 0;
-        max-width: 260px;
-        padding: 6px 10px;
-        border-radius: 9px;
-        background: rgba(15, 23, 42, 0.88);
-        border: 1px solid rgba(148, 163, 184, 0.35);
-        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
-        color: #f1f5f9;
-        font-size: 12px;
-        line-height: 1.42;
+        max-width: 320px;
+        padding: 8px 13px;
+        border-radius: 10px;
+        background: rgba(15, 23, 42, 0.90);
+        border: 1px solid rgba(148, 163, 184, 0.4);
+        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.48);
+        color: #f8fafc;
+        font-size: 15px;
+        line-height: 1.45;
         backdrop-filter: blur(6px);
         will-change: transform, opacity;
         transition: opacity 0.12s linear;
       }
       .slingo-talk-bubble.live {
-        border-color: rgba(56, 189, 248, 0.72);
-        box-shadow: 0 6px 22px rgba(56, 189, 248, 0.25);
-        background: rgba(15, 23, 42, 0.94);
+        border-color: rgba(56, 189, 248, 0.78);
+        box-shadow: 0 8px 24px rgba(56, 189, 248, 0.28);
+        background: rgba(15, 23, 42, 0.95);
       }
       .slingo-talk-bubble.offscreen {
-        opacity: 0.78;
+        opacity: 0.82;
         border-style: dashed;
       }
       .slingo-talk-bubble .stb-head {
         display: flex;
         align-items: center;
         gap: 6px;
-        font-size: 10.5px;
+        font-size: 13px;
         font-weight: 700;
-        margin-bottom: 2px;
+        margin-bottom: 3px;
         letter-spacing: 0.02em;
       }
       .slingo-talk-bubble .stb-badge {
-        font-size: 9.5px;
-        padding: 0 4px;
+        font-size: 11px;
+        padding: 0 5px;
         border-radius: 4px;
-        background: rgba(56, 189, 248, 0.16);
+        background: rgba(56, 189, 248, 0.18);
         color: #7dd3fc;
         font-weight: 600;
       }
@@ -267,7 +269,8 @@
         scrollbar-width: thin;
       }
       .srp-msg {
-        line-height: 1.42;
+        font-size: 13.5px;
+        line-height: 1.48;
         word-break: break-word;
       }
       .srp-msg.sys {
