@@ -44,11 +44,44 @@
     style.id = 'slingo-chatter-css';
     style.textContent = `
       .slingo-talk-layer {
-        position: fixed;
+        position: absolute;
         inset: 0;
         pointer-events: none;
         z-index: 42;
         overflow: hidden;
+      }
+      .slingo-subtitle-bar {
+        position: absolute;
+        left: 50%;
+        bottom: 22px;
+        transform: translateX(-50%);
+        max-width: min(680px, calc(100% - 40px));
+        pointer-events: none;
+        z-index: 45;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+      }
+      .slingo-sub-item {
+        padding: 7px 14px;
+        border-radius: 10px;
+        background: rgba(15, 23, 42, 0.86);
+        border: 1px solid rgba(148, 163, 184, 0.32);
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+        color: #f8fafc;
+        font-size: 14px;
+        line-height: 1.45;
+        text-align: center;
+        backdrop-filter: blur(8px);
+        transition: opacity 0.25s ease;
+      }
+      .slingo-sub-item.live {
+        border-color: rgba(56, 189, 248, 0.7);
+      }
+      .slingo-sub-item b {
+        margin-right: 8px;
+        font-weight: 700;
       }
       .slingo-talk-bubble {
         position: absolute;
@@ -99,11 +132,11 @@
       }
 
       .slingo-radio-panel {
-        position: fixed;
+        position: absolute;
         left: 14px;
-        bottom: 66px;
+        bottom: 18px;
         width: 340px;
-        max-width: calc(100vw - 28px);
+        max-width: calc(100% - 28px);
         background: rgba(15, 23, 42, 0.90);
         border: 1px solid rgba(56, 189, 248, 0.32);
         border-radius: 12px;
@@ -373,13 +406,22 @@
       this.knownTankKey = '';
       this.spatialFn = null;
 
-      // UI
+      // UI mounted inside #dropZone so bubbles, subtitles, and radio panel stay visible in Fullscreen mode
+      this.container = opts.container || document.getElementById('dropZone') || document.body;
       this.btnMode = null;
       this.btnPanel = null;
       this.bubbles = [];
+      this.subtitles = [];
       this.layer = document.createElement('div');
       this.layer.className = 'slingo-talk-layer';
-      document.body.appendChild(this.layer);
+      this.subtitleBar = document.createElement('div');
+      this.subtitleBar.className = 'slingo-subtitle-bar';
+      if (this.container === document.body) {
+        this.layer.style.position = 'fixed';
+        this.subtitleBar.style.position = 'fixed';
+      }
+      this.container.appendChild(this.layer);
+      this.container.appendChild(this.subtitleBar);
 
       this._buildRadioPanel();
       this._fetchStatus();
@@ -504,7 +546,11 @@
           <button class="srp-btn" type="button">发送</button>
         </div>
       `;
-      document.body.appendChild(panel);
+      if (this.container === document.body) {
+        panel.style.position = 'fixed';
+        panel.style.bottom = '66px';
+      }
+      this.container.appendChild(panel);
 
       this.panel = panel;
       this.dotLLM = panel.querySelector('[data-dot="llm"]');
@@ -961,10 +1007,14 @@
       item.audio = { src, gain, pan };
       this._spatializeNode(item.tankName, gain, pan, true);
 
-      // Keep matching bubble alive for the full duration of the spoken audio
+      // Keep matching bubble & subtitle alive for the full duration of the spoken audio
       const matchBubble = this.bubbles.find((b) => b.tankName === item.tankName && b.text === item.text);
       if (matchBubble) {
         matchBubble.until = Math.max(matchBubble.until, this.simTime + buf.duration + 0.6);
+      }
+      const matchSub = this.subtitles.find((s) => s.tankName === item.tankName && s.text === item.text);
+      if (matchSub) {
+        matchSub.until = Math.max(matchSub.until, this.simTime + buf.duration + 0.6);
       }
 
       src.onended = () => {
@@ -1248,6 +1298,7 @@
         const endT = this.simTime + buf.duration / rate + 0.4;
         u.until = Math.max(u.until, endT);
         if (u.bubble) u.bubble.until = Math.max(u.bubble.until, endT);
+        if (u.bubble && u.bubble.sub) u.bubble.sub.until = Math.max(u.bubble.sub.until, endT);
         src.onended = () => {
           if (u.audio && u.audio.src === src) u.audio = null;
         };
@@ -1314,14 +1365,36 @@
         pos: spec.pos,
         until: this.simTime + spec.duration,
         fade: 0,
+        sub: null,
       };
       this.bubbles.push(b);
+
+      // Also render in bottom-center subtitle strip so speech is always readable in fullscreen
+      const subEl = document.createElement('div');
+      subEl.className = 'slingo-sub-item' + (spec.live ? ' live' : '');
+      subEl.innerHTML = `<b style="color:${spec.color}">${escapeHtml(spec.label)}</b><span>${escapeHtml(spec.text)}</span>`;
+      this.subtitleBar.appendChild(subEl);
+      const sub = {
+        el: subEl,
+        tankName: spec.tankName,
+        text: spec.text,
+        until: this.simTime + spec.duration,
+        fade: 0,
+      };
+      this.subtitles.push(sub);
+      b.sub = sub;
+      while (this.subtitles.length > 2) {
+        const old = this.subtitles.shift();
+        old.el.remove();
+      }
       return b;
     }
 
     clearBubbles() {
       for (const b of this.bubbles) b.el.remove();
       this.bubbles.length = 0;
+      for (const s of this.subtitles) s.el.remove();
+      this.subtitles.length = 0;
     }
 
     update(dt, projectFn) {
@@ -1359,9 +1432,12 @@
         }
       }
 
-      // Position and fade bubbles
+      // Position and fade bubbles (in container-local coordinates so Fullscreen works accurately)
       const byName = new Map();
       for (const c of this.lastFrame?.catapults || []) byName.set(c.name, c);
+      const cRect = this.container === document.body
+        ? { left: 0, top: 0, width: global.innerWidth, height: global.innerHeight }
+        : this.container.getBoundingClientRect();
 
       for (let i = this.bubbles.length - 1; i >= 0; i--) {
         const b = this.bubbles[i];
@@ -1381,24 +1457,40 @@
           }
         }
 
-        if (typeof projectFn === 'function' && b.pos) {
+        if (typeof projectFn === 'function' && b.pos && cRect.width > 0 && cRect.height > 0) {
           const p = projectFn(b.pos);
           if (p) {
-            let x = p.x;
-            let y = p.y;
+            let x = p.x - cRect.left;
+            let y = p.y - cRect.top;
             const behind = !!p.behind;
             if (behind) {
-              x = global.innerWidth - x;
-              y = global.innerHeight * 0.72;
+              x = cRect.width - x;
+              y = cRect.height * 0.72;
             }
-            const padX = Math.min(150, global.innerWidth * 0.25);
-            const topY = 74;
-            const botY = global.innerHeight - 110;
-            const off = behind || x < padX || x > global.innerWidth - padX || y < topY || y > botY;
-            x = clamp(x, padX, global.innerWidth - padX);
+            const padX = Math.min(140, cRect.width * 0.25);
+            const topY = 58;
+            const botY = cRect.height - 96;
+            const off = behind || x < padX || x > cRect.width - padX || y < topY || y > botY;
+            x = clamp(x, padX, cRect.width - padX);
             y = clamp(y, topY, botY);
             b.el.classList.toggle('offscreen', off);
             b.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+          }
+        }
+      }
+
+      // Fade and clean up bottom-center subtitles
+      for (let i = this.subtitles.length - 1; i >= 0; i--) {
+        const s = this.subtitles[i];
+        if (this.simTime > s.until && !s.fade) {
+          s.fade = 0.35;
+        }
+        if (s.fade > 0) {
+          s.fade -= safeDt;
+          s.el.style.opacity = clamp(s.fade / 0.35, 0, 1).toFixed(2);
+          if (s.fade <= 0) {
+            s.el.remove();
+            this.subtitles.splice(i, 1);
           }
         }
       }
