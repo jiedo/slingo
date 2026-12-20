@@ -52,6 +52,9 @@ func (self *Ground) Update_ground() {
 		self.updateCatapultPhysics(cata, dt)
 	}
 
+	// 1.5. Resolve vehicle-to-vehicle 2D collisions (separation, impulse, ram damage)
+	self.resolveCatapultCollisions()
+
 	// 2. Integrate in-flight ball trajectories
 	for _, ball := range self.balls {
 		if ball == nil || ball.destroyed || !ball.in_flight {
@@ -60,6 +63,8 @@ func (self *Ground) Update_ground() {
 		if ball.graceTicks > 0 {
 			ball.graceTicks--
 		}
+
+		ball.prevPos = ball.pos
 
 		// Gravity + aerodynamic drag relative to wind
 		relVx := ball.speed.X - self.wind.X
@@ -105,6 +110,8 @@ func (self *Ground) updateCatapultPhysics(cata *Catapult, dt float64) {
 	if !cata.alive {
 		return
 	}
+
+	cata.prevPos = cata.pos
 
 	fl := cata.left_wheel_force
 	fr := cata.right_wheel_force
@@ -237,6 +244,227 @@ func (self *Ground) updateCatapultPhysics(cata *Catapult, dt float64) {
 	}
 }
 
+func (self *Ground) resolveCatapultCollisions() {
+	n := len(self.catapults)
+	if n < 2 {
+		return
+	}
+
+	const separationPasses = 2
+	for pass := 0; pass < separationPasses; pass++ {
+		for i := 0; i < n; i++ {
+			a := self.catapults[i]
+			if a == nil || !a.IsAlive() {
+				continue
+			}
+			for j := i + 1; j < n; j++ {
+				b := self.catapults[j]
+				if b == nil || !b.IsAlive() {
+					continue
+				}
+
+				// Always lock in canonical index order (i < j) to avoid deadlock.
+				a.mu.Lock()
+				b.mu.Lock()
+				if !a.alive || !b.alive {
+					b.mu.Unlock()
+					a.mu.Unlock()
+					continue
+				}
+
+				dx := b.pos.X - a.pos.X
+				dy := b.pos.Y - a.pos.Y
+				minDist := a.radius + b.radius
+				distSq := dx*dx + dy*dy
+				if distSq >= minDist*minDist {
+					b.mu.Unlock()
+					a.mu.Unlock()
+					continue
+				}
+
+				dist := math.Sqrt(distSq)
+				var nx, ny float64
+				if dist < 1e-6 {
+					nx, ny = 1.0, 0.0
+				} else {
+					nx = dx / dist
+					ny = dy / dist
+				}
+				overlap := minDist - dist
+
+				mA := float64(a.TotalWeight())
+				if mA <= 0 {
+					mA = float64(DefaultWeight)
+				}
+				mB := float64(b.TotalWeight())
+				if mB <= 0 {
+					mB = float64(DefaultWeight)
+				}
+				invA := 1.0 / mA
+				invB := 1.0 / mB
+				invSum := invA + invB
+
+				// Mass-weighted positional separation
+				pushA := overlap * (invA / invSum)
+				pushB := overlap * (invB / invSum)
+				a.pos.X = clampFloat(a.pos.X-nx*pushA, -self.halfSize, self.halfSize)
+				a.pos.Y = clampFloat(a.pos.Y-ny*pushA, -self.halfSize, self.halfSize)
+				a.pos.Z = self.HeightAt(a.pos.X, a.pos.Y)
+
+				b.pos.X = clampFloat(b.pos.X+nx*pushB, -self.halfSize, self.halfSize)
+				b.pos.Y = clampFloat(b.pos.Y+ny*pushB, -self.halfSize, self.halfSize)
+				b.pos.Z = self.HeightAt(b.pos.X, b.pos.Y)
+
+				// Keep carried ammo synced after separation
+				syncCarriedBallsLocked(a)
+				syncCarriedBallsLocked(b)
+
+				var ramDmgA, ramDmgB int
+				var lifeA, lifeB int
+				var nameA, nameB string
+				var contactPos ui.Vector
+
+				if pass == 0 {
+					// Current linear & angular speeds from differential drive state
+					vA := (a.left_speed_scalar + a.right_speed_scalar) / 2.0
+					omegaA := (a.right_speed_scalar - a.left_speed_scalar) / WheelBase
+					dirA := a.direction * math.Pi / 180.0
+					cosA, sinA := math.Cos(dirA), math.Sin(dirA)
+
+					vB := (b.left_speed_scalar + b.right_speed_scalar) / 2.0
+					omegaB := (b.right_speed_scalar - b.left_speed_scalar) / WheelBase
+					dirB := b.direction * math.Pi / 180.0
+					cosB, sinB := math.Cos(dirB), math.Sin(dirB)
+
+					// Relative velocity of B with respect to A along collision normal (A -> B)
+					rvx := vB*cosB - vA*cosA
+					rvy := vB*sinB - vA*sinA
+					velAlongNormal := rvx*nx + rvy*ny
+
+					if velAlongNormal < 0 {
+						impulse := -(1.0 + VehicleCollisionRestitution) * velAlongNormal / invSum
+						dvAx := -(impulse * invA) * nx
+						dvAy := -(impulse * invA) * ny
+						dvBx := (impulse * invB) * nx
+						dvBy := (impulse * invB) * ny
+
+						// Project impulse onto each vehicle's heading (linear) and perpendicular (glancing deflection)
+						vA += dvAx*cosA + dvAy*sinA
+						latA := -dvAx*sinA + dvAy*cosA
+						omegaA += latA * VehicleCollisionSpinScale / WheelBase
+
+						vB += dvBx*cosB + dvBy*sinB
+						latB := -dvBx*sinB + dvBy*cosB
+						omegaB += latB * VehicleCollisionSpinScale / WheelBase
+
+						applyVehicleSpeedsLocked(a, vA, omegaA, cosA, sinA)
+						applyVehicleSpeedsLocked(b, vB, omegaB, cosB, sinB)
+
+						// Optional high-speed ramming damage (heavier vehicle deals more damage to lighter one)
+						closingSpeed := -velAlongNormal
+						if closingSpeed > RamDamageMinSpeed {
+							excess := closingSpeed - RamDamageMinSpeed
+							rawA := int(math.Round(excess * RamDamageScale * (mB / (mA + mB)) * 2.0))
+							rawB := int(math.Round(excess * RamDamageScale * (mA / (mA + mB)) * 2.0))
+							if rawA > RamDamageMax {
+								rawA = RamDamageMax
+							}
+							if rawB > RamDamageMax {
+								rawB = RamDamageMax
+							}
+							if rawA > 0 {
+								a.life -= rawA
+								ramDmgA = rawA
+								lifeA = a.life
+							}
+							if rawB > 0 {
+								b.life -= rawB
+								ramDmgB = rawB
+								lifeB = b.life
+							}
+							nameA = a.name
+							nameB = b.name
+							contactPos = ui.Vector{
+								X: 0.5 * (a.pos.X + b.pos.X),
+								Y: 0.5 * (a.pos.Y + b.pos.Y),
+								Z: 0.5*(a.pos.Z+b.pos.Z) + MuzzleHeight*0.5,
+							}
+						}
+					}
+				}
+
+				b.mu.Unlock()
+				a.mu.Unlock()
+
+				if ramDmgA > 0 {
+					glog.Infof("[tick %d] RAM! %s took %d collision damage from %s (life=%d)", self.tick, nameA, ramDmgA, nameB, lifeA)
+					self.recordEvent(FrameEvent{
+						Type:   "hit",
+						Actor:  nameB,
+						Target: nameA,
+						Pos:    toVec3(contactPos),
+						Damage: ramDmgA,
+						Detail: "ram",
+					})
+					if lifeA <= 0 {
+						glog.Infof("[tick %d] %s destroyed by collision!", self.tick, nameA)
+						self.recordEvent(FrameEvent{
+							Type:   "destroy",
+							Actor:  nameB,
+							Target: nameA,
+							Pos:    toVec3(contactPos),
+							Detail: "ram",
+						})
+						a.kill()
+					}
+				}
+				if ramDmgB > 0 {
+					glog.Infof("[tick %d] RAM! %s took %d collision damage from %s (life=%d)", self.tick, nameB, ramDmgB, nameA, lifeB)
+					self.recordEvent(FrameEvent{
+						Type:   "hit",
+						Actor:  nameA,
+						Target: nameB,
+						Pos:    toVec3(contactPos),
+						Damage: ramDmgB,
+						Detail: "ram",
+					})
+					if lifeB <= 0 {
+						glog.Infof("[tick %d] %s destroyed by collision!", self.tick, nameB)
+						self.recordEvent(FrameEvent{
+							Type:   "destroy",
+							Actor:  nameA,
+							Target: nameB,
+							Pos:    toVec3(contactPos),
+							Detail: "ram",
+						})
+						b.kill()
+					}
+				}
+			}
+		}
+	}
+}
+
+func syncCarriedBallsLocked(cata *Catapult) {
+	for _, b := range cata.balls {
+		if b != nil && !b.destroyed {
+			b.pos = cata.pos
+		}
+	}
+	if cata.load_slot != nil && !cata.load_slot.destroyed {
+		cata.load_slot.pos = cata.pos
+	}
+}
+
+func applyVehicleSpeedsLocked(cata *Catapult, v, omega, cosd, sind float64) {
+	cata.left_speed_scalar = v - omega*WheelBase/2.0
+	cata.right_speed_scalar = v + omega*WheelBase/2.0
+	cata.left_wheel_speed.X = cata.left_speed_scalar * cosd
+	cata.left_wheel_speed.Y = cata.left_speed_scalar * sind
+	cata.right_wheel_speed.X = cata.right_speed_scalar * cosd
+	cata.right_wheel_speed.Y = cata.right_speed_scalar * sind
+}
+
 func (self *Ground) resolveMidAirCollisions() {
 	n := len(self.balls)
 	for i := 0; i < n; i++ {
@@ -249,9 +477,17 @@ func (self *Ground) resolveMidAirCollisions() {
 			if b == nil || b.destroyed || !b.in_flight {
 				continue
 			}
-			if dist3D(a.pos, b.pos) > a.radius+b.radius {
+			hit, toi := sweptSpheresTOI(a.prevPos, a.pos, a.radius, b.prevPos, b.pos, b.radius)
+			if !hit {
 				continue
 			}
+
+			// Move both balls to exact time-of-impact positions
+			hitA := lerpVec3(a.prevPos, a.pos, toi)
+			hitB := lerpVec3(b.prevPos, b.pos, toi)
+			a.pos = hitA
+			b.pos = hitB
+			remDT := (1.0 - toi) * TickDT
 
 			switch {
 			case a.material == ui.Stone && b.material == ui.Stone:
@@ -270,18 +506,30 @@ func (self *Ground) resolveMidAirCollisions() {
 			case a.material == ui.Plumbum && b.material == ui.Plumbum:
 				// 两铅弹拦截后弹性碰撞变换轨道，落下砸中战车依然具有破坏性
 				elasticCollision3D(a, b)
+				if remDT > 0 {
+					a.prevPos = hitA
+					b.prevPos = hitB
+					a.pos.X += a.speed.X * remDT
+					a.pos.Y += a.speed.Y * remDT
+					a.pos.Z += a.speed.Z * remDT
+					b.pos.X += b.speed.X * remDT
+					b.pos.Y += b.speed.Y * remDT
+					b.pos.Z += b.speed.Z * remDT
+				}
 				glog.Infof("[tick %d] mid-air collision: plumbum vs plumbum -> elastic bounce", self.tick)
 				self.recordEvent(FrameEvent{
 					Type:   "bounce",
-					Pos:    toVec3(a.pos),
+					Pos:    toVec3(hitA),
 					Detail: "plumbum vs plumbum",
 				})
 
 			default:
 				// 铅弹可击碎石弹，击碎后的碎片无伤害，铅弹动能减弱，轨道改变
 				pb, st := a, b
+				pbHit := hitA
 				if a.material == ui.Stone {
 					pb, st = b, a
+					pbHit = hitB
 				}
 				st.destroyed = true
 				st.in_flight = false
@@ -292,6 +540,12 @@ func (self *Ground) resolveMidAirCollisions() {
 				pb.speed.X = (mPb*pb.speed.X + 0.5*mSt*st.speed.X) / denom
 				pb.speed.Y = (mPb*pb.speed.Y + 0.5*mSt*st.speed.Y) / denom
 				pb.speed.Z = (mPb*pb.speed.Z + 0.5*mSt*st.speed.Z) / denom
+				if remDT > 0 {
+					pb.prevPos = pbHit
+					pb.pos.X = pbHit.X + pb.speed.X*remDT
+					pb.pos.Y = pbHit.Y + pb.speed.Y*remDT
+					pb.pos.Z = pbHit.Z + pb.speed.Z*remDT
+				}
 				glog.Infof("[tick %d] mid-air collision: plumbum shattered stone", self.tick)
 				self.recordEvent(FrameEvent{
 					Type:   "shatter",
@@ -342,6 +596,14 @@ func (self *Ground) resolveCatapultHits() {
 		if ball == nil || ball.destroyed || !ball.in_flight {
 			continue
 		}
+
+		// Ensure terrain ridges block shots before reaching a target behind them.
+		_, groundTOI, _ := self.findGroundImpactT(ball.prevPos, ball.pos)
+
+		var bestCata *Catapult
+		bestTOI := groundTOI + 1e-9
+		var bestHitPos ui.Vector
+
 		for _, cata := range self.catapults {
 			if cata == nil || !cata.IsAlive() {
 				continue
@@ -351,47 +613,66 @@ func (self *Ground) resolveCatapultHits() {
 			}
 
 			cata.mu.RLock()
-			targetCenter := ui.Vector{X: cata.pos.X, Y: cata.pos.Y, Z: cata.pos.Z + MuzzleHeight*0.5}
-			hitDist := cata.radius + ball.radius
+			cataPrev := cata.prevPos
+			cataCurr := cata.pos
+			dirDeg := cata.direction
+			aimDeg := cata.aim_direction
+			profile := cata.collisionProfile
 			cata.mu.RUnlock()
 
-			if dist3D(ball.pos, targetCenter) <= hitDist {
-				speedSq := ball.speed.X*ball.speed.X + ball.speed.Y*ball.speed.Y + ball.speed.Z*ball.speed.Z
-				damage := int(math.Round(0.5 * float64(ball.weight) * speedSq * DamageScale))
-				if damage < 1 {
-					damage = 1
-				}
+			hit, toi, hitPos := sweptSphereHitVehicle(
+				ball.prevPos, ball.pos, ball.radius,
+				cataPrev, cataCurr,
+				dirDeg, aimDeg,
+				profile,
+			)
+			if hit && toi <= bestTOI {
+				bestTOI = toi
+				bestCata = cata
+				bestHitPos = hitPos
+			}
+		}
 
-				cata.mu.Lock()
-				cata.life -= damage
-				remainingLife := cata.life
-				cataName := cata.name
-				cata.mu.Unlock()
+		if bestCata != nil {
+			speedSq := ball.speed.X*ball.speed.X + ball.speed.Y*ball.speed.Y + ball.speed.Z*ball.speed.Z
+			damage := int(math.Round(0.5 * float64(ball.weight) * speedSq * DamageScale))
+			if damage < 1 {
+				damage = 1
+			}
 
-				// 砸中战车的石弹和铅弹完好
-				ball.in_flight = false
-				ball.speed = ui.Vector{}
-				ball.pos.Z = self.HeightAt(ball.pos.X, ball.pos.Y)
-				ball.owner = nil
+			bestCata.mu.Lock()
+			bestCata.life -= damage
+			remainingLife := bestCata.life
+			cataName := bestCata.name
+			bestCata.mu.Unlock()
 
-				glog.Infof("[tick %d] HIT! %s took %d kinetic damage (life=%d)", self.tick, cataName, damage, remainingLife)
+			// 砸中战车的石弹和铅弹完好，落于命中点正下方地面
+			ball.in_flight = false
+			ball.speed = ui.Vector{}
+			ball.pos = ui.Vector{
+				X: bestHitPos.X,
+				Y: bestHitPos.Y,
+				Z: self.HeightAt(bestHitPos.X, bestHitPos.Y),
+			}
+			ball.prevPos = ball.pos
+			ball.owner = nil
+
+			glog.Infof("[tick %d] HIT! %s took %d kinetic damage (life=%d)", self.tick, cataName, damage, remainingLife)
+			self.recordEvent(FrameEvent{
+				Type:   "hit",
+				Target: cataName,
+				Pos:    toVec3(bestHitPos),
+				Damage: damage,
+				Detail: materialName(ball.material),
+			})
+			if remainingLife <= 0 {
+				glog.Infof("[tick %d] %s destroyed!", self.tick, cataName)
 				self.recordEvent(FrameEvent{
-					Type:   "hit",
+					Type:   "destroy",
 					Target: cataName,
-					Pos:    toVec3(ball.pos),
-					Damage: damage,
-					Detail: materialName(ball.material),
+					Pos:    toVec3(bestHitPos),
 				})
-				if remainingLife <= 0 {
-					glog.Infof("[tick %d] %s destroyed!", self.tick, cataName)
-					self.recordEvent(FrameEvent{
-						Type:   "destroy",
-						Target: cataName,
-						Pos:    toVec3(ball.pos),
-					})
-					cata.kill()
-				}
-				break
+				bestCata.kill()
 			}
 		}
 	}
@@ -402,12 +683,13 @@ func (self *Ground) resolveGroundImpacts() {
 		if ball == nil || ball.destroyed || !ball.in_flight {
 			continue
 		}
-		terrainZ := self.HeightAt(ball.pos.X, ball.pos.Y)
-		if ball.pos.Z > terrainZ {
+		hit, _, impactPos := self.findGroundImpactT(ball.prevPos, ball.pos)
+		if !hit {
 			continue
 		}
 
-		ball.pos.Z = terrainZ
+		ball.pos = impactPos
+		ball.prevPos = impactPos
 		ball.in_flight = false
 		ball.speed = ui.Vector{}
 		ball.owner = nil

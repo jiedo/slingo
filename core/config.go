@@ -32,7 +32,7 @@ const (
 	DefaultWeight         int     = 200
 	DefaultCapacityWeight int     = 150
 	DefaultCapacitySize   int     = 100
-	CatapultRadius        float64 = 2.0
+	CatapultRadius        float64 = 3.0
 	WheelBase             float64 = 2.0
 	PickUpRadius          float64 = 5.0
 	MuzzleHeight          float64 = 1.0
@@ -40,6 +40,15 @@ const (
 	WheelThrustScale      float64 = 6.8 // propulsion multiplier balanced with GroundFriction for snappy acceleration
 	WheelTurnScale        float64 = 5.5 // differential steering responsiveness balanced with AngularFrictionScale
 	MaxFireSpeed          float64 = 75.0
+)
+
+// Vehicle-to-vehicle collision parameters
+const (
+	VehicleCollisionRestitution float64 = 0.25 // inelastic-leaning bump feel for heavy vehicles
+	VehicleCollisionSpinScale   float64 = 0.22 // angular deflection from off-center glancing impacts
+	RamDamageMinSpeed           float64 = 8.0  // minimum closing speed (m/s) to inflict ramming damage
+	RamDamageScale              float64 = 1.4  // damage per m/s above RamDamageMinSpeed (mass-weighted)
+	RamDamageMax                int     = 30   // cap per single ramming impact
 )
 
 // Ball material properties (stone vs plumbum)
