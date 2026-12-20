@@ -4118,6 +4118,7 @@ if (playerCtrl) {
 const chatter = window.SlingoChatter ? new window.SlingoChatter({
   sfx,
   view: '3d',
+  container: document.getElementById('dropZone'),
   getPlayerName: () => (playerCtrl && playerCtrl.playerName) ? playerCtrl.playerName : '',
   onLockChange: (name) => {
     if (viewMode === 'spectator') {

@@ -1751,6 +1751,7 @@
   const chatter = window.SlingoChatter ? new window.SlingoChatter({
     sfx,
     view: '2d',
+    container: document.getElementById('dropZone'),
     getPlayerName: () => (playerCtrl && playerCtrl.playerName) ? playerCtrl.playerName : '',
   }) : null;
   if (chatter) {
