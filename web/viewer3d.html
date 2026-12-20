@@ -2345,7 +2345,41 @@ const TANK_TEXTURES = (() => {
   const grillMap = new THREE.CanvasTexture(grillCanvas);
   grillMap.colorSpace = THREE.SRGBColorSpace;
 
-  return { armorMap, armorBump, treadMap, treadBump, wheelMap, grillMap };
+  // 5. Soft forward headlight ground beam fan texture (origin at left edge u=0, fades toward u=1)
+  const beamCanvas = document.createElement('canvas');
+  beamCanvas.width = 128;
+  beamCanvas.height = 128;
+  const bg = beamCanvas.getContext('2d');
+  bg.clearRect(0, 0, 128, 128);
+  bg.save();
+  bg.beginPath();
+  bg.moveTo(0, 56);
+  bg.lineTo(128, 6);
+  bg.lineTo(128, 122);
+  bg.lineTo(0, 72);
+  bg.closePath();
+  bg.clip();
+  const beamGrad = bg.createLinearGradient(0, 64, 128, 64);
+  beamGrad.addColorStop(0.0, 'rgba(255, 251, 220, 0.85)');
+  beamGrad.addColorStop(0.28, 'rgba(254, 243, 199, 0.42)');
+  beamGrad.addColorStop(0.68, 'rgba(254, 240, 138, 0.14)');
+  beamGrad.addColorStop(1.0, 'rgba(254, 240, 138, 0.0)');
+  bg.fillStyle = beamGrad;
+  bg.fillRect(0, 0, 128, 128);
+  // Soft vertical edge feathering
+  const edgeGrad = bg.createLinearGradient(0, 0, 0, 128);
+  edgeGrad.addColorStop(0.0, 'rgba(0,0,0,1)');
+  edgeGrad.addColorStop(0.22, 'rgba(0,0,0,0)');
+  edgeGrad.addColorStop(0.78, 'rgba(0,0,0,0)');
+  edgeGrad.addColorStop(1.0, 'rgba(0,0,0,1)');
+  bg.globalCompositeOperation = 'destination-out';
+  bg.fillStyle = edgeGrad;
+  bg.fillRect(0, 0, 128, 128);
+  bg.restore();
+  const headlightBeamMap = new THREE.CanvasTexture(beamCanvas);
+  headlightBeamMap.colorSpace = THREE.SRGBColorSpace;
+
+  return { armorMap, armorBump, treadMap, treadBump, wheelMap, grillMap, headlightBeamMap };
 })();
 
 // Shared sculpted geometries & materials for all tanks (high detail, minimal GPU memory & draw overhead)
@@ -2480,9 +2514,55 @@ const TANK_GEO = (() => {
   const sprocket = new THREE.CylinderGeometry(0.33, 0.33, 0.96, 12);
   sprocket.rotateX(Math.PI / 2);
 
-  // Auxiliary rear fuel drums (axis along Z)
-  const fuelDrum = new THREE.CylinderGeometry(0.26, 0.26, 0.92, 12);
+  // Auxiliary rear fuel drums (axis along Z, larger and more prominent for clear rear silhouette)
+  const fuelDrum = new THREE.CylinderGeometry(0.32, 0.32, 1.08, 14);
   fuelDrum.rotateX(Math.PI / 2);
+  const fuelDrumStrap = new THREE.CylinderGeometry(0.34, 0.34, 0.09, 14);
+  fuelDrumStrap.rotateX(Math.PI / 2);
+
+  // Heavy V-shaped armored front dozer / ramming plow (instantly distinguishes pointed bow from flat rear!)
+  const dozerShape = new THREE.Shape();
+  dozerShape.moveTo(4.18, 0);        // sharp center wedge point (+X forward)
+  dozerShape.lineTo(3.56, 2.26);     // outer left/right wing tip
+  dozerShape.lineTo(3.26, 2.18);     // outer rear edge
+  dozerShape.lineTo(3.80, 0);        // inner V recess
+  dozerShape.lineTo(3.26, -2.18);
+  dozerShape.lineTo(3.56, -2.26);
+  dozerShape.closePath();
+  const dozerBlade = new THREE.ExtrudeGeometry(dozerShape, {
+    depth: 0.56,
+    bevelEnabled: true,
+    bevelThickness: 0.05,
+    bevelSize: 0.05,
+    bevelSegments: 2,
+  });
+  dozerBlade.rotateX(-Math.PI / 2);
+  dozerBlade.translate(0, 0.24, 0);
+  dozerBlade.computeVertexNormals();
+
+  // High-visibility forward-pointing chevron (>) mounted on the front upper glacis
+  const chevronShape = new THREE.Shape();
+  chevronShape.moveTo(0.56, 0);       // front arrow tip (+X)
+  chevronShape.lineTo(-0.34, 0.78);
+  chevronShape.lineTo(-0.58, 0.58);
+  chevronShape.lineTo(0.08, 0);
+  chevronShape.lineTo(-0.58, -0.58);
+  chevronShape.lineTo(-0.34, -0.78);
+  chevronShape.closePath();
+  const glacisChevron = new THREE.ExtrudeGeometry(chevronShape, {
+    depth: 0.07,
+    bevelEnabled: true,
+    bevelThickness: 0.015,
+    bevelSize: 0.015,
+    bevelSegments: 1,
+  });
+  glacisChevron.rotateX(-Math.PI / 2);
+  glacisChevron.computeVertexNormals();
+
+  // Forward-pointing headlight ground beam fan plane (in XZ plane, u=0 at x=0 -> u=1 at x=+4.2)
+  const headlightBeam = new THREE.PlaneGeometry(4.2, 2.15);
+  headlightBeam.rotateX(-Math.PI / 2);
+  headlightBeam.translate(2.1, 0, 0);
 
   return {
     hull,
@@ -2494,19 +2574,29 @@ const TANK_GEO = (() => {
     wheel,
     sprocket,
     fuelDrum,
+    fuelDrumStrap,
+    dozerBlade,
+    glacisChevron,
+    headlightBeam,
+    dozerArm: new THREE.BoxGeometry(0.95, 0.20, 0.22),
+    dozerEdge: new THREE.BoxGeometry(0.14, 0.14, 2.38),
     eraBlock: new THREE.BoxGeometry(0.62, 0.16, 0.82),
     skirtRib: new THREE.BoxGeometry(0.08, 0.48, 0.20),
-    stripe: new THREE.BoxGeometry(4.85, 0.11, 0.06),
+    stripe: new THREE.BoxGeometry(4.55, 0.11, 0.06),
+    skirtArrow: new THREE.BoxGeometry(0.46, 0.10, 0.07),
     mudguard: new THREE.BoxGeometry(0.68, 0.10, 1.06),
     towHook: new THREE.TorusGeometry(0.14, 0.04, 6, 10),
     driverHood: new THREE.BoxGeometry(0.56, 0.22, 0.62),
     driverVisor: new THREE.BoxGeometry(0.10, 0.10, 0.46),
-    grillPlate: new THREE.BoxGeometry(1.38, 0.08, 1.08),
-    exhaustPipe: new THREE.CylinderGeometry(0.14, 0.17, 0.72, 10),
-    exhaustTip: new THREE.CylinderGeometry(0.10, 0.10, 0.08, 8),
-    headlightCage: new THREE.BoxGeometry(0.26, 0.26, 0.44),
-    headlightLens: new THREE.BoxGeometry(0.08, 0.17, 0.34),
-    taillightBar: new THREE.BoxGeometry(0.10, 0.14, 0.56),
+    grillPlate: new THREE.BoxGeometry(1.48, 0.09, 1.18),
+    exhaustPipe: new THREE.CylinderGeometry(0.16, 0.19, 0.78, 10),
+    exhaustTip: new THREE.CylinderGeometry(0.11, 0.11, 0.08, 8),
+    headlightCage: new THREE.BoxGeometry(0.32, 0.30, 0.56),
+    headlightLens: new THREE.BoxGeometry(0.10, 0.22, 0.46),
+    headlightBrow: new THREE.BoxGeometry(0.28, 0.07, 0.48),
+    taillightBar: new THREE.BoxGeometry(0.12, 0.18, 0.78),
+    taillightTop: new THREE.BoxGeometry(0.24, 0.09, 0.72),
+    rearBrakeStrip: new THREE.BoxGeometry(0.11, 0.14, 2.86),
     turretRing: new THREE.CylinderGeometry(1.58, 1.66, 0.16, 20),
     cheekAccent: new THREE.BoxGeometry(1.48, 0.46, 0.14),
     cheekGlow: new THREE.BoxGeometry(1.26, 0.10, 0.06),
@@ -2590,16 +2680,46 @@ const TANK_SHARED_MAT = {
     roughness: 0.08,
   }),
   headlight: new THREE.MeshStandardMaterial({
-    color: 0xfffbeb,
+    color: 0xffffff,
     emissive: 0xfef08a,
-    emissiveIntensity: 1.35,
-    roughness: 0.15,
+    emissiveIntensity: 1.85,
+    roughness: 0.12,
+  }),
+  headlightBeam: new THREE.MeshBasicMaterial({
+    map: TANK_TEXTURES.headlightBeamMap,
+    color: 0xfef3c7,
+    transparent: true,
+    opacity: 0.38,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  }),
+  frontChevron: new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    emissive: 0xe0f2fe,
+    emissiveIntensity: 0.85,
+    roughness: 0.22,
+    metalness: 0.25,
+  }),
+  fuelDrumMat: new THREE.MeshStandardMaterial({
+    color: 0x78716c,
+    map: TANK_TEXTURES.armorMap,
+    roughness: 0.52,
+    metalness: 0.44,
+  }),
+  dozerBladeMat: new THREE.MeshStandardMaterial({
+    color: 0x475569,
+    map: TANK_TEXTURES.armorMap,
+    bumpMap: TANK_TEXTURES.armorBump,
+    bumpScale: 0.04,
+    roughness: 0.42,
+    metalness: 0.64,
   }),
   taillight: new THREE.MeshStandardMaterial({
-    color: 0xfca5a5,
+    color: 0xffb4b4,
     emissive: 0xef4444,
-    emissiveIntensity: 1.15,
-    roughness: 0.2,
+    emissiveIntensity: 1.75,
+    roughness: 0.18,
   }),
   rackPb: new THREE.MeshStandardMaterial({
     color: 0x38bdf8,
@@ -2691,18 +2811,31 @@ function getOrCreateCatapult(name) {
   // Main sculpted armored hull
   addPart(chassis, new THREE.Mesh(TANK_GEO.hull, hullMat), true);
 
+  // Heavy V-shaped armored front dozer / ramming plow (+X bow) for unmistakable front silhouette
+  addPart(chassis, new THREE.Mesh(TANK_GEO.dozerBlade, TANK_SHARED_MAT.dozerBladeMat), true);
+  for (const dz of [-1.12, 1.12]) {
+    const arm = addPart(chassis, new THREE.Mesh(TANK_GEO.dozerArm, darkSteelMat), false);
+    arm.position.set(3.26, 0.52, dz);
+  }
+  // High-contrast metallic cutting edge highlights along the V-plow wings
+  for (const side of [-1, 1]) {
+    const edge = new THREE.Mesh(TANK_GEO.dozerEdge, accentGlowMat);
+    edge.position.set(3.88, 0.82, side * 1.13);
+    edge.rotation.y = -side * 0.268;
+    chassis.add(edge);
+  }
+
   // Angled ERA composite armor blocks on the sloped front upper glacis
-  for (const ez of [-0.95, 0, 0.95]) {
+  for (const ez of [-1.04, 1.04]) {
     const era = addPart(chassis, new THREE.Mesh(TANK_GEO.eraBlock, darkMetalMat), false);
     era.position.set(2.58, 1.38, ez);
     era.rotation.z = -0.32;
   }
-  // Subtle faction chevron stripe across the upper glacis
-  const noseStripe = new THREE.Mesh(TANK_GEO.cheekGlow, accentGlowMat);
-  noseStripe.scale.set(0.18, 0.9, 34);
-  noseStripe.position.set(2.96, 1.24, 0);
-  noseStripe.rotation.z = -0.32;
-  chassis.add(noseStripe);
+  // Bold high-visibility forward-pointing chevron (>) on the front upper glacis
+  const glacisArrow = new THREE.Mesh(TANK_GEO.glacisChevron, TANK_SHARED_MAT.frontChevron);
+  glacisArrow.position.set(2.68, 1.41, 0);
+  glacisArrow.rotation.z = -0.32;
+  chassis.add(glacisArrow);
 
   // Driver's armored periscope vision block
   const driverHood = addPart(chassis, new THREE.Mesh(TANK_GEO.driverHood, darkMetalMat), false);
@@ -2711,44 +2844,76 @@ function getOrCreateCatapult(name) {
   driverVisor.position.set(1.78, 1.73, -0.56);
   chassis.add(driverVisor);
 
-  // Rear engine deck cooling louver grills
-  for (const gz of [-0.66, 0.66]) {
+  // Rear engine deck cooling louver grills (wide, high-contrast dark rear deck)
+  for (const gz of [-0.72, 0.72]) {
     const grill = addPart(chassis, new THREE.Mesh(TANK_GEO.grillPlate, TANK_SHARED_MAT.grill), false);
-    grill.position.set(-2.06, 1.80, gz);
+    grill.position.set(-2.06, 1.81, gz);
   }
 
   // Twin armored exhaust pipes & dark recessed tips
-  for (const ez of [-0.88, 0.88]) {
+  for (const ez of [-1.10, 1.10]) {
     const exhaust = addPart(chassis, new THREE.Mesh(TANK_GEO.exhaustPipe, darkSteelMat), false);
-    exhaust.rotation.z = Math.PI / 2 - 0.24;
-    exhaust.position.set(-3.04, 1.46, ez);
+    exhaust.rotation.z = Math.PI / 2 - 0.26;
+    exhaust.position.set(-3.04, 1.50, ez);
     const tip = new THREE.Mesh(TANK_GEO.exhaustTip, TANK_SHARED_MAT.boreBlack);
-    tip.rotation.z = Math.PI / 2 - 0.24;
-    tip.position.set(-3.36, 1.54, ez);
+    tip.rotation.z = Math.PI / 2 - 0.26;
+    tip.position.set(-3.40, 1.59, ez);
     chassis.add(tip);
   }
 
-  // Dual cylindrical rear auxiliary fuel drums
-  for (const fz of [-0.62, 0.62]) {
-    const drum = addPart(chassis, new THREE.Mesh(TANK_GEO.fuelDrum, darkMetalMat), false);
-    drum.position.set(-3.16, 1.04, fz);
+  // Prominent dual cylindrical rear auxiliary fuel drums with steel mounting straps
+  for (const fz of [-0.66, 0.66]) {
+    const drum = addPart(chassis, new THREE.Mesh(TANK_GEO.fuelDrum, TANK_SHARED_MAT.fuelDrumMat), true);
+    drum.position.set(-3.24, 1.06, fz);
+    for (const sz of [-0.30, 0.30]) {
+      const strap = new THREE.Mesh(TANK_GEO.fuelDrumStrap, darkSteelMat);
+      strap.position.set(-3.24, 1.06, fz + sz);
+      chassis.add(strap);
+    }
   }
 
-  // Front armored headlights (cage + warm LED lens), front tow shackles & rear LED taillights
+  // Front armored headlights (cage + bright LED lens + top-visible brow + ground light beam cones)
+  // & unmistakable rear red LED taillight pods + full-width rear brake bar (visible from behind & above!)
   const lights = [];
-  for (const lz of [-1.24, 1.24]) {
+  for (const lz of [-1.32, 1.32]) {
     const hlCage = addPart(chassis, new THREE.Mesh(TANK_GEO.headlightCage, darkSteelMat), false);
-    hlCage.position.set(3.26, 1.22, lz);
+    hlCage.position.set(3.26, 1.24, lz);
     const hl = new THREE.Mesh(TANK_GEO.headlightLens, TANK_SHARED_MAT.headlight);
-    hl.position.set(3.38, 1.22, lz);
+    hl.position.set(3.41, 1.24, lz);
     chassis.add(hl);
     lights.push(hl);
 
+    // Top-visible bright headlight brow so front is readable even straight from above
+    const hlBrow = new THREE.Mesh(TANK_GEO.headlightBrow, TANK_SHARED_MAT.headlight);
+    hlBrow.position.set(3.26, 1.40, lz);
+    hlBrow.rotation.z = -0.24;
+    chassis.add(hlBrow);
+    lights.push(hlBrow);
+
+    // Soft translucent forward ground headlight beam projecting ahead of the bow
+    const beam = new THREE.Mesh(TANK_GEO.headlightBeam, TANK_SHARED_MAT.headlightBeam);
+    beam.position.set(3.45, 0.96, lz);
+    beam.rotation.z = -0.21;
+    chassis.add(beam);
+    lights.push(beam);
+
+    // Rear red taillight pod + top-visible red corner marker
     const tl = new THREE.Mesh(TANK_GEO.taillightBar, TANK_SHARED_MAT.taillight);
-    tl.position.set(-3.06, 1.56, lz);
+    tl.position.set(-3.08, 1.56, lz);
     chassis.add(tl);
     lights.push(tl);
+
+    const tlTop = new THREE.Mesh(TANK_GEO.taillightTop, TANK_SHARED_MAT.taillight);
+    tlTop.position.set(-2.96, 1.79, lz);
+    chassis.add(tlTop);
+    lights.push(tlTop);
   }
+  // Full-width glowing red rear brake light bar across the upper rear transom
+  const rearBrake = new THREE.Mesh(TANK_GEO.rearBrakeStrip, TANK_SHARED_MAT.taillight);
+  rearBrake.position.set(-3.08, 1.68, 0);
+  chassis.add(rearBrake);
+  lights.push(rearBrake);
+
   for (const tz of [-0.86, 0.86]) {
     const hook = addPart(chassis, new THREE.Mesh(TANK_GEO.towHook, gunMetalMat), false);
     hook.position.set(3.48, 0.84, tz);
@@ -2780,8 +2945,17 @@ function getOrCreateCatapult(name) {
       chassis.add(rib);
     }
     const stripe = new THREE.Mesh(TANK_GEO.stripe, accentGlowMat);
-    stripe.position.set(0.08, 1.18, side * 2.62);
+    stripe.position.set(-0.08, 1.18, side * 2.62);
     chassis.add(stripe);
+    // Forward-pointing directional chevron arrowhead on the front of each side skirt
+    const arrowUpper = new THREE.Mesh(TANK_GEO.skirtArrow, TANK_SHARED_MAT.frontChevron);
+    arrowUpper.position.set(2.38, 1.24, side * 2.63);
+    arrowUpper.rotation.z = -0.52;
+    chassis.add(arrowUpper);
+    const arrowLower = new THREE.Mesh(TANK_GEO.skirtArrow, TANK_SHARED_MAT.frontChevron);
+    arrowLower.position.set(2.38, 1.05, side * 2.63);
+    arrowLower.rotation.z = 0.52;
+    chassis.add(arrowLower);
 
     // 5 detailed dual-material road wheels per side
     for (let wi = -2; wi <= 2; wi++) {

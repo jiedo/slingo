@@ -1603,53 +1603,122 @@
       ctx.save();
       ctx.translate(sx, sy);
 
-      // Chassis rotated by vehicle direction (detailed top-down MBT silhouette)
+      // Chassis rotated by vehicle direction (detailed top-down MBT silhouette with unmistakable front/rear)
       ctx.save();
       ctx.rotate(-ic.dir * Math.PI / 180);
+
+      // Forward headlight ground beam cones (+X forward, visible even when turret faces backwards)
+      if (c.alive) {
+        for (const ly of [-rPx * 0.44, rPx * 0.44]) {
+          const beamGrad = ctx.createLinearGradient(rPx * 1.25, ly, rPx * 2.85, ly);
+          beamGrad.addColorStop(0, 'rgba(254, 240, 138, 0.42)');
+          beamGrad.addColorStop(0.55, 'rgba(254, 240, 138, 0.14)');
+          beamGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
+          ctx.fillStyle = beamGrad;
+          ctx.beginPath();
+          ctx.moveTo(rPx * 1.24, ly - rPx * 0.12);
+          ctx.lineTo(rPx * 2.85, ly - rPx * 0.46);
+          ctx.lineTo(rPx * 2.85, ly + rPx * 0.46);
+          ctx.lineTo(rPx * 1.24, ly + rPx * 0.12);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+
       // Soft ground drop shadow
       ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
-      ctx.fillRect(-rPx * 1.18 + 2, -rPx * 0.96 + 2, rPx * 2.42, rPx * 1.92);
+      ctx.fillRect(-rPx * 1.24 + 2, -rPx * 0.96 + 2, rPx * 2.66, rPx * 1.92);
+
+      // Twin external rear cylindrical fuel drums (-X rear)
+      ctx.fillStyle = c.alive ? '#78716c' : '#292524';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1;
+      ctx.fillRect(-rPx * 1.32, -rPx * 0.56, rPx * 0.24, rPx * 0.44);
+      ctx.strokeRect(-rPx * 1.32, -rPx * 0.56, rPx * 0.24, rPx * 0.44);
+      ctx.fillRect(-rPx * 1.32, rPx * 0.12, rPx * 0.24, rPx * 0.44);
+      ctx.strokeRect(-rPx * 1.32, rPx * 0.12, rPx * 0.24, rPx * 0.44);
 
       // Left & right armored tracks with tread cleats
       ctx.fillStyle = '#0f172a';
-      ctx.fillRect(-rPx * 1.20, -rPx * 0.96, rPx * 2.44, rPx * 0.36);
-      ctx.fillRect(-rPx * 1.20, rPx * 0.60, rPx * 2.44, rPx * 0.36);
+      ctx.fillRect(-rPx * 1.18, -rPx * 0.96, rPx * 2.42, rPx * 0.36);
+      ctx.fillRect(-rPx * 1.18, rPx * 0.60, rPx * 2.42, rPx * 0.36);
       ctx.strokeStyle = c.alive ? '#334155' : '#1e293b';
       ctx.lineWidth = 1;
-      for (let tx = -1.05; tx <= 1.10; tx += 0.32) {
+      for (let tx = -1.04; tx <= 1.08; tx += 0.32) {
         ctx.beginPath();
         ctx.moveTo(rPx * tx, -rPx * 0.96); ctx.lineTo(rPx * tx, -rPx * 0.60);
         ctx.moveTo(rPx * tx, rPx * 0.60); ctx.lineTo(rPx * tx, rPx * 0.96);
         ctx.stroke();
       }
 
-      // Sculpted armored hull body with sloped nose
-      ctx.fillStyle = c.alive ? '#263242' : '#1c1917';
-      ctx.strokeStyle = c.alive ? '#64748b' : '#475569';
-      ctx.lineWidth = 1.4;
+      // Heavy V-shaped front dozer / ramming plow (+X bow)
+      ctx.fillStyle = c.alive ? '#475569' : '#292524';
+      ctx.strokeStyle = c.alive ? color : '#475569';
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(-rPx * 1.08, -rPx * 0.66);
-      ctx.lineTo(rPx * 0.88, -rPx * 0.66);
-      ctx.lineTo(rPx * 1.26, -rPx * 0.44);
-      ctx.lineTo(rPx * 1.26, rPx * 0.44);
-      ctx.lineTo(rPx * 0.88, rPx * 0.66);
-      ctx.lineTo(-rPx * 1.08, rPx * 0.66);
+      ctx.moveTo(rPx * 1.56, 0);
+      ctx.lineTo(rPx * 1.28, -rPx * 0.88);
+      ctx.lineTo(rPx * 1.12, -rPx * 0.84);
+      ctx.lineTo(rPx * 1.36, 0);
+      ctx.lineTo(rPx * 1.12, rPx * 0.84);
+      ctx.lineTo(rPx * 1.28, rPx * 0.88);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Rear engine deck cooling louver
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(-rPx * 0.95, -rPx * 0.46, rPx * 0.50, rPx * 0.92);
+      // Sculpted armored hull body (tapered pointed nose vs squared-off flat rear)
+      ctx.fillStyle = c.alive ? '#263242' : '#1c1917';
+      ctx.strokeStyle = c.alive ? '#64748b' : '#475569';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-rPx * 1.12, -rPx * 0.68);
+      ctx.lineTo(rPx * 0.82, -rPx * 0.68);
+      ctx.lineTo(rPx * 1.34, -rPx * 0.36);
+      ctx.lineTo(rPx * 1.34, rPx * 0.36);
+      ctx.lineTo(rPx * 0.82, rPx * 0.68);
+      ctx.lineTo(-rPx * 1.12, rPx * 0.68);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
 
-      // Side skirt faction stripes & front headlights
-      ctx.fillStyle = c.alive ? color : '#475569';
-      ctx.fillRect(-rPx * 0.78, -rPx * 0.72, rPx * 1.56, rPx * 0.11);
-      ctx.fillRect(-rPx * 0.78, rPx * 0.61, rPx * 1.56, rPx * 0.11);
+      // Rear engine deck cooling louver with ribbed slats (-X rear)
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-rPx * 1.02, -rPx * 0.50, rPx * 0.54, rPx * 1.00);
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1;
+      for (let ly = -0.38; ly <= 0.38; ly += 0.19) {
+        ctx.beginPath();
+        ctx.moveTo(-rPx * 0.98, rPx * ly);
+        ctx.lineTo(-rPx * 0.52, rPx * ly);
+        ctx.stroke();
+      }
+
+      // High-visibility forward-pointing chevron (>) on front glacis (+X)
       if (c.alive) {
+        ctx.strokeStyle = '#f8fafc';
+        ctx.lineWidth = Math.max(1.8, rPx * 0.14);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(rPx * 0.82, -rPx * 0.34);
+        ctx.lineTo(rPx * 1.14, 0);
+        ctx.lineTo(rPx * 0.82, rPx * 0.34);
+        ctx.stroke();
+      }
+
+      // Side skirt faction stripes
+      ctx.fillStyle = c.alive ? color : '#475569';
+      ctx.fillRect(-rPx * 0.84, -rPx * 0.72, rPx * 1.56, rPx * 0.11);
+      ctx.fillRect(-rPx * 0.84, rPx * 0.61, rPx * 1.56, rPx * 0.11);
+
+      if (c.alive) {
+        // Bright warm-white front headlights (+X)
         ctx.fillStyle = '#fef08a';
-        ctx.fillRect(rPx * 1.14, -rPx * 0.46, rPx * 0.14, rPx * 0.16);
-        ctx.fillRect(rPx * 1.14, rPx * 0.30, rPx * 0.14, rPx * 0.16);
+        ctx.fillRect(rPx * 1.16, -rPx * 0.54, rPx * 0.18, rPx * 0.20);
+        ctx.fillRect(rPx * 1.16, rPx * 0.34, rPx * 0.18, rPx * 0.20);
+        // Bright red rear taillight / brake bar (-X)
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(-rPx * 1.14, -rPx * 0.60, rPx * 0.11, rPx * 1.20);
       }
       ctx.restore();
 
