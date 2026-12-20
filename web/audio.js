@@ -889,6 +889,7 @@
 
       if (isSequential && playing && speed <= 4 && this.enabled && this.isUnlocked()) {
         const hitPositions = [];
+        let hasLandEvent = false;
 
         // Explicit frame events
         for (const ev of frame.events || []) {
@@ -910,6 +911,10 @@
             case 'bounce':
               this.playBounce(sp);
               break;
+            case 'land':
+              hasLandEvent = true;
+              this.playGroundImpact(ev.detail, sp);
+              break;
             case 'pickup_energy':
               this.playPickupEnergy(sp);
               break;
@@ -918,15 +923,17 @@
           }
         }
 
-        // Inferred event 1: Ball landing on ground (in_flight: true -> false without being a catapult hit)
-        for (const b of frame.balls || []) {
-          const prevB = this.prevBalls.get(b.id);
-          if (prevB && prevB.in_flight && !b.in_flight) {
-            const nearHit = hitPositions.some((hp) =>
-              hp && Math.hypot((hp.x || 0) - (b.pos.x || 0), (hp.y || 0) - (b.pos.y || 0)) < 4.5
-            );
-            if (!nearHit) {
-              this.playGroundImpact(b.material, spatialFn(b.pos));
+        // Inferred event 1 (fallback for older recordings without explicit 'land' events)
+        if (!hasLandEvent) {
+          for (const b of frame.balls || []) {
+            const prevB = this.prevBalls.get(b.id);
+            if (prevB && prevB.in_flight && !b.in_flight) {
+              const nearHit = hitPositions.some((hp) =>
+                hp && Math.hypot((hp.x || 0) - (b.pos.x || 0), (hp.y || 0) - (b.pos.y || 0)) < 4.5
+              );
+              if (!nearHit) {
+                this.playGroundImpact(b.material, spatialFn(b.pos));
+              }
             }
           }
         }

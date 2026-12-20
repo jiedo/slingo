@@ -36,6 +36,7 @@ type BallSnapshot struct {
 	ID       int          `json:"id"`
 	Material string       `json:"material"`
 	InFlight bool         `json:"in_flight"`
+	Rolling  bool         `json:"rolling,omitempty"`
 	Pos      Vec3Snapshot `json:"pos"`
 	Speed    Vec3Snapshot `json:"speed"`
 	Radius   float64      `json:"radius"`
@@ -184,6 +185,7 @@ func (self *Ground) Snapshot() FrameSnapshot {
 			ID:       b.id,
 			Material: materialName(b.material),
 			InFlight: b.in_flight,
+			Rolling:  b.rolling,
 			Pos:      toVec3(b.pos),
 			Speed:    toVec3(b.speed),
 			Radius:   b.radius,
