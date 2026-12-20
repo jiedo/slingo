@@ -836,8 +836,8 @@
             aimElevDelta -= ax3 * AIM_ELEV_SPEED * dt;
           }
 
-          // D-pad fine aim
-          if (btn(14)) aimDirDelta += 45 * dt; // Left (CCW)
+          // D-pad fine aim (ignore D-pad Left while middle-click voice PTT is active so remapped PTT doesn't spin turret)
+          if (btn(14) && !global.__slingoPttActive) aimDirDelta += 45 * dt; // Left (CCW)
           if (btn(15)) aimDirDelta -= 45 * dt; // Right (CW)
           if (btn(12)) aimElevDelta += 25 * dt; // Up
           if (btn(13)) aimElevDelta -= 25 * dt; // Down

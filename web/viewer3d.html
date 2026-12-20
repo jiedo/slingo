@@ -1149,7 +1149,7 @@ const camCtrl = (() => {
   dom.addEventListener('contextmenu', (e) => e.preventDefault());
 
   dom.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
+    if (e.button !== 0 && e.button !== 2) return;
     dom.setPointerCapture(e.pointerId);
 
     const isPan = (viewMode === 'spectator' && state.mode === 'tactical' && e.button === 0);
