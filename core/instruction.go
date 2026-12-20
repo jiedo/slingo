@@ -346,11 +346,16 @@ func (self *Catapult) fire(speed float64) bool {
 	}
 	self.energy -= cost
 
+	muzzleH := self.collisionProfile.MuzzleHeight
+	if muzzleH <= 0 {
+		muzzleH = MuzzleHeight
+	}
 	ball.pos = ui.Vector{
 		X: self.pos.X,
 		Y: self.pos.Y,
-		Z: self.pos.Z + MuzzleHeight,
+		Z: self.pos.Z + muzzleH,
 	}
+	ball.prevPos = ball.pos
 
 	dirRad := self.aim_direction * math.Pi / 180.0
 	elevRad := self.aim_elevation * math.Pi / 180.0

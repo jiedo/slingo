@@ -184,6 +184,7 @@ func (self *Ground) NewBall(material ui.Material, pos ui.Vector, carried bool) *
 		in_flight:  false,
 		destroyed:  false,
 		pos:        pos,
+		prevPos:    pos,
 		material:   material,
 		weight:     w,
 		size:       s,
@@ -240,9 +241,11 @@ func (self *Ground) New_catapult_at(idx, total int) (cata *Catapult) {
 	}
 	spawnPos.Z = self.HeightAt(spawnPos.X, spawnPos.Y)
 
+	profile := DefaultVehicleCollisionProfile()
 	cata = &Catapult{
 		ground:           self,
 		pos:              spawnPos,
+		prevPos:          spawnPos,
 		direction:        normalizeAngle((angle + math.Pi) * 180.0 / math.Pi),
 		aim_direction:    normalizeAngle((angle + math.Pi) * 180.0 / math.Pi),
 		aim_elevation:    45.0,
@@ -255,7 +258,8 @@ func (self *Ground) New_catapult_at(idx, total int) (cata *Catapult) {
 		energy:           DefaultEnergy,
 		alive:            true,
 		weight:           DefaultWeight,
-		radius:           CatapultRadius,
+		radius:           profile.MoveRadius,
+		collisionProfile: profile,
 		capacity_energy:  DefaultCapacityEnergy,
 		capacity_weight:  DefaultCapacityWeight,
 		capacity_size:    DefaultCapacitySize,
@@ -413,12 +417,14 @@ func (self *Ground) spawnDynamicCatapult(bot ui.AI, controller, playerID string,
 	}
 
 	facing := normalizeAngle(math.Atan2(-spawnPos.Y, -spawnPos.X) * 180.0 / math.Pi)
+	profile := DefaultVehicleCollisionProfile()
 	cata := &Catapult{
 		ground:           self,
 		name:             bot.GetName(),
 		controller:       controller,
 		playerID:         playerID,
 		pos:              spawnPos,
+		prevPos:          spawnPos,
 		direction:        facing,
 		aim_direction:    facing,
 		aim_elevation:    45.0,
@@ -433,7 +439,8 @@ func (self *Ground) spawnDynamicCatapult(bot ui.AI, controller, playerID string,
 		alive:            true,
 		Bot:              bot,
 		weight:           DefaultWeight,
-		radius:           CatapultRadius,
+		radius:           profile.MoveRadius,
+		collisionProfile: profile,
 		capacity_energy:  DefaultCapacityEnergy,
 		capacity_weight:  DefaultCapacityWeight,
 		capacity_size:    DefaultCapacitySize,

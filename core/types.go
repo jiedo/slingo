@@ -23,8 +23,9 @@ type Ball struct {
 	destroyed  bool
 
 	// update by physics engine
-	speed ui.Vector
-	pos   ui.Vector
+	speed   ui.Vector
+	pos     ui.Vector
+	prevPos ui.Vector
 
 	material ui.Material
 	weight   int
@@ -51,6 +52,7 @@ type Catapult struct {
 	left_wheel_speed  ui.Vector
 	right_wheel_speed ui.Vector
 	pos               ui.Vector
+	prevPos           ui.Vector
 	// change with speed (degrees, [0, 360))
 	direction float64
 	// scalar wheel speeds along vehicle heading
@@ -88,14 +90,15 @@ type Catapult struct {
 	ground *Ground
 
 	// const
-	name            string
-	controller      string // "ai" or "human"
-	playerID        string
-	weight          int
-	radius          float64
-	capacity_energy int
-	capacity_weight int
-	capacity_size   int
+	name             string
+	controller       string // "ai" or "human"
+	playerID         string
+	weight           int
+	radius           float64
+	collisionProfile VehicleCollisionProfile
+	capacity_energy  int
+	capacity_weight  int
+	capacity_size    int
 }
 
 func (self *Catapult) SetController(controller, playerID string) {
