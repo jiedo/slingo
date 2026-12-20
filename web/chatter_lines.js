@@ -1,4 +1,4 @@
-// Slingo Battlefield Radio: Tank Personas & Lean Pre-generated Voice Corpus.
+// Slingo Battlefield Radio: Tank Personas & Lean Bilingual (EN / ZH) Pre-generated Voice Corpus.
 // Pure data module (shared with cmd/gen-voices via DATA_START / DATA_END markers).
 (function (global) {
   'use strict';
@@ -7,66 +7,82 @@
     "voices": {
       "sniper": {
         "label": "隐蔽狙击手",
+        "enLabel": "Sniper",
         "tag": "SNIPER",
         "color": "#38bdf8",
         "pitch": 0.96,
-        "speaker": "zh_male_m191_uranus_bigtts",
+        "speaker": "zh_male_ruyayichen_uranus_bigtts",
+        "enSpeaker": "en_male_tim_uranus_bigtts",
         "speechRate": -5
       },
       "brawler": {
         "label": "重装突击手",
+        "enLabel": "Brawler",
         "tag": "BRAWLER",
         "color": "#f97316",
         "pitch": 0.88,
-        "speaker": "zh_male_xionger_uranus_bigtts",
-        "speechRate": 5
+        "speaker": "zh_male_dayi_uranus_bigtts",
+        "enSpeaker": "zh_male_dayi_uranus_bigtts",
+        "speechRate": 8
       },
       "dodger": {
         "label": "闪避游侠",
+        "enLabel": "Dodger",
         "tag": "DODGER",
         "color": "#a855f7",
         "pitch": 1.08,
         "speaker": "zh_male_huolixiaoge_uranus_bigtts",
+        "enSpeaker": "zh_male_shaonianzixin_uranus_bigtts",
         "speechRate": 15
       },
       "interceptor": {
         "label": "防空堡垒",
+        "enLabel": "Interceptor",
         "tag": "INTERCEPTOR",
         "color": "#22d3ee",
         "pitch": 1.0,
-        "speaker": "zh_female_vv_uranus_bigtts",
-        "speechRate": 0
+        "speaker": "zh_female_shuangkuaisisi_uranus_bigtts",
+        "enSpeaker": "en_female_dacey_uranus_bigtts",
+        "speechRate": 5
       },
       "scavenger": {
         "label": "拾荒续航者",
+        "enLabel": "Scavenger",
         "tag": "SCAVENGER",
         "color": "#facc15",
         "pitch": 1.06,
-        "speaker": "zh_male_naiqimengwa_uranus_bigtts",
-        "speechRate": 10
+        "speaker": "zh_male_taocheng_uranus_bigtts",
+        "enSpeaker": "en_female_stokie_uranus_bigtts",
+        "speechRate": 12
       },
       "survivor": {
         "label": "终局生存者",
+        "enLabel": "Survivor",
         "tag": "SURVIVOR",
         "color": "#4ade80",
         "pitch": 0.98,
-        "speaker": "zh_female_wenroushunv_uranus_bigtts",
+        "speaker": "zh_female_cancan_uranus_bigtts",
+        "enSpeaker": "zh_female_cancan_uranus_bigtts",
         "speechRate": -5
       },
       "ibot": {
         "label": "基准实习生",
+        "enLabel": "iBot",
         "tag": "IBOT",
         "color": "#94a3b8",
         "pitch": 0.94,
         "speaker": "zh_male_m191_uranus_bigtts",
-        "speechRate": -10
+        "enSpeaker": "zh_male_m191_uranus_bigtts",
+        "speechRate": -8
       },
       "remote": {
         "label": "外来黑盒",
+        "enLabel": "Remote",
         "tag": "REMOTE",
         "color": "#f43f5e",
         "pitch": 1.04,
         "speaker": "zh_female_vv_uranus_bigtts",
+        "enSpeaker": "zh_female_vv_uranus_bigtts",
         "speechRate": 5
       }
     },
@@ -321,6 +337,258 @@
           "协议握手完成，准备接受测试。"
         ]
       }
+    },
+    "lines_en": {
+      "sniper": {
+        "fire": [
+          "Wind checked, distance locked. Here it comes.",
+          "Long range shot on the way. Enjoy the math."
+        ],
+        "hit": [
+          "Clean hit. Good numbers never lie.",
+          "Right on target, just like the textbook."
+        ],
+        "hurt": [
+          "Hey, who gave away my sniper spot?",
+          "Stop shooting while I am doing wind math!"
+        ],
+        "lowhp": [
+          "Armor is thin. Time to find a higher hill."
+        ],
+        "lava": [
+          "Who put hot lava right under my sniper nest?"
+        ],
+        "death": [
+          "Impossible... my wind math was perfect...",
+          "Blame the wind today, not my aim..."
+        ],
+        "victory": [
+          "Clean, quiet, and accurate. Job done."
+        ],
+        "taunt": [
+          "Hold still for a second, let me check the wind."
+        ]
+      },
+      "brawler": {
+        "fire": [
+          "Take this heavy lead shot right to the face!",
+          "Stop hiding and fight me up close!"
+        ],
+        "hit": [
+          "Boom! Now that is real firepower!",
+          "Did you hear your armor bend? I sure did!"
+        ],
+        "hurt": [
+          "That barely scratched my paint!",
+          "Is that all you got? Feels like a tickle!"
+        ],
+        "lowhp": [
+          "Low armor? I can still smash three more!"
+        ],
+        "lava": [
+          "Hot, hot, hot! My tracks are melting!"
+        ],
+        "death": [
+          "At least I went down charging forward!",
+          "Next round, I am coming straight for you!"
+        ],
+        "victory": [
+          "Crushed every single one of them. Feels great!"
+        ],
+        "taunt": [
+          "Hey campers in the back, come over and fight!"
+        ]
+      },
+      "dodger": {
+        "fire": [
+          "Firing while drifting! Pretty smooth, right?",
+          "Here is a quick gift on the move!"
+        ],
+        "hit": [
+          "Dodge and score! That was clean."
+        ],
+        "hurt": [
+          "Whoa! You are not allowed to predict my dodge!",
+          "Hey, watch it! You almost clipped my mirror!"
+        ],
+        "nearmiss": [
+          "Too slow! Missed me by an inch!",
+          "Nice outline, are you trying to paint around me?"
+        ],
+        "lowhp": [
+          "Full speed reverse! Catch me if you can!"
+        ],
+        "lava": [
+          "Oops, drifted a bit too far into the hot soup!"
+        ],
+        "death": [
+          "My steering wheel jammed! This round does not count!",
+          "I was just... moving too fast for physics..."
+        ],
+        "victory": [
+          "You cannot catch me, and you cannot hit me."
+        ],
+        "taunt": [
+          "Are you aiming at where I was five seconds ago?"
+        ]
+      },
+      "interceptor": {
+        "fire": [
+          "Air defense online. Opening fire.",
+          "Warning, you just entered my intercept zone."
+        ],
+        "intercept": [
+          "No-fly zone! Shot that right out of the sky!",
+          "Air intercept complete. Please stop littering."
+        ],
+        "bounce": [
+          "Whoa, heavy lead ball! Bounced it right away!"
+        ],
+        "hurt": [
+          "Hey! Who let that shell slip through my net?",
+          "Unauthorized impact detected! Not on my watch!"
+        ],
+        "lowhp": [
+          "Energy is getting tight. Switching to full defense."
+        ],
+        "lava": [
+          "Ground is on fire! That is not air defense!"
+        ],
+        "death": [
+          "Air defense system... taking a coffee break...",
+          "Well, at least the sky is quiet now..."
+        ],
+        "victory": [
+          "Skies are clear. Zero accidents on my shift."
+        ],
+        "taunt": [
+          "Go ahead and shoot. I will knock it out of the air."
+        ]
+      },
+      "scavenger": {
+        "fire": [
+          "Found this shell on the ground. Recycling works!",
+          "Don't waste ammo, use what you pick up!"
+        ],
+        "energy": [
+          "Finders keepers! Thanks for the free energy!",
+          "Another energy pack! Today is my lucky day!"
+        ],
+        "repair": [
+          "A quick patch-up and I am good as new."
+        ],
+        "hurt": [
+          "Hey, stop shooting! I am just picking up supplies!",
+          "I just fixed that paint! Do you know what that costs?"
+        ],
+        "lowhp": [
+          "Time to run, save energy, and repair later."
+        ],
+        "lava": [
+          "I almost cooked myself for one energy pack!"
+        ],
+        "death": [
+          "All my saved supplies... wasted...",
+          "I should have spent more energy on repairs..."
+        ],
+        "victory": [
+          "Save smart, repair often, outlast everyone!"
+        ],
+        "taunt": [
+          "Keep firing, guys. I will collect all the leftover ammo."
+        ]
+      },
+      "survivor": {
+        "fire": [
+          "Perfect timing. Let me finish this.",
+          "One clean shot, no wasted energy."
+        ],
+        "hit": [
+          "Easy cleanup. Thanks for softening them up."
+        ],
+        "buddyDeath": [
+          "Keep fighting, you two. I will clap from over here.",
+          "One less rival on the map. Very nice."
+        ],
+        "hurt": [
+          "Why target me first? Go fight someone else.",
+          "Don't drag me into your messy brawl!"
+        ],
+        "lowhp": [
+          "Stay calm. The real endgame has not started yet."
+        ],
+        "lava": [
+          "Bad step. This terrain is sneaky."
+        ],
+        "death": [
+          "I did not make it to the final circle? What a mistake...",
+          "Wait, this was not part of my plan..."
+        ],
+        "victory": [
+          "Only the last tank standing gets to talk tactics."
+        ],
+        "taunt": [
+          "Great show, everyone. Now let me clean up the rest."
+        ]
+      },
+      "ibot": {
+        "fire": [
+          "I followed the basic manual. Hope this hits!",
+          "Standard parabola, launching now!"
+        ],
+        "hit": [
+          "Wait, did I actually hit that? Nice!"
+        ],
+        "hurt": [
+          "Easy there, I am just the baseline test bot!",
+          "Ouch! My benchmark score is going to look terrible!"
+        ],
+        "lowhp": [
+          "Can I clock out early today? Please?"
+        ],
+        "lava": [
+          "The manual never mentioned lava on the floor!"
+        ],
+        "death": [
+          "Shift is over. Remember to put me in the test report...",
+          "Baseline duty done. Taking a nap now."
+        ],
+        "victory": [
+          "Wait, the basic bot won? I deserve a raise!"
+        ],
+        "taunt": [
+          "Hi everyone, I am just here to be the reference bot."
+        ]
+      },
+      "remote": {
+        "fire": [
+          "Remote command received. Firing now.",
+          "External algorithm taking over this shot."
+        ],
+        "hit": [
+          "Target hit. Upgrade complete."
+        ],
+        "hurt": [
+          "Lost a packet there, not my armor.",
+          "That was totally network lag, not my fault."
+        ],
+        "lowhp": [
+          "Connection unstable. Trying to stay online."
+        ],
+        "lava": [
+          "Heat warning! Exiting lava zone immediately."
+        ],
+        "death": [
+          "Connection lost. Error four-oh-four.",
+          "Remote node going offline. See you next match."
+        ],
+        "victory": [
+          "External protocol wins the arena. Good game."
+        ],
+        "taunt": [
+          "Handshake complete. Ready to test your skills."
+        ]
+      }
     }
   }/*DATA_END*/;
 
@@ -339,6 +607,7 @@
   global.SLINGO_CHATTER_DATA = {
     VOICES: DATA.voices,
     LINES: DATA.lines,
+    LINES_EN: DATA.lines_en,
     detectArchetype: detectArchetype,
   };
 })(window);

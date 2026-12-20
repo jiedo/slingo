@@ -4,8 +4,10 @@
   'use strict';
 
   const STORAGE_MODE = 'slingo_chatter_mode';
+  const STORAGE_LANG = 'slingo_chatter_lang';
   const STORAGE_OPEN = 'slingo_chatter_panel_open';
   const MODES = ['voice', 'text', 'off'];
+  const LANGS = ['en', 'zh'];
   const MODE_LABELS = { voice: '📻 电台: 语音', text: '💬 电台: 字幕', off: '🔇 电台: 关' };
 
   const PRIORITY = {
@@ -165,6 +167,22 @@
         font-size: 11px;
       }
       .srp-close:hover { background: rgba(148, 163, 184, 0.18); }
+      .srp-header-actions {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .srp-lang {
+        background: rgba(56, 189, 248, 0.14);
+        border: 1px solid rgba(56, 189, 248, 0.38);
+        color: #7dd3fc;
+        border-radius: 6px;
+        padding: 1px 7px;
+        cursor: pointer;
+        font-size: 11px;
+        font-weight: 700;
+      }
+      .srp-lang:hover { background: rgba(56, 189, 248, 0.26); }
 
       .srp-target-bar {
         display: flex;
@@ -301,15 +319,20 @@
       this.getPlayerName = typeof opts.getPlayerName === 'function' ? opts.getPlayerName : () => '';
       this.onLockChange = typeof opts.onLockChange === 'function' ? opts.onLockChange : null;
 
-      const data = global.SLINGO_CHATTER_DATA || { VOICES: {}, LINES: {}, detectArchetype: () => 'ibot' };
+      const data = global.SLINGO_CHATTER_DATA || { VOICES: {}, LINES: {}, LINES_EN: {}, detectArchetype: () => 'ibot' };
       this.voices = data.VOICES;
       this.lines = data.LINES;
+      this.linesEn = data.LINES_EN || {};
       this.detectArchetype = data.detectArchetype;
 
-      // Mode persistence
+      // Mode & Language persistence (default to English per radio preference)
       let savedMode = null;
       try { savedMode = localStorage.getItem(STORAGE_MODE); } catch {}
       this.mode = MODES.includes(savedMode) ? savedMode : 'voice';
+
+      let savedLang = null;
+      try { savedLang = localStorage.getItem(STORAGE_LANG); } catch {}
+      this.lang = LANGS.includes(savedLang) ? savedLang : 'en';
 
       let savedOpen = null;
       try { savedOpen = localStorage.getItem(STORAGE_OPEN); } catch {}
@@ -462,7 +485,10 @@
               <span class="srp-dot" data-dot="tts" title="豆包实时语音状态"><i></i>TTS</span>
             </span>
           </div>
-          <button class="srp-close" type="button" title="收起电台面板">收起</button>
+          <div class="srp-header-actions">
+            <button class="srp-lang" type="button" title="切换中/英文电台语音与回复 (EN / 中文)">🌐 EN</button>
+            <button class="srp-close" type="button" title="收起电台面板">收起</button>
+          </div>
         </div>
         <div class="srp-target-bar">
           <span class="srp-target-label">频道:</span>
@@ -483,6 +509,7 @@
       this.panel = panel;
       this.dotLLM = panel.querySelector('[data-dot="llm"]');
       this.dotTTS = panel.querySelector('[data-dot="tts"]');
+      this.btnLang = panel.querySelector('.srp-lang');
       this.selTarget = panel.querySelector('.srp-target-select');
       this.btnUnlock = panel.querySelector('.srp-unlock');
       this.logEl = panel.querySelector('.srp-log');
@@ -491,6 +518,7 @@
       this.btnSend = panel.querySelector('.srp-btn');
 
       panel.querySelector('.srp-close').addEventListener('click', () => this.togglePanel(false));
+      this.btnLang.addEventListener('click', () => this.toggleLang());
 
       this.selTarget.addEventListener('change', () => {
         this.setLockedTarget(this.selTarget.value, { notify: true });
@@ -519,7 +547,43 @@
       this.inputEl.addEventListener('keypress', stopKey);
 
       this._setupSpeechRecognition();
-      this._appendSystem('已接入加密无线电。未锁定时为全频道广播，锁定某台敌车即可单聊。');
+      this._syncLangUI();
+      this._appendSystem(this.lang === 'en'
+        ? 'Radio online (EN mode). All tank voices and replies are strictly in English.'
+        : '已接入加密无线电。未锁定时为全频道广播，锁定某台敌车即可单聊。');
+    }
+
+    toggleLang(forceLang) {
+      const next = LANGS.includes(forceLang) ? forceLang : (this.lang === 'en' ? 'zh' : 'en');
+      if (next === this.lang) return;
+      this.lang = next;
+      try { localStorage.setItem(STORAGE_LANG, this.lang); } catch {}
+      this.stopAllAudio();
+      this.clearBubbles();
+      this.bags.clear();
+      this.knownTankKey = '';
+      this._syncLangUI();
+      if (this.lastFrame) this._syncTargetOptions(this.lastFrame);
+      this._appendSystem(this.lang === 'en'
+        ? 'Switched to English-only radio. Tanks will reply strictly in English.'
+        : '已切换为中文电台模式。');
+    }
+
+    _syncLangUI() {
+      if (this.btnLang) {
+        this.btnLang.textContent = this.lang === 'en' ? '🌐 EN' : '🌐 中文';
+      }
+      if (this.inputEl) {
+        if (this.lang === 'en') {
+          this.inputEl.placeholder = this.lockedTarget
+            ? `Message ${this.lockedTarget} (English reply)…`
+            : 'Broadcast to all tanks (Chinese or English input → English reply)…';
+        } else {
+          this.inputEl.placeholder = this.lockedTarget
+            ? `向 ${this.lockedTarget} 单独喊话… (Enter发送)`
+            : '全频道喊话，或锁定敌方单聊… (Enter发送)';
+        }
+      }
     }
 
     _setupSpeechRecognition() {
@@ -645,9 +709,7 @@
         this.btnUnlock.classList.toggle('hidden', !clean);
       }
       if (this.inputEl) {
-        this.inputEl.placeholder = clean
-          ? `向 ${clean} 单独喊话… (Enter发送)`
-          : '全频道喊话，或锁定敌方单聊… (Enter发送)';
+        this._syncLangUI();
       }
       if (opts.notify && this.onLockChange) {
         this.onLockChange(clean);
@@ -662,13 +724,18 @@
       this.knownTankKey = key;
 
       const cur = this.lockedTarget;
-      this.selTarget.innerHTML = '<option value="">📡 全频道广播（谁爱回谁回）</option>';
+      const isEn = this.lang === 'en';
+      this.selTarget.innerHTML = isEn
+        ? '<option value="">📡 Open Channel (Anyone replies)</option>'
+        : '<option value="">📡 全频道广播（谁爱回谁回）</option>';
       for (const c of aiTanks) {
         const arch = this.detectArchetype(c.name, c.controller);
-        const meta = this.voices[arch] || { label: arch };
+        const meta = this.voices[arch] || { label: arch, enLabel: arch };
         const opt = document.createElement('option');
         opt.value = c.name;
-        opt.textContent = `🎯 ${c.name} · ${meta.label}${c.alive ? '' : ' (残骸)'}`;
+        const roleName = isEn ? (meta.enLabel || arch) : (meta.label || arch);
+        const deadTag = c.alive ? '' : (isEn ? ' (Wreck)' : ' (残骸)');
+        opt.textContent = `🎯 ${c.name} · ${roleName}${deadTag}`;
         this.selTarget.appendChild(opt);
       }
       if (cur && aiTanks.some((c) => c.name === cur)) {
@@ -721,13 +788,18 @@
       this._ensureAudio();
 
       const myName = this.getPlayerName();
-      const targetLabel = this.lockedTarget ? `→ ${this.lockedTarget}` : '→ 全频道';
-      this._appendChat('player', msg, { isPlayer: true, label: `[我 ${targetLabel}]` });
+      const targetLabel = this.lockedTarget
+        ? `→ ${this.lockedTarget}`
+        : (this.lang === 'en' ? '→ ALL' : '→ 全频道');
+      this._appendChat('player', msg, {
+        isPlayer: true,
+        label: this.lang === 'en' ? `[You ${targetLabel}]` : `[我 ${targetLabel}]`,
+      });
       this.chatHistory.push({ speaker: 'player', text: msg });
       if (this.chatHistory.length > 16) this.chatHistory.shift();
 
       if (!this.lastFrame || !this.lastFrame.catapults || !this.lastFrame.catapults.length) {
-        this._appendSystem('当前战场上还没有战车，请先开始一场对局。', true);
+        this._appendSystem(this.lang === 'en' ? 'No tanks on the battlefield yet. Start a match first.' : '当前战场上还没有战车，请先开始一场对局。', true);
         return;
       }
 
@@ -762,6 +834,7 @@
           body: JSON.stringify({
             message: msg,
             target: this.lockedTarget,
+            lang: this.lang,
             senderName: myName,
             senderIsTank: !!myName,
             windSpeed: Number(windSpeed.toFixed(1)),
@@ -805,6 +878,9 @@
           if (this.chatHistory.length > 16) this.chatHistory.shift();
 
           // Show bubble immediately (live replies also enqueue sequential Doubao TTS)
+          const readDur = this.lang === 'en'
+            ? Math.max(3.6, text.split(/\s+/).length * 0.42 + 1.4)
+            : Math.max(3.6, text.length * 0.24 + 1.6);
           this._showBubble({
             tankName,
             arch,
@@ -813,7 +889,7 @@
             text,
             pos: cat ? { ...cat.pos } : { x: 0, y: 0, z: 0 },
             live: true,
-            duration: Math.max(3.6, text.length * 0.24 + 1.6),
+            duration: readDur,
           });
 
           if (this.mode === 'voice' && this.status.ttsReady) {
@@ -831,13 +907,16 @@
     }
 
     _enqueueLiveTTS(item) {
+      const lang = this.lang;
+      const speakerHint = lang === 'en' ? (item.meta.enSpeaker || item.meta.speaker || '') : (item.meta.speaker || '');
       const audioPromise = fetch('/api/comms/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           text: item.text,
           archetype: item.arch,
-          speaker: item.meta.speaker || '',
+          lang,
+          speaker: speakerHint,
           speechRate: item.meta.speechRate,
         }),
       })
@@ -1023,19 +1102,24 @@
     }
 
     _recordEventSummary(ev) {
+      const isEn = this.lang === 'en';
       let s = '';
       if (ev.type === 'destroy' && ev.target) {
-        s = ev.detail === 'lava' ? `${ev.target} 掉进岩浆阵亡` : `${ev.target} 被击毁阵亡`;
+        s = isEn
+          ? (ev.detail === 'lava' ? `${ev.target} fell into lava and was destroyed` : `${ev.target} was destroyed`)
+          : (ev.detail === 'lava' ? `${ev.target} 掉进岩浆阵亡` : `${ev.target} 被击毁阵亡`);
       } else if (ev.type === 'hit' && ev.target) {
-        s = `${ev.target} 被${ev.detail === 'plumbum' ? '铅弹' : '石弹'}命中（伤${ev.damage || 0}）`;
+        s = isEn
+          ? `${ev.target} took a ${ev.detail === 'plumbum' ? 'lead' : 'stone'} hit (${ev.damage || 0} dmg)`
+          : `${ev.target} 被${ev.detail === 'plumbum' ? '铅弹' : '石弹'}命中（伤${ev.damage || 0}）`;
       } else if (ev.type === 'shatter') {
-        s = `空中炮弹拦截碎裂（${ev.detail || '石弹'}）`;
+        s = isEn ? 'Mid-air stone shell intercept shatter' : `空中炮弹拦截碎裂（${ev.detail || '石弹'}）`;
       } else if (ev.type === 'bounce') {
-        s = '两颗铅弹在空中猛烈弹飞';
+        s = isEn ? 'Two lead shells collided and bounced mid-air' : '两颗铅弹在空中猛烈弹飞';
       } else if (ev.type === 'pickup_energy' && ev.actor) {
-        s = `${ev.actor} 抢到了能量包`;
+        s = isEn ? `${ev.actor} grabbed an energy pack` : `${ev.actor} 抢到了能量包`;
       } else if (ev.type === 'lava_damage' && ev.target) {
-        s = `${ev.target} 踩进岩浆烫伤`;
+        s = isEn ? `${ev.target} took lava burn damage` : `${ev.target} 踩进岩浆烫伤`;
       }
       if (!s) return;
       this.recentEvents.push(s);
@@ -1080,7 +1164,9 @@
 
       const meta = this.voices[arch] || { label: arch, color: '#94a3b8', pitch: 1.0 };
       this.tankCooldown.set(cat.name, now + 8.5);
-      const duration = Math.max(2.0, text.length * 0.22 + 0.9);
+      const duration = this.lang === 'en'
+        ? Math.max(2.2, text.split(/\s+/).length * 0.42 + 1.1)
+        : Math.max(2.0, text.length * 0.22 + 0.9);
       const bubble = this._showBubble({
         tankName: cat.name,
         arch,
@@ -1110,9 +1196,10 @@
     }
 
     _pickLine(arch, event) {
-      const list = this.lines[arch]?.[event];
+      const table = this.lang === 'en' ? this.linesEn : this.lines;
+      const list = table[arch]?.[event];
       if (!list || !list.length) return null;
-      const key = `${arch}|${event}`;
+      const key = `${this.lang}|${arch}|${event}`;
       let bag = this.bags.get(key);
       if (!bag || !bag.length) {
         bag = list.slice().sort(() => Math.random() - 0.5);

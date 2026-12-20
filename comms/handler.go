@@ -98,6 +98,7 @@ func (h *Handler) handleChat(w http.ResponseWriter, r *http.Request) {
 type ttsRequest struct {
 	Text       string `json:"text"`
 	Archetype  string `json:"archetype"`
+	Lang       string `json:"lang,omitempty"`
 	Speaker    string `json:"speaker,omitempty"`
 	SpeechRate *int   `json:"speechRate,omitempty"`
 }
@@ -134,7 +135,7 @@ func (h *Handler) handleTTS(w http.ResponseWriter, r *http.Request) {
 	if validSpeakerRe.MatchString(req.Speaker) {
 		reqSpeaker = req.Speaker
 	}
-	spec := cfg.ResolveVoice(req.Archetype, reqSpeaker, req.SpeechRate)
+	spec := cfg.ResolveVoiceForLang(req.Lang, req.Archetype, reqSpeaker, req.SpeechRate)
 	mp3, hit, err := SynthesizeCached(r.Context(), h.cacheDir, cfg.TTS, spec, text)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})

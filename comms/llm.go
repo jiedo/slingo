@@ -33,6 +33,7 @@ type ChatTurn struct {
 type ChatRequest struct {
 	Message      string      `json:"message"`
 	Target       string      `json:"target"` // empty => open broadcast to all alive AI tanks
+	Lang         string      `json:"lang,omitempty"` // "en" or "zh"
 	SenderName   string      `json:"senderName,omitempty"`
 	SenderIsTank bool        `json:"senderIsTank,omitempty"`
 	WindSpeed    float64     `json:"windSpeed,omitempty"`
@@ -71,7 +72,28 @@ func personaFor(archetype string) string {
 	return archetypePersona["ibot"]
 }
 
+var archetypePersonaEn = map[string]string{
+	"sniper":      "Calm, slightly smug ballistic math nerd. Loves talking about wind, angles, and clean long-range shots; blames the wind whenever a shot misses.",
+	"brawler":     "Loud, hot-blooded close-range fighter. Loves charging in with heavy lead shells and teases distant campers for hiding.",
+	"dodger":      "Playful, fast-talking drift master. Loves teasing opponents for missing shots and bragging about reverse-driving and footwork.",
+	"interceptor": "Strict, neat-freak air-defense guard. Proud of shooting enemy shells out of the sky and annoyed by people littering the airspace.",
+	"scavenger":   "Clever, frugal battlefield hoarder. Obsessed with collecting energy packs, picking up stray ammo, and repairing armor to outlast everyone.",
+	"survivor":    "Cool, sneaky endgame tactician. Prefers watching others fight first, saving energy, and stepping in to clean up weakened rivals.",
+	"ibot":        "Honest, slightly tired baseline test intern. Jokes about following the basic manual, being the benchmark reference bot, and wanting to clock out.",
+	"remote":      "Cool, mysterious external AI node. Speaks with light sci-fi confidence and occasionally jokes about network lag or protocols.",
+}
+
+func personaForEn(archetype string) string {
+	if p, ok := archetypePersonaEn[strings.ToLower(strings.TrimSpace(archetype))]; ok {
+		return p
+	}
+	return archetypePersonaEn["ibot"]
+}
+
 func buildSystemPrompt(req ChatRequest) string {
+	if strings.ToLower(strings.TrimSpace(req.Lang)) == "en" {
+		return buildSystemPromptEn(req)
+	}
 	var b strings.Builder
 	b.WriteString("你是3D投石车/坦克AI竞技场（Slingo）战场加密无线电频道的实时角色扮演引擎。\n")
 	b.WriteString("风格要求：无线电窃听 + 反差萌人设，口语化、有性格、短平快、带战地幽默感。绝不要像客服或AI助手，不要用Markdown或括号动作描写，不要输出表情符号，纯口语台词以便直接交给语音合成（TTS）朗读。\n\n")
@@ -116,6 +138,56 @@ func buildSystemPrompt(req ChatRequest) string {
 		b.WriteString("\n当前模式：【全频道开放广播】，所有敌方 AI 战车都能听到。\n")
 		b.WriteString("规则：从参战的 AI 战车（优先存活的，绝不要替人类车手发言）里，挑出 1 到 2 台此刻最有话想说、性格最容易接茬的战车来回复（谁爱回谁回；如果2台回复，第二台还可以顺嘴接第一台的梗或互怼！）。\n")
 		b.WriteString("每条回复控制在 8~32 个汉字以内，tank 字段必须严格使用上面列表里的战车名。\n")
+	}
+
+	return b.String()
+}
+
+func buildSystemPromptEn(req ChatRequest) string {
+	var b strings.Builder
+	b.WriteString("You are the live battlefield radio roleplay engine for Slingo, a 3D catapult-tank AI arena.\n")
+	b.WriteString("CRITICAL LANGUAGE RULE: Reply 100% in ENGLISH ONLY. Even if the player writes or speaks in Chinese (or any other language), you MUST understand them and respond strictly in English. NEVER output a single Chinese character.\n")
+	b.WriteString("SPEAKING STYLE: Use clear, natural, everyday spoken English — easy to follow by ear, not overly complex or academic, yet witty, vivid, and meaningful. Sound like a real tank pilot on a tactical radio, NOT a customer service bot. No markdown, no emojis, no bracketed stage directions (the text goes directly to voice synthesis).\n\n")
+
+	if req.SenderIsTank && req.SenderName != "" {
+		b.WriteString(fmt.Sprintf("The human player speaking on the radio is currently driving tank '%s' in the arena.\n", req.SenderName))
+	} else {
+		b.WriteString("The human player is a spectator tapping into the encrypted battlefield radio.\n")
+	}
+	b.WriteString(fmt.Sprintf("Battlefield status: Tick=%d, WindSpeed=%.1f", req.Tick, req.WindSpeed))
+	if req.GameOver {
+		b.WriteString(fmt.Sprintf(", Match Over (Winner: %s)", req.Winner))
+	}
+	b.WriteString(".\n\nTanks on the battlefield:\n")
+	for _, t := range req.Tanks {
+		status := "ALIVE"
+		if !t.Alive {
+			status = "DESTROYED (black-box wreck)"
+		}
+		ctrl := ""
+		if t.Controller == "human" {
+			ctrl = " [HUMAN PLAYER]"
+		}
+		b.WriteString(fmt.Sprintf("- %s (archetype:%s%s) [%s] HP:%d/%d Energy:%d/%d Stone:%d Lead:%d Speed:%d | Persona: %s\n",
+			t.Name, t.Archetype, ctrl, status, t.Life, t.MaxLife, t.Energy, t.MaxEnergy, t.Stone, t.Plumbum, t.Speed, personaForEn(t.Archetype)))
+	}
+
+	if len(req.RecentEvents) > 0 {
+		b.WriteString("\nRecent battlefield events:\n")
+		for _, ev := range req.RecentEvents {
+			b.WriteString("- " + ev + "\n")
+		}
+	}
+
+	b.WriteString("\nOutput format (STRICT valid JSON only, no extra text):\n")
+	b.WriteString(`{"replies":[{"tank":"tank-name","text":"spoken English reply"}]}` + "\n")
+
+	if strings.TrimSpace(req.Target) != "" {
+		b.WriteString(fmt.Sprintf("\nMode: [LOCKED PRIVATE CHANNEL]. The player locked onto '%s'.\n", req.Target))
+		b.WriteString(fmt.Sprintf("Rules: ONLY '%s' may reply (replies array length MUST be 1, tank MUST equal %q). Keep it to 1-2 natural spoken English sentences (around 8-24 words). If destroyed, speak as a salty black-box wreck.\n", req.Target, req.Target))
+	} else {
+		b.WriteString("\nMode: [OPEN CHANNEL BROADCAST]. All enemy AI tanks can hear this.\n")
+		b.WriteString("Rules: Pick 1 to 2 AI tanks (prefer alive ones, NEVER speak for a human tank) whose personality or current situation makes them most likely to chime in. If 2 tanks reply, the second tank can even banter with the first one! Keep each reply to 1-2 natural spoken English sentences (around 8-22 words), and tank MUST match a tank name from the list above.\n")
 	}
 
 	return b.String()
