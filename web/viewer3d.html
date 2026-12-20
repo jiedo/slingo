@@ -355,11 +355,23 @@
     z-index: 90;
     background: #0b1120;
   }
-  .hud-exit-fs {
+  .hud-fs-actions {
     position: absolute;
     bottom: 12px;
     right: 12px;
     display: none;
+    align-items: center;
+    gap: 8px;
+    z-index: 30;
+  }
+  .viewport-wrap:fullscreen .hud-fs-actions,
+  .viewport-wrap:-webkit-full-screen .hud-fs-actions,
+  .viewport-wrap.pseudo-fullscreen .hud-fs-actions {
+    display: inline-flex;
+  }
+  .hud-exit-fs,
+  .hud-rematch-fs {
+    display: inline-flex;
     align-items: center;
     gap: 6px;
     background: rgba(11, 18, 34, 0.92);
@@ -370,13 +382,23 @@
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
-    z-index: 30;
   }
   .hud-exit-fs:hover { background: rgba(2, 132, 199, 0.35); border-color: var(--accent); }
-  .viewport-wrap:fullscreen .hud-exit-fs,
-  .viewport-wrap:-webkit-full-screen .hud-exit-fs,
-  .viewport-wrap.pseudo-fullscreen .hud-exit-fs {
-    display: inline-flex;
+  .hud-rematch-fs {
+    background: rgba(5, 150, 105, 0.92);
+    border-color: #34d399;
+    color: #f8fafc;
+  }
+  .hud-rematch-fs:hover { background: rgba(4, 120, 87, 0.96); border-color: #6ee7b7; }
+  .hud-rematch-fs:disabled { opacity: 0.6; cursor: wait; }
+  .hud-rematch-fs.hidden { display: none; }
+  .hud-rematch-fs.is-over {
+    box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.45), 0 0 18px rgba(16, 185, 129, 0.65);
+    animation: fsRematchPulse 1.6s ease-in-out infinite;
+  }
+  @keyframes fsRematchPulse {
+    0%, 100% { box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.35), 0 0 12px rgba(16, 185, 129, 0.45); }
+    50% { box-shadow: 0 0 0 4px rgba(52, 211, 153, 0.65), 0 0 22px rgba(16, 185, 129, 0.85); }
   }
   .fallback-msg {
     position: absolute;
@@ -816,7 +838,10 @@
       </div>
     </div>
     <div class="hud-help" id="hudHelp">左键平移地图 · 滚轮缩放 · 右键原地环视 · WASD飞行 · E/Q升降 · 点击战车跟随</div>
-    <button class="hud-exit-fs" id="btnExitFs" title="退出全屏 (Esc / F)">✕ 退出全屏</button>
+    <div class="hud-fs-actions">
+      <button class="hud-rematch-fs" id="btnFsRematch" title="使用当前阵容与随机新种子立即重开">↻ 再来一局</button>
+      <button class="hud-exit-fs" id="btnExitFs" title="退出全屏 (Esc / F)">✕ 退出全屏</button>
+    </div>
     <div class="fallback-msg" id="fallbackMsg">
       <div>无法加载 Three.js CDN（可能处于离线环境）。</div>
       <button onclick="location.href='/'" class="primary">切换至离线 2D 视图</button>
@@ -903,6 +928,7 @@ const dropZone = document.getElementById('dropZone');
 const dropOverlay = document.getElementById('dropOverlay');
 const btnFullscreen = document.getElementById('btnFullscreen');
 const btnExitFs = document.getElementById('btnExitFs');
+const btnFsRematch = document.getElementById('btnFsRematch');
 
 // Three.js scene setup (mapping Slingo (x, y, z) -> Three (x, z, -y))
 const scene = new THREE.Scene();
@@ -3259,6 +3285,7 @@ function pushFrame(rawLine) {
     }
     if (f.game_over) {
       setStatus(f.winner ? `WINNER: ${f.winner}` : 'GAME OVER (DRAW)', 'over');
+      if (btnFsRematch) btnFsRematch.classList.add('is-over');
     } else if (sseSource) {
       setStatus('LIVE', 'live');
     }
@@ -3328,6 +3355,7 @@ function resetMatchState() {
   if (typeof trailPool !== 'undefined') trailPool.clear();
   if (typeof fxSystem !== 'undefined') fxSystem.clear();
   if (typeof resetSidebarCache === 'function') resetSidebarCache();
+  if (btnFsRematch) btnFsRematch.classList.remove('is-over');
   setStatus('LIVE', 'live');
   updateControls();
 }
@@ -3335,6 +3363,7 @@ function resetMatchState() {
 function connectSSE() {
   if (!location.protocol.startsWith('http')) {
     serverControls.classList.add('hidden');
+    if (btnFsRematch) btnFsRematch.classList.add('hidden');
     setStatus('OFFLINE REPLAY', '');
     return;
   }
@@ -3399,6 +3428,8 @@ async function openNewMatchModal() {
 
 async function triggerStartMatch(payload) {
   modalError.textContent = '';
+  if (btnRematch) btnRematch.disabled = true;
+  if (btnFsRematch) btnFsRematch.disabled = true;
   try {
     if (!sseSource) {
       resetMatchState();
@@ -3416,13 +3447,25 @@ async function triggerStartMatch(payload) {
     matchModal.classList.remove('open');
   } catch (err) {
     modalError.textContent = '开局失败: ' + err.message;
+  } finally {
+    if (btnRematch) btnRematch.disabled = false;
+    if (btnFsRematch) btnFsRematch.disabled = false;
   }
 }
 
 btnJoinCar.onclick = () => {
   if (playerCtrl) playerCtrl.spawnPlayer(cfgHumanName.value || 'Player-1');
 };
-btnRematch.onclick = () => triggerStartMatch({});
+btnRematch.onclick = () => {
+  btnRematch.blur();
+  triggerStartMatch({});
+};
+if (btnFsRematch) {
+  btnFsRematch.onclick = () => {
+    btnFsRematch.blur();
+    triggerStartMatch({});
+  };
+}
 btnNewMatch.onclick = () => openNewMatchModal();
 btnCloseModal.onclick = () => matchModal.classList.remove('open');
 btnCancelModal.onclick = () => matchModal.classList.remove('open');
