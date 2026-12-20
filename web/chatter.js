@@ -55,28 +55,34 @@
         left: 50%;
         bottom: 26px;
         transform: translateX(-50%);
-        max-width: min(860px, calc(100% - 48px));
+        max-width: min(1040px, calc(100% - 48px));
         pointer-events: none;
         z-index: 45;
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 8px;
+        gap: 10px;
       }
       .slingo-sub-item {
-        padding: 10px 20px;
-        border-radius: 12px;
+        padding: 12px 24px;
+        border-radius: 14px;
         background: rgba(15, 23, 42, 0.88);
         border: 1px solid rgba(148, 163, 184, 0.38);
         box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
         color: #f8fafc;
-        font-size: 20px;
+        font-size: 24px;
         font-weight: 500;
         line-height: 1.45;
         text-align: center;
         text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
         backdrop-filter: blur(8px);
         transition: opacity 0.25s ease;
+      }
+      :fullscreen .slingo-sub-item,
+      :-webkit-full-screen .slingo-sub-item,
+      .pseudo-fullscreen .slingo-sub-item {
+        font-size: 28px;
+        padding: 14px 28px;
       }
       .slingo-sub-item.live {
         border-color: rgba(56, 189, 248, 0.78);
@@ -89,18 +95,25 @@
         position: absolute;
         left: 0;
         top: 0;
-        max-width: 320px;
-        padding: 8px 13px;
-        border-radius: 10px;
+        max-width: 380px;
+        padding: 10px 15px;
+        border-radius: 12px;
         background: rgba(15, 23, 42, 0.90);
         border: 1px solid rgba(148, 163, 184, 0.4);
         box-shadow: 0 8px 22px rgba(0, 0, 0, 0.48);
         color: #f8fafc;
-        font-size: 15px;
+        font-size: 18px;
         line-height: 1.45;
         backdrop-filter: blur(6px);
         will-change: transform, opacity;
         transition: opacity 0.12s linear;
+      }
+      :fullscreen .slingo-talk-bubble,
+      :-webkit-full-screen .slingo-talk-bubble,
+      .pseudo-fullscreen .slingo-talk-bubble {
+        max-width: 440px;
+        font-size: 20px;
+        padding: 11px 17px;
       }
       .slingo-talk-bubble.live {
         border-color: rgba(56, 189, 248, 0.78);
@@ -114,15 +127,20 @@
       .slingo-talk-bubble .stb-head {
         display: flex;
         align-items: center;
-        gap: 6px;
-        font-size: 13px;
+        gap: 7px;
+        font-size: 15px;
         font-weight: 700;
-        margin-bottom: 3px;
+        margin-bottom: 4px;
         letter-spacing: 0.02em;
       }
+      :fullscreen .slingo-talk-bubble .stb-head,
+      :-webkit-full-screen .slingo-talk-bubble .stb-head,
+      .pseudo-fullscreen .slingo-talk-bubble .stb-head {
+        font-size: 17px;
+      }
       .slingo-talk-bubble .stb-badge {
-        font-size: 11px;
-        padding: 0 5px;
+        font-size: 13px;
+        padding: 1px 6px;
         border-radius: 4px;
         background: rgba(56, 189, 248, 0.18);
         color: #7dd3fc;
@@ -137,14 +155,14 @@
         position: absolute;
         left: 14px;
         bottom: 18px;
-        width: 340px;
+        width: 390px;
         max-width: calc(100% - 28px);
         background: rgba(15, 23, 42, 0.90);
         border: 1px solid rgba(56, 189, 248, 0.32);
         border-radius: 12px;
         box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
         color: #e2e8f0;
-        font-size: 12px;
+        font-size: 14.5px;
         backdrop-filter: blur(10px);
         z-index: 48;
         display: flex;
@@ -158,7 +176,7 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 7px 10px;
+        padding: 9px 12px;
         background: rgba(30, 41, 59, 0.78);
         border-bottom: 1px solid rgba(148, 163, 184, 0.18);
         gap: 8px;
@@ -166,26 +184,26 @@
       .srp-title {
         display: flex;
         align-items: center;
-        gap: 6px;
+        gap: 7px;
         font-weight: 700;
-        font-size: 12px;
+        font-size: 15px;
         color: #e2e8f0;
       }
       .srp-dots {
         display: flex;
         align-items: center;
-        gap: 6px;
-        font-size: 10px;
+        gap: 7px;
+        font-size: 12px;
         color: #94a3b8;
       }
       .srp-dot {
         display: inline-flex;
         align-items: center;
-        gap: 3px;
+        gap: 4px;
       }
       .srp-dot i {
-        width: 6px;
-        height: 6px;
+        width: 7px;
+        height: 7px;
         border-radius: 50%;
         background: #64748b;
         display: inline-block;
@@ -197,24 +215,24 @@
         border: 1px solid rgba(148, 163, 184, 0.25);
         color: #cbd5e1;
         border-radius: 6px;
-        padding: 1px 7px;
+        padding: 3px 9px;
         cursor: pointer;
-        font-size: 11px;
+        font-size: 13.5px;
       }
       .srp-close:hover { background: rgba(148, 163, 184, 0.18); }
       .srp-header-actions {
         display: flex;
         align-items: center;
-        gap: 5px;
+        gap: 6px;
       }
       .srp-lang {
         background: rgba(56, 189, 248, 0.14);
         border: 1px solid rgba(56, 189, 248, 0.38);
         color: #7dd3fc;
         border-radius: 6px;
-        padding: 1px 7px;
+        padding: 3px 9px;
         cursor: pointer;
-        font-size: 11px;
+        font-size: 13.5px;
         font-weight: 700;
       }
       .srp-lang:hover { background: rgba(56, 189, 248, 0.26); }
@@ -222,13 +240,13 @@
       .srp-target-bar {
         display: flex;
         align-items: center;
-        gap: 6px;
-        padding: 6px 10px;
+        gap: 7px;
+        padding: 7px 12px;
         background: rgba(15, 23, 42, 0.55);
         border-bottom: 1px solid rgba(148, 163, 184, 0.14);
       }
       .srp-target-label {
-        font-size: 11px;
+        font-size: 13.5px;
         color: #94a3b8;
         white-space: nowrap;
       }
@@ -239,8 +257,8 @@
         color: #e2e8f0;
         border: 1px solid rgba(148, 163, 184, 0.28);
         border-radius: 6px;
-        padding: 3px 6px;
-        font-size: 11.5px;
+        padding: 4px 8px;
+        font-size: 14px;
       }
       .srp-target-select.locked {
         border-color: rgba(56, 189, 248, 0.7);
@@ -251,8 +269,8 @@
         border: 1px solid rgba(56, 189, 248, 0.4);
         color: #7dd3fc;
         border-radius: 6px;
-        padding: 2px 7px;
-        font-size: 11px;
+        padding: 3px 9px;
+        font-size: 13.5px;
         cursor: pointer;
         white-space: nowrap;
       }
@@ -260,31 +278,31 @@
       .srp-unlock.hidden { display: none; }
 
       .srp-log {
-        height: 158px;
+        height: 180px;
         overflow-y: auto;
-        padding: 8px 10px;
+        padding: 10px 12px;
         display: flex;
         flex-direction: column;
-        gap: 6px;
+        gap: 7px;
         scrollbar-width: thin;
       }
       .srp-msg {
-        font-size: 13.5px;
-        line-height: 1.48;
+        font-size: 15.5px;
+        line-height: 1.5;
         word-break: break-word;
       }
       .srp-msg.sys {
-        font-size: 11px;
+        font-size: 13px;
         color: #94a3b8;
         font-style: italic;
       }
       .srp-msg.err {
-        font-size: 11px;
+        font-size: 13px;
         color: #fca5a5;
       }
       .srp-speaker {
         font-weight: 700;
-        margin-right: 5px;
+        margin-right: 6px;
         cursor: pointer;
       }
       .srp-speaker:hover { text-decoration: underline; }
@@ -297,8 +315,8 @@
       .srp-input-row {
         display: flex;
         align-items: center;
-        gap: 6px;
-        padding: 7px 8px;
+        gap: 7px;
+        padding: 8px 10px;
         border-top: 1px solid rgba(148, 163, 184, 0.16);
         background: rgba(30, 41, 59, 0.65);
       }
@@ -309,8 +327,8 @@
         border: 1px solid rgba(148, 163, 184, 0.28);
         border-radius: 7px;
         color: #f8fafc;
-        padding: 6px 9px;
-        font-size: 12px;
+        padding: 7px 10px;
+        font-size: 14px;
         outline: none;
       }
       .srp-input:focus {
@@ -327,8 +345,8 @@
         border: 1px solid rgba(56, 189, 248, 0.45);
         color: #e0f2fe;
         border-radius: 7px;
-        padding: 5px 10px;
-        font-size: 12px;
+        padding: 6px 12px;
+        font-size: 14px;
         cursor: pointer;
         white-space: nowrap;
       }
@@ -339,9 +357,9 @@
         border: 1px solid rgba(148, 163, 184, 0.3);
         color: #cbd5e1;
         border-radius: 7px;
-        padding: 5px 8px;
+        padding: 6px 10px;
         cursor: pointer;
-        font-size: 12px;
+        font-size: 14px;
       }
       .srp-mic.listening {
         background: rgba(239, 68, 68, 0.28);
@@ -377,7 +395,7 @@
 
       let savedOpen = null;
       try { savedOpen = localStorage.getItem(STORAGE_OPEN); } catch {}
-      this.panelOpen = savedOpen === null ? true : savedOpen === 'true';
+      this.panelOpen = savedOpen === null ? false : savedOpen === 'true';
 
       // Audio & TTS state
       this.ctx = null;

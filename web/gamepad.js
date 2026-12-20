@@ -388,7 +388,7 @@
       this.lastSnap = null;
       this.statusMsg = '';
       this.statusMsgUntil = 0;
-      this.hudCollapsed = false;
+      this.hudCollapsed = true;
 
       // Performance memoization state
       this._lastLockTick = -1;
@@ -1133,7 +1133,7 @@
         style.textContent = `
           .player-left-dock {
             position: absolute; left: 12px; top: 12px; bottom: 12px; z-index: 14;
-            width: clamp(290px, 25vw, 400px);
+            width: clamp(330px, 27vw, 440px);
             display: flex; flex-direction: column; justify-content: flex-end; gap: 10px;
             pointer-events: none;
           }
@@ -1149,53 +1149,56 @@
           .gunner-scope.visible { display: flex; }
           .gs-head {
             display: flex; align-items: center; justify-content: space-between;
-            padding: 6px 10px; background: rgba(15, 23, 42, 0.92);
+            padding: 7px 12px; background: rgba(15, 23, 42, 0.92);
             border-bottom: 1px solid rgba(34, 197, 94, 0.28);
-            font-size: 11px; color: #86efac; font-weight: 700; letter-spacing: 0.3px;
+            font-size: 14px; color: #86efac; font-weight: 700; letter-spacing: 0.3px;
           }
-          .gs-canvas-wrap { position: relative; width: 100%; height: 228px; cursor: crosshair; }
+          .gs-canvas-wrap { position: relative; width: 100%; height: 240px; cursor: crosshair; }
           .gs-canvas { width: 100%; height: 100%; display: block; }
           .gs-foot {
             display: flex; align-items: center; justify-content: space-between; gap: 6px;
-            padding: 5px 10px; background: rgba(10, 18, 28, 0.94);
+            padding: 6px 12px; background: rgba(10, 18, 28, 0.94);
             border-top: 1px solid rgba(34, 197, 94, 0.22);
-            font-size: 10.5px; color: #94a3b8;
+            font-size: 13px; color: #94a3b8;
           }
           .player-hud {
             pointer-events: auto;
             width: 100%; background: rgba(13, 21, 38, 0.93);
             border: 1px solid rgba(56, 189, 248, 0.45);
-            border-radius: 10px; padding: 10px 12px;
-            color: #e2e8f0; font-size: 12px;
+            border-radius: 10px; padding: 11px 14px;
+            color: #e2e8f0; font-size: 15px;
             box-shadow: 0 10px 24px rgba(0,0,0,0.45);
             user-select: none;
           }
           .player-hud.collapsed .ph-body { display: none; }
-          .ph-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-          .ph-title { font-weight: 700; color: #38bdf8; display: flex; align-items: center; gap: 6px; }
-          .ph-dot { width: 8px; height: 8px; border-radius: 50%; background: #64748b; display: inline-block; }
+          .ph-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+          .ph-title { font-weight: 700; color: #38bdf8; display: flex; align-items: center; gap: 7px; font-size: 15px; }
+          .ph-dot { width: 9px; height: 9px; border-radius: 50%; background: #64748b; display: inline-block; }
           .ph-dot.on { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
-          .ph-actions { display: flex; gap: 4px; }
+          .ph-actions { display: flex; gap: 6px; }
           .ph-btn {
             background: #1e293b; color: #e2e8f0; border: 1px solid #334155;
-            border-radius: 5px; padding: 3px 7px; font-size: 11px; cursor: pointer;
+            border-radius: 6px; padding: 5px 10px; font-size: 13.5px; cursor: pointer;
           }
           .ph-btn:hover { background: #334155; }
           .ph-btn.primary { background: #0284c7; border-color: #0284c7; color: #fff; font-weight: 600; }
           .ph-btn.primary:hover { background: #0369a1; }
           .ph-btn.active { background: #14532d; border-color: #22c55e; color: #86efac; }
           .ph-btn.danger { background: #7f1d1d; border-color: #991b1b; color: #fecaca; }
-          .ph-body { margin-top: 8px; display: flex; flex-direction: column; gap: 7px; }
-          .ph-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; color: #cbd5e1; }
-          .ph-bar { height: 7px; background: #0f172a; border-radius: 4px; overflow: hidden; flex: 1; border: 1px solid #334155; }
+          .ph-body { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+          .ph-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; color: #cbd5e1; }
+          .ph-bar { height: 8px; background: #0f172a; border-radius: 4px; overflow: hidden; flex: 1; border: 1px solid #334155; }
           .ph-fill { height: 100%; transition: width 0.06s linear; }
           .ph-fill.hp { background: linear-gradient(90deg, #ef4444, #22c55e); }
           .ph-fill.en { background: linear-gradient(90deg, #0284c7, #38bdf8); }
           .ph-fill.charge { background: linear-gradient(90deg, #f59e0b, #ef4444); }
-          .ph-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; font-size: 11px; color: #94a3b8; }
+          .ph-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 12px; font-size: 14px; color: #94a3b8; }
           .ph-grid b { color: #f8fafc; font-weight: 600; }
-          .ph-help { font-size: 10.5px; color: #94a3b8; line-height: 1.45; border-top: 1px solid #1e293b; padding-top: 6px; }
-          .ph-toast { font-size: 11px; color: #38bdf8; min-height: 14px; }
+          .ph-help { font-size: 13px; color: #94a3b8; line-height: 1.5; border-top: 1px solid #1e293b; padding-top: 7px; }
+          .ph-toast { font-size: 13.5px; color: #38bdf8; min-height: 18px; }
+          :fullscreen .player-hud, :-webkit-full-screen .player-hud, .pseudo-fullscreen .player-hud { font-size: 16.5px; }
+          :fullscreen .ph-title, :-webkit-full-screen .ph-title, .pseudo-fullscreen .ph-title { font-size: 17px; }
+          :fullscreen .ph-btn, :-webkit-full-screen .ph-btn, .pseudo-fullscreen .ph-btn { font-size: 15px; padding: 6px 12px; }
         `;
         document.head.appendChild(style);
       }
@@ -1537,33 +1540,33 @@
         ctx.fillRect(pr.sx - bw * 0.5, sy - pad - 10, bw * hpRatio, 4);
 
         ctx.fillStyle = isLocked ? '#86efac' : (isBunker ? '#fde68a' : '#f8fafc');
-        ctx.font = 'bold 10px ui-monospace, monospace';
+        ctx.font = 'bold 13px ui-monospace, monospace';
         ctx.textAlign = 'center';
         const dispLabel = isBunker ? t.shortName : t.name;
-        ctx.fillText(`${dispLabel} ${pr.dist.toFixed(0)}m`, pr.sx, sy - pad - 13);
+        ctx.fillText(`${dispLabel} ${pr.dist.toFixed(0)}m`, pr.sx, sy - pad - 14);
         ctx.restore();
       }
 
       // 6. Off-screen enemy arrows
-      ctx.font = 'bold 10px ui-monospace, monospace';
+      ctx.font = 'bold 13px ui-monospace, monospace';
       if (leftHint) {
         ctx.fillStyle = 'rgba(239, 68, 68, 0.9)';
         ctx.textAlign = 'left';
-        ctx.fillText(`◀ ${leftHint.name} ${leftHint.dist.toFixed(0)}m`, 6, horizonY - 10);
+        ctx.fillText(`◀ ${leftHint.name} ${leftHint.dist.toFixed(0)}m`, 6, horizonY - 12);
       }
       if (rightHint) {
         ctx.fillStyle = 'rgba(239, 68, 68, 0.9)';
         ctx.textAlign = 'right';
-        ctx.fillText(`${rightHint.name} ${rightHint.dist.toFixed(0)}m ▶`, W - 6, horizonY - 10);
+        ctx.fillText(`${rightHint.name} ${rightHint.dist.toFixed(0)}m ▶`, W - 6, horizonY - 12);
       }
 
       // 7. Top compass azimuth tape
       ctx.fillStyle = 'rgba(4, 12, 18, 0.72)';
-      ctx.fillRect(0, 0, W, 20);
+      ctx.fillRect(0, 0, W, 24);
       const startDeg = Math.floor((this.aimDir - HFOV * 0.5) / 15) * 15;
       ctx.fillStyle = '#94a3b8';
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.4)';
-      ctx.font = '9px ui-monospace, monospace';
+      ctx.font = '11.5px ui-monospace, monospace';
       ctx.textAlign = 'center';
       for (let d = startDeg; d <= this.aimDir + HFOV * 0.5 + 15; d += 15) {
         const nd = normDeg(d);
@@ -1571,11 +1574,11 @@
         const sx = W * 0.5 - (rel / (HFOV * 0.5)) * (W * 0.5);
         if (sx < 4 || sx > W - 4) continue;
         ctx.beginPath();
-        ctx.moveTo(sx, 14);
-        ctx.lineTo(sx, 20);
+        ctx.moveTo(sx, 17);
+        ctx.lineTo(sx, 24);
         ctx.stroke();
         const label = nd === 0 ? 'E' : nd === 90 ? 'N' : nd === 180 ? 'W' : nd === 270 ? 'S' : `${nd}`;
-        ctx.fillText(label, sx, 12);
+        ctx.fillText(label, sx, 14);
       }
       // Chassis heading tick (cyan triangle on compass)
       const hullRel = signedAngleDiff(mine.direction || 0, this.aimDir);
@@ -1583,9 +1586,9 @@
         const hx = W * 0.5 - (hullRel / (HFOV * 0.5)) * (W * 0.5);
         ctx.fillStyle = '#38bdf8';
         ctx.beginPath();
-        ctx.moveTo(hx, 20);
-        ctx.lineTo(hx - 4, 14);
-        ctx.lineTo(hx + 4, 14);
+        ctx.moveTo(hx, 24);
+        ctx.lineTo(hx - 4, 17);
+        ctx.lineTo(hx + 4, 17);
         ctx.closePath();
         ctx.fill();
       }
@@ -1621,8 +1624,8 @@
 
       // Bottom telemetry bar inside scope
       ctx.fillStyle = 'rgba(4, 12, 18, 0.78)';
-      ctx.fillRect(0, H - 22, W, 22);
-      ctx.font = 'bold 10.5px ui-monospace, monospace';
+      ctx.fillRect(0, H - 26, W, 26);
+      ctx.font = 'bold 13px ui-monospace, monospace';
       ctx.textAlign = 'left';
       if (locked) {
         const s = this.lockedSolution;
@@ -1631,15 +1634,15 @@
           inRange
             ? `LOCKED ${s.target.name} · ${s.dist.toFixed(0)}m · 飞行${s.flightTime.toFixed(1)}s`
             : `超射程 ${s.target.name} · ${s.dist.toFixed(0)}m (请靠近)`,
-          8, H - 7
+          8, H - 8
         );
       } else {
         ctx.fillStyle = '#94a3b8';
-        ctx.fillText(`搜索目标中… 方位 ${this.aimDir.toFixed(0)}°`, 8, H - 7);
+        ctx.fillText(`搜索目标中… 方位 ${this.aimDir.toFixed(0)}°`, 8, H - 8);
       }
       ctx.textAlign = 'right';
       ctx.fillStyle = '#38bdf8';
-      ctx.fillText(`风 ${Math.hypot((frame.wind && frame.wind.x) || 0, (frame.wind && frame.wind.y) || 0).toFixed(1)}m/s`, W - 8, H - 7);
+      ctx.fillText(`风 ${Math.hypot((frame.wind && frame.wind.x) || 0, (frame.wind && frame.wind.y) || 0).toFixed(1)}m/s`, W - 8, H - 8);
     }
 
     _updateChargeBarOnly() {
@@ -1679,24 +1682,24 @@
           </div>
         </div>
         <div class="ph-body">
-          <div class="ph-row" style="font-size:11px;">
+          <div class="ph-row" style="font-size:13.5px;">
             <span>手柄: <b style="color:${gpConnected ? '#4ade80' : '#94a3b8'}">${gpConnected ? this.shortGamepadName() : '未连接 (可用键鼠)'}</b>${this.lastButtonText ? ` <span style="color:#38bdf8">[${this.lastButtonText}]</span>` : ''}</span>
           </div>
           ${mine ? `
             <div class="ph-row">
-              <span style="width:36px;">HP</span>
+              <span style="width:44px;">HP</span>
               <div class="ph-bar"><div class="ph-fill hp" style="width:${Math.max(0, (mine.life / Math.max(1, mine.max_life)) * 100).toFixed(0)}%"></div></div>
-              <span style="width:48px;text-align:right;">${mine.life}/${mine.max_life}</span>
+              <span style="width:64px;text-align:right;">${mine.life}/${mine.max_life}</span>
             </div>
             <div class="ph-row">
-              <span style="width:36px;">能量</span>
+              <span style="width:44px;">能量</span>
               <div class="ph-bar"><div class="ph-fill en" style="width:${Math.max(0, (mine.energy / Math.max(1, mine.capacity_energy)) * 100).toFixed(0)}%"></div></div>
-              <span style="width:48px;text-align:right;">${mine.energy}/${mine.capacity_energy}</span>
+              <span style="width:64px;text-align:right;">${mine.energy}/${mine.capacity_energy}</span>
             </div>
             <div class="ph-row">
-              <span style="width:36px;">${this.charging ? '蓄力' : '初速'}</span>
+              <span style="width:44px;">${this.charging ? '蓄力' : '初速'}</span>
               <div class="ph-bar"><div class="ph-fill charge ph-charge-fill" style="width:${clamp(chargePct, 0, 100).toFixed(0)}%"></div></div>
-              <span class="ph-charge-lbl" style="width:48px;text-align:right;">${(this.charging ? this.chargeSpeed : this.lastFireSpeed).toFixed(0)} m/s</span>
+              <span class="ph-charge-lbl" style="width:64px;text-align:right;">${(this.charging ? this.chargeSpeed : this.lastFireSpeed).toFixed(0)} m/s</span>
             </div>
             <div class="ph-grid">
               <div>瞄准: <b>${this.aimDir.toFixed(0)}° / 仰${this.aimElev.toFixed(0)}°${this.turretLocked ? ' 🔒' : ''}</b></div>
@@ -1713,7 +1716,7 @@
               <button class="ph-btn" data-act="ammo">弹种: ${this.preferredAmmo === 'plumbum' ? '铅弹' : '石弹'}</button>
             </div>
           ` : `
-            <div style="color:#94a3b8;font-size:11px;">点击 <b>+ 加入战车</b>（或按手柄 <b>Start</b>）即可随时投入一辆由你操控的投石车参与战场。</div>
+            <div style="color:#94a3b8;font-size:13.5px;line-height:1.45;">点击 <b>+ 加入战车</b>（或按手柄 <b>Start</b>）即可随时投入一辆由你操控的投石车参与战场。</div>
           `}
           ${showToast ? `<div class="ph-toast">${showToast}</div>` : ''}
           <div class="ph-help">

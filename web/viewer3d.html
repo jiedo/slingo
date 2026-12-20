@@ -29,22 +29,23 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 8px 16px;
+    flex-wrap: wrap;
+    padding: 9px 16px;
     background: var(--panel);
     border-bottom: 1px solid var(--border);
-    gap: 12px;
+    gap: 10px 14px;
     flex-shrink: 0;
   }
   .title {
     font-weight: 700;
-    font-size: 15px;
+    font-size: 18px;
     display: flex;
     align-items: center;
     gap: 10px;
   }
   .badge {
-    font-size: 11px;
-    padding: 2px 8px;
+    font-size: 13.5px;
+    padding: 3px 10px;
     border-radius: 999px;
     background: #0ea5e933;
     color: var(--accent);
@@ -55,13 +56,14 @@
   .header-actions {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 8px;
-    font-size: 12px;
+    font-size: 14.5px;
   }
   .header-actions label {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
     color: var(--muted);
     cursor: pointer;
     user-select: none;
@@ -71,8 +73,8 @@
     color: var(--text);
     border: 1px solid var(--border);
     border-radius: 6px;
-    padding: 5px 10px;
-    font-size: 12px;
+    padding: 6px 12px;
+    font-size: 14.5px;
     cursor: pointer;
   }
   button:hover, select:hover { border-color: var(--accent); }
@@ -101,19 +103,19 @@
     background: rgba(11, 18, 34, 0.90);
     border: 1px solid var(--border);
     border-radius: 8px;
-    padding: 7px 11px;
-    font-size: 11.5px;
+    padding: 8px 14px;
+    font-size: 15px;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     color: var(--text);
     pointer-events: none;
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
   }
   .hud-perf {
     color: #34d399;
     border-left: 1px solid #334155;
-    padding-left: 10px;
+    padding-left: 12px;
     font-weight: 600;
   }
   .hud-perf.warn { color: #fbbf24; }
@@ -125,8 +127,8 @@
     background: rgba(11, 18, 34, 0.88);
     border: 1px solid var(--border);
     border-radius: 6px;
-    padding: 5px 10px;
-    font-size: 11px;
+    padding: 6px 12px;
+    font-size: 13.5px;
     color: var(--muted);
     pointer-events: none;
   }
@@ -142,8 +144,8 @@
     border-radius: 0;
     background: transparent;
     color: var(--muted);
-    padding: 5px 9px;
-    font-size: 12px;
+    padding: 6px 11px;
+    font-size: 14.5px;
     cursor: pointer;
     transition: background 0.15s, color 0.15s;
   }
@@ -165,8 +167,8 @@
     border-radius: 0;
     background: transparent;
     color: var(--muted);
-    padding: 5px 10px;
-    font-size: 12px;
+    padding: 6px 12px;
+    font-size: 14.5px;
     font-weight: 600;
     cursor: pointer;
     transition: background 0.15s, color 0.15s;
@@ -225,21 +227,21 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    font-size: 10px;
+    font-size: 13px;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     color: #fbbf24;
     padding: 0 2px;
   }
   #radarCanvas {
-    width: 164px;
-    height: 164px;
+    width: 184px;
+    height: 184px;
     border-radius: 6px;
     border: 1px solid #334155;
     background: #0b1220;
     display: block;
   }
   .hud-radar-foot {
-    font-size: 10px;
+    font-size: 12.5px;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     color: var(--muted);
   }
@@ -250,18 +252,18 @@
     background: rgba(11, 18, 34, 0.90);
     border: 1px solid var(--border);
     border-radius: 10px;
-    padding: 8px 10px;
+    padding: 10px 12px;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
+    gap: 7px;
     user-select: none;
-    min-width: 126px;
+    min-width: 162px;
   }
   .compass-ring {
     position: relative;
-    width: 54px;
-    height: 54px;
+    width: 64px;
+    height: 64px;
     border-radius: 50%;
     border: 1px solid #475569;
     background: radial-gradient(circle, rgba(30,41,59,0.9) 0%, rgba(15,23,42,0.95) 100%);
@@ -271,7 +273,7 @@
   }
   .compass-cardinal {
     position: absolute;
-    font-size: 9px;
+    font-size: 11.5px;
     font-weight: 700;
     color: #94a3b8;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -279,19 +281,19 @@
   }
   .compass-cardinal.n { top: 3px; color: #38bdf8; }
   .compass-cardinal.s { bottom: 3px; }
-  .compass-cardinal.e { right: 4px; }
-  .compass-cardinal.w { left: 4px; }
+  .compass-cardinal.e { right: 5px; }
+  .compass-cardinal.w { left: 5px; }
   .compass-needle {
     width: 0;
     height: 0;
     border-left: 5px solid transparent;
     border-right: 5px solid transparent;
-    border-bottom: 16px solid #38bdf8;
+    border-bottom: 18px solid #38bdf8;
     transform-origin: 50% 72%;
     filter: drop-shadow(0 0 4px rgba(56, 189, 248, 0.65));
   }
   .hud-telemetry {
-    font-size: 10px;
+    font-size: 13px;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     color: var(--muted);
     text-align: center;
@@ -300,13 +302,13 @@
   .compass-presets {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
-    gap: 3px;
+    gap: 4px;
     width: 100%;
   }
   .compass-presets button {
-    padding: 3px 0;
-    font-size: 10px;
-    border-radius: 4px;
+    padding: 4px 0;
+    font-size: 13px;
+    border-radius: 5px;
     text-align: center;
   }
   .hud-follow-banner {
@@ -317,17 +319,17 @@
     background: rgba(12, 34, 58, 0.92);
     border: 1px solid #38bdf888;
     border-radius: 999px;
-    padding: 4px 10px 4px 12px;
-    font-size: 12px;
+    padding: 6px 14px 6px 16px;
+    font-size: 15px;
     color: #e0f2fe;
     display: none;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
   }
   .hud-follow-banner.active { display: inline-flex; }
   .hud-follow-banner button {
-    padding: 2px 7px;
-    font-size: 11px;
+    padding: 3px 10px;
+    font-size: 13.5px;
     border-radius: 999px;
     background: rgba(15, 23, 42, 0.75);
   }
@@ -364,6 +366,65 @@
     gap: 8px;
     z-index: 30;
   }
+  .viewport-wrap:fullscreen .hud-wind,
+  .viewport-wrap:-webkit-full-screen .hud-wind,
+  .viewport-wrap.pseudo-fullscreen .hud-wind {
+    font-size: 18px;
+    padding: 10px 18px;
+  }
+  .viewport-wrap:fullscreen .hud-help,
+  .viewport-wrap:-webkit-full-screen .hud-help,
+  .viewport-wrap.pseudo-fullscreen .hud-help {
+    font-size: 15.5px;
+    padding: 8px 15px;
+  }
+  .viewport-wrap:fullscreen .hud-follow-banner,
+  .viewport-wrap:-webkit-full-screen .hud-follow-banner,
+  .viewport-wrap.pseudo-fullscreen .hud-follow-banner {
+    font-size: 18px;
+    padding: 8px 16px 8px 20px;
+  }
+  .viewport-wrap:fullscreen .hud-follow-banner button,
+  .viewport-wrap:-webkit-full-screen .hud-follow-banner button,
+  .viewport-wrap.pseudo-fullscreen .hud-follow-banner button {
+    font-size: 15px;
+    padding: 4px 12px;
+  }
+  .viewport-wrap:fullscreen .hud-compass,
+  .viewport-wrap:-webkit-full-screen .hud-compass,
+  .viewport-wrap.pseudo-fullscreen .hud-compass {
+    min-width: 192px;
+    padding: 12px 14px;
+  }
+  .viewport-wrap:fullscreen .compass-ring,
+  .viewport-wrap:-webkit-full-screen .compass-ring,
+  .viewport-wrap.pseudo-fullscreen .compass-ring {
+    width: 76px;
+    height: 76px;
+  }
+  .viewport-wrap:fullscreen .compass-cardinal,
+  .viewport-wrap:-webkit-full-screen .compass-cardinal,
+  .viewport-wrap.pseudo-fullscreen .compass-cardinal {
+    font-size: 13px;
+  }
+  .viewport-wrap:fullscreen .hud-telemetry,
+  .viewport-wrap:-webkit-full-screen .hud-telemetry,
+  .viewport-wrap.pseudo-fullscreen .hud-telemetry,
+  .viewport-wrap:fullscreen .compass-presets button,
+  .viewport-wrap:-webkit-full-screen .compass-presets button,
+  .viewport-wrap.pseudo-fullscreen .compass-presets button {
+    font-size: 15px;
+  }
+  .viewport-wrap:fullscreen .hud-radar-head,
+  .viewport-wrap:-webkit-full-screen .hud-radar-head,
+  .viewport-wrap.pseudo-fullscreen .hud-radar-head {
+    font-size: 15px;
+  }
+  .viewport-wrap:fullscreen .hud-radar-foot,
+  .viewport-wrap:-webkit-full-screen .hud-radar-foot,
+  .viewport-wrap.pseudo-fullscreen .hud-radar-foot {
+    font-size: 14px;
+  }
   .viewport-wrap:fullscreen .hud-fs-actions,
   .viewport-wrap:-webkit-full-screen .hud-fs-actions,
   .viewport-wrap.pseudo-fullscreen .hud-fs-actions {
@@ -373,13 +434,13 @@
   .hud-rematch-fs {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     background: rgba(11, 18, 34, 0.92);
     border: 1px solid #38bdf888;
     color: #e2e8f0;
-    border-radius: 8px;
-    padding: 6px 12px;
-    font-size: 12px;
+    border-radius: 10px;
+    padding: 9px 16px;
+    font-size: 16px;
     font-weight: 600;
     cursor: pointer;
   }
@@ -410,7 +471,7 @@
     gap: 12px;
     background: #0b1120;
     color: var(--muted);
-    font-size: 14px;
+    font-size: 17px;
     text-align: center;
     padding: 24px;
   }
@@ -423,7 +484,7 @@
     display: none;
     align-items: center;
     justify-content: center;
-    font-size: 18px;
+    font-size: 22px;
     font-weight: 600;
     color: var(--accent);
     pointer-events: none;
@@ -431,7 +492,7 @@
   .drop-overlay.active { display: flex; }
 
   aside {
-    width: 310px;
+    width: 360px;
     background: var(--panel);
     border-left: 1px solid var(--border);
     display: flex;
@@ -441,8 +502,8 @@
   }
   body.sidebar-hidden aside { display: none; }
   .section-title {
-    padding: 8px 12px;
-    font-size: 11px;
+    padding: 10px 14px;
+    font-size: 14px;
     text-transform: uppercase;
     letter-spacing: 0.8px;
     color: var(--muted);
@@ -450,11 +511,11 @@
     background: #172033;
   }
   .bots-list {
-    padding: 8px;
+    padding: 10px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    max-height: 45%;
+    gap: 10px;
+    max-height: 48%;
     overflow-y: auto;
     border-bottom: 1px solid var(--border);
   }
@@ -462,8 +523,8 @@
     background: #0f172a;
     border: 1px solid var(--border);
     border-radius: 8px;
-    padding: 8px 10px;
-    font-size: 12px;
+    padding: 10px 12px;
+    font-size: 15px;
     cursor: pointer;
     transition: border-color 0.15s, background 0.15s;
   }
@@ -474,52 +535,52 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 6px;
+    margin-bottom: 7px;
     font-weight: 600;
   }
   .dot {
     display: inline-block;
-    width: 8px;
-    height: 8px;
+    width: 9px;
+    height: 9px;
     border-radius: 50%;
-    margin-right: 6px;
+    margin-right: 7px;
   }
   .bar-row {
     display: flex;
     align-items: center;
-    gap: 6px;
-    margin-bottom: 4px;
-    font-size: 11px;
+    gap: 8px;
+    margin-bottom: 5px;
+    font-size: 13.5px;
     color: var(--muted);
   }
   .bar-track {
     flex: 1;
-    height: 6px;
+    height: 7px;
     background: #1e293b;
-    border-radius: 3px;
+    border-radius: 4px;
     overflow: hidden;
   }
   .bar-fill { height: 100%; transition: width 0.08s linear; }
   .bot-meta {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 2px 8px;
-    font-size: 11px;
+    gap: 3px 10px;
+    font-size: 13px;
     color: var(--muted);
-    margin-top: 4px;
+    margin-top: 5px;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   }
   .events-log {
     flex: 1;
     overflow-y: auto;
-    padding: 8px 10px;
-    font-size: 11px;
+    padding: 10px 12px;
+    font-size: 13.5px;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 5px;
   }
-  .ev-item { line-height: 1.35; color: var(--muted); }
+  .ev-item { line-height: 1.4; color: var(--muted); }
   .ev-hit { color: #f87171; }
   .ev-lava_damage { color: #fb923c; font-weight: 600; }
   .ev-destroy { color: #fb7185; font-weight: 700; }
@@ -530,7 +591,7 @@
   footer {
     background: var(--panel);
     border-top: 1px solid var(--border);
-    padding: 8px 16px;
+    padding: 9px 16px;
     display: flex;
     align-items: center;
     gap: 10px;
@@ -543,8 +604,8 @@
   }
   .tick-label {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 12px;
-    min-width: 115px;
+    font-size: 14.5px;
+    min-width: 142px;
     text-align: right;
     color: var(--muted);
   }
@@ -563,15 +624,15 @@
   }
   .modal-backdrop.open { display: flex; }
   .modal {
-    width: 460px;
-    max-width: 92vw;
+    width: 540px;
+    max-width: 94vw;
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 10px;
-    padding: 16px 18px;
+    padding: 18px 20px;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 14px;
     box-shadow: 0 20px 50px rgba(0,0,0,0.5);
   }
   .modal-header {
@@ -579,35 +640,35 @@
     align-items: center;
     justify-content: space-between;
     font-weight: 700;
-    font-size: 14px;
+    font-size: 17px;
   }
   .form-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 10px 12px;
-    font-size: 12px;
+    gap: 12px 14px;
+    font-size: 14.5px;
   }
   .form-field {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 5px;
   }
   .form-field.full { grid-column: 1 / -1; }
-  .form-field span { color: var(--muted); font-size: 11px; }
+  .form-field span { color: var(--muted); font-size: 13.5px; }
   .form-field input[type="number"], .form-field input[type="text"], .form-field select {
     background: #0f172a;
     color: var(--text);
     border: 1px solid var(--border);
     border-radius: 6px;
-    padding: 6px 8px;
-    font-size: 12px;
+    padding: 7px 10px;
+    font-size: 14.5px;
   }
   .roster-chips {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-    min-height: 30px;
-    padding: 6px;
+    min-height: 36px;
+    padding: 7px;
     background: #0f172a;
     border: 1px solid var(--border);
     border-radius: 6px;
@@ -615,28 +676,28 @@
   .bot-chip {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    padding: 3px 8px;
+    gap: 6px;
+    padding: 4px 10px;
     border-radius: 999px;
     background: #1e293b;
     border: 1px solid #38bdf866;
-    font-size: 11px;
+    font-size: 13.5px;
   }
   .bot-chip button {
     border: none;
     background: transparent;
     color: var(--muted);
-    padding: 0 2px;
-    font-size: 12px;
+    padding: 0 3px;
+    font-size: 14.5px;
     line-height: 1;
   }
   .bot-chip button:hover { color: var(--danger); }
   .bot-add-row {
     display: flex;
-    gap: 6px;
+    gap: 8px;
   }
   .bot-add-row select { flex: 1; }
-  .modal-error { color: var(--danger); font-size: 12px; min-height: 16px; }
+  .modal-error { color: var(--danger); font-size: 14px; min-height: 18px; }
   .modal-footer {
     display: flex;
     justify-content: flex-end;
@@ -2152,19 +2213,19 @@ function drawLabelCanvas(c, name, hexColor, life, maxLife, alive) {
 
   // Bot name
   g.fillStyle = alive ? '#f8fafc' : '#94a3b8';
-  g.font = 'bold 18px ui-monospace, SFMono-Regular, Menlo, monospace';
+  g.font = 'bold 24px ui-monospace, SFMono-Regular, Menlo, monospace';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText(alive ? name : `${name} (X)`, c.width / 2, 19);
+  g.fillText(alive ? name : `${name} (X)`, c.width / 2, 24);
 
   // Thin health bar track
   const hpMax = Math.max(1, maxLife || 100);
   const hpCur = Math.max(0, alive ? (life || 0) : 0);
   const hpPct = Math.max(0, Math.min(1, hpCur / hpMax));
-  const barX = 16;
-  const barY = 34;
-  const barW = c.width - 32;
-  const barH = 8;
+  const barX = 18;
+  const barY = 44;
+  const barW = c.width - 36;
+  const barH = 10;
 
   fillRoundRect(g, barX, barY, barW, barH, 4);
   g.fillStyle = '#0f172a';
@@ -2185,16 +2246,16 @@ function drawLabelCanvas(c, name, hexColor, life, maxLife, alive) {
 
 function createNameSprite(name, hexColor) {
   const c = document.createElement('canvas');
-  c.width = 220;
-  c.height = 52;
+  c.width = 280;
+  c.height = 66;
   drawLabelCanvas(c, name, hexColor, 100, 100, true);
 
   const tex = new THREE.CanvasTexture(c);
   tex.needsUpdate = true;
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(5.0, 1.18, 1);
-  sprite.position.set(0, 4.7, 0);
+  sprite.scale.set(6.2, 1.46, 1);
+  sprite.position.set(0, 4.9, 0);
   sprite.renderOrder = 10;
   return { sprite, mat, canvas: c, tex, hexColor };
 }
@@ -3631,18 +3692,18 @@ function createBotCardEl(name, color) {
   el.title = '点击切换第三人称跟随视角';
   el.innerHTML = `
     <div class="bot-head">
-      <span><span class="dot" style="background:${color}"></span><span class="b-name"></span><span class="b-follow" style="color:#38bdf8;font-size:10px;display:none"> [跟随中]</span></span>
-      <span class="b-status" style="font-size:11px">ALIVE</span>
+      <span><span class="dot" style="background:${color}"></span><span class="b-name"></span><span class="b-follow" style="color:#38bdf8;font-size:12.5px;display:none"> [跟随中]</span></span>
+      <span class="b-status" style="font-size:13.5px">ALIVE</span>
     </div>
     <div class="bar-row">
-      <span style="width:24px">HP</span>
+      <span style="width:32px">HP</span>
       <div class="bar-track"><div class="bar-fill b-hp-fill"></div></div>
-      <span class="b-hp-txt" style="width:44px;text-align:right"></span>
+      <span class="b-hp-txt" style="width:60px;text-align:right"></span>
     </div>
     <div class="bar-row">
-      <span style="width:24px">EN</span>
+      <span style="width:32px">EN</span>
       <div class="bar-track"><div class="bar-fill b-en-fill" style="background:#38bdf8"></div></div>
-      <span class="b-en-txt" style="width:44px;text-align:right"></span>
+      <span class="b-en-txt" style="width:60px;text-align:right"></span>
     </div>
     <div class="bar-row b-ammo-row" style="margin-top:2px;justify-content:space-between">
       <span>弹药: <b style="color:#38bdf8">铅 <span class="b-pb">0</span></b> · <b style="color:#cbd5e1">石 <span class="b-st">0</span></b></span>
@@ -4407,14 +4468,14 @@ function renderCombatRadar(frame, mine) {
   }
 
   // Cardinal labels
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.75)';
-  ctx.font = 'bold 9px ui-monospace, monospace';
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.85)';
+  ctx.font = 'bold 12px ui-monospace, monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('N', size / 2, 6);
-  ctx.fillText('S', size / 2, size - 5);
-  ctx.fillText('W', 6, size / 2);
-  ctx.fillText('E', size - 6, size / 2);
+  ctx.fillText('N', size / 2, 8);
+  ctx.fillText('S', size / 2, size - 7);
+  ctx.fillText('W', 8, size / 2);
+  ctx.fillText('E', size - 8, size / 2);
 }
 
 function renderCombatOverlay(frame, mine) {
@@ -4463,9 +4524,9 @@ function renderCombatOverlay(frame, mine) {
         ctx.stroke();
 
         ctx.fillStyle = '#4ade80';
-        ctx.font = 'bold 11px ui-monospace, monospace';
+        ctx.font = 'bold 15px ui-monospace, monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(`LOCKED · ${Math.round(dist)}m`, sx, sy + b + 14);
+        ctx.fillText(`LOCKED · ${Math.round(dist)}m`, sx, sy + b + 18);
       }
       continue;
     }
@@ -4506,15 +4567,15 @@ function renderCombatOverlay(frame, mine) {
     ctx.restore();
 
     // Compact distance label inset slightly from edge
-    const lx = ex - cosA * 22;
-    const ly = ey - sinA * 18;
-    ctx.font = 'bold 10px ui-monospace, monospace';
+    const lx = ex - cosA * 28;
+    const ly = ey - sinA * 22;
+    ctx.font = 'bold 14px ui-monospace, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const tag = `${c.name} ${Math.round(dist)}m`;
-    const tw = ctx.measureText(tag).width + 8;
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-    ctx.fillRect(lx - tw / 2, ly - 8, tw, 16);
+    const tw = ctx.measureText(tag).width + 12;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+    ctx.fillRect(lx - tw / 2, ly - 11, tw, 22);
     ctx.fillStyle = color;
     ctx.fillText(tag, lx, ly);
   }
@@ -4550,9 +4611,9 @@ function renderCombatOverlay(frame, mine) {
       ctx.stroke();
 
       ctx.fillStyle = lockedSol.inRange ? '#4ade80' : '#fbbf24';
-      ctx.font = 'bold 11px ui-monospace, monospace';
+      ctx.font = 'bold 15px ui-monospace, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(`LOCKED ${bt.name} · ${Math.round(dist)}m`, sx, sy + b + 15);
+      ctx.fillText(`LOCKED ${bt.name} · ${Math.round(dist)}m`, sx, sy + b + 19);
     }
   }
 }
