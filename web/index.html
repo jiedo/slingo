@@ -468,6 +468,10 @@
     <select id="selSpectateBot" title="切换到任意机器人的视角 (快捷键 [ / ] 切换)">
       <option value="">👁 全局自由视角</option>
     </select>
+    <select id="selVehicleSkin" title="切换战车外形（专业投石车 / 装甲坦克）">
+      <option value="catapult">🏹 投石车</option>
+      <option value="tank">🛡️ 坦克</option>
+    </select>
     <input type="file" id="fileInput" accept=".jsonl,.ndjson,.json" style="display:none" />
     <span class="server-only" id="serverControls">
       <button id="btnJoinCar" class="primary" title="立即加入一辆由你手柄/键盘操控的战车">🎮 加入我的战车</button>
@@ -1151,6 +1155,23 @@
   });
 
   const selSpectateBot = document.getElementById('selSpectateBot');
+  const selVehicleSkin = document.getElementById('selVehicleSkin');
+  let vehicleSkin = (() => {
+    try {
+      const saved = localStorage.getItem('slingo_vehicle_skin');
+      return (saved === 'tank' || saved === 'catapult') ? saved : 'catapult';
+    } catch (_) {
+      return 'catapult';
+    }
+  })();
+  if (selVehicleSkin) {
+    selVehicleSkin.value = vehicleSkin;
+    selVehicleSkin.addEventListener('change', () => {
+      vehicleSkin = selVehicleSkin.value === 'tank' ? 'tank' : 'catapult';
+      try { localStorage.setItem('slingo_vehicle_skin', vehicleSkin); } catch (_) {}
+      render();
+    });
+  }
   const hudFollowBanner = document.getElementById('hudFollowBanner');
   const hudFollowLabel = document.getElementById('hudFollowLabel');
   const btnFollowPrev = document.getElementById('btnFollowPrev');
@@ -1826,11 +1847,11 @@
       ctx.save();
       ctx.translate(sx, sy);
 
-      // Chassis rotated by vehicle direction (detailed top-down MBT silhouette with unmistakable front/rear)
+      // Chassis rotated by vehicle direction (detailed top-down Catapult or MBT silhouette with unmistakable front/rear)
       ctx.save();
       ctx.rotate(-ic.dir * Math.PI / 180);
 
-      // Forward headlight ground beam cones (+X forward, visible even when turret faces backwards)
+      // Forward headlight / lantern ground beam cones (+X forward, visible even when turret faces backwards)
       if (c.alive) {
         for (const ly of [-rPx * 0.44, rPx * 0.44]) {
           const beamGrad = ctx.createLinearGradient(rPx * 1.25, ly, rPx * 2.85, ly);
@@ -1852,68 +1873,130 @@
       ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
       ctx.fillRect(-rPx * 1.24 + 2, -rPx * 0.96 + 2, rPx * 2.66, rPx * 1.92);
 
-      // Twin external rear cylindrical fuel drums (-X rear)
-      ctx.fillStyle = c.alive ? '#78716c' : '#292524';
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 1;
-      ctx.fillRect(-rPx * 1.32, -rPx * 0.56, rPx * 0.24, rPx * 0.44);
-      ctx.strokeRect(-rPx * 1.32, -rPx * 0.56, rPx * 0.24, rPx * 0.44);
-      ctx.fillRect(-rPx * 1.32, rPx * 0.12, rPx * 0.24, rPx * 0.44);
-      ctx.strokeRect(-rPx * 1.32, rPx * 0.12, rPx * 0.24, rPx * 0.44);
+      if (vehicleSkin === 'catapult') {
+        // Twin external rear braided rope supply coils (-X rear)
+        ctx.fillStyle = c.alive ? '#b89464' : '#3a2e22';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1;
+        ctx.fillRect(-rPx * 1.32, -rPx * 0.54, rPx * 0.24, rPx * 0.42);
+        ctx.strokeRect(-rPx * 1.32, -rPx * 0.54, rPx * 0.24, rPx * 0.42);
+        ctx.fillRect(-rPx * 1.32, rPx * 0.12, rPx * 0.24, rPx * 0.42);
+        ctx.strokeRect(-rPx * 1.32, rPx * 0.12, rPx * 0.24, rPx * 0.42);
 
-      // Left & right armored tracks with tread cleats
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(-rPx * 1.18, -rPx * 0.96, rPx * 2.42, rPx * 0.36);
-      ctx.fillRect(-rPx * 1.18, rPx * 0.60, rPx * 2.42, rPx * 0.36);
-      ctx.strokeStyle = c.alive ? '#334155' : '#1e293b';
-      ctx.lineWidth = 1;
-      for (let tx = -1.04; tx <= 1.08; tx += 0.32) {
+        // 6 heavy iron-rimmed siege wheels (3 per side) + axles
+        ctx.fillStyle = c.alive ? '#1e293b' : '#14171c';
+        ctx.strokeStyle = c.alive ? '#64748b' : '#334155';
+        ctx.lineWidth = 1.1;
+        for (const wx of [-0.84, 0, 0.84]) {
+          ctx.fillRect(rPx * (wx - 0.24), -rPx * 0.98, rPx * 0.48, rPx * 0.28);
+          ctx.strokeRect(rPx * (wx - 0.24), -rPx * 0.98, rPx * 0.48, rPx * 0.28);
+          ctx.fillRect(rPx * (wx - 0.24), rPx * 0.70, rPx * 0.48, rPx * 0.28);
+          ctx.strokeRect(rPx * (wx - 0.24), rPx * 0.70, rPx * 0.48, rPx * 0.28);
+        }
+
+        // Heavy V-shaped iron-shod battering prow (+X bow)
+        ctx.fillStyle = c.alive ? '#3b4758' : '#292524';
+        ctx.strokeStyle = c.alive ? color : '#475569';
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.moveTo(rPx * tx, -rPx * 0.96); ctx.lineTo(rPx * tx, -rPx * 0.60);
-        ctx.moveTo(rPx * tx, rPx * 0.60); ctx.lineTo(rPx * tx, rPx * 0.96);
+        ctx.moveTo(rPx * 1.56, 0);
+        ctx.lineTo(rPx * 1.28, -rPx * 0.88);
+        ctx.lineTo(rPx * 1.12, -rPx * 0.84);
+        ctx.lineTo(rPx * 1.36, 0);
+        ctx.lineTo(rPx * 1.12, rPx * 0.84);
+        ctx.lineTo(rPx * 1.28, rPx * 0.88);
+        ctx.closePath();
+        ctx.fill();
         ctx.stroke();
-      }
 
-      // Heavy V-shaped front dozer / ramming plow (+X bow)
-      ctx.fillStyle = c.alive ? '#475569' : '#292524';
-      ctx.strokeStyle = c.alive ? color : '#475569';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(rPx * 1.56, 0);
-      ctx.lineTo(rPx * 1.28, -rPx * 0.88);
-      ctx.lineTo(rPx * 1.12, -rPx * 0.84);
-      ctx.lineTo(rPx * 1.36, 0);
-      ctx.lineTo(rPx * 1.12, rPx * 0.84);
-      ctx.lineTo(rPx * 1.28, rPx * 0.88);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Sculpted armored hull body (tapered pointed nose vs squared-off flat rear)
-      ctx.fillStyle = c.alive ? '#263242' : '#1c1917';
-      ctx.strokeStyle = c.alive ? '#64748b' : '#475569';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(-rPx * 1.12, -rPx * 0.68);
-      ctx.lineTo(rPx * 0.82, -rPx * 0.68);
-      ctx.lineTo(rPx * 1.34, -rPx * 0.36);
-      ctx.lineTo(rPx * 1.34, rPx * 0.36);
-      ctx.lineTo(rPx * 0.82, rPx * 0.68);
-      ctx.lineTo(-rPx * 1.12, rPx * 0.68);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Rear engine deck cooling louver with ribbed slats (-X rear)
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(-rPx * 1.02, -rPx * 0.50, rPx * 0.54, rPx * 1.00);
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 1;
-      for (let ly = -0.38; ly <= 0.38; ly += 0.19) {
+        // Sculpted seasoned oak siege carriage deck
+        ctx.fillStyle = c.alive ? '#6d4c30' : '#261e19';
+        ctx.strokeStyle = c.alive ? '#94a3b8' : '#475569';
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
-        ctx.moveTo(-rPx * 0.98, rPx * ly);
-        ctx.lineTo(-rPx * 0.52, rPx * ly);
+        ctx.moveTo(-rPx * 1.12, -rPx * 0.72);
+        ctx.lineTo(rPx * 0.82, -rPx * 0.72);
+        ctx.lineTo(rPx * 1.34, -rPx * 0.36);
+        ctx.lineTo(rPx * 1.34, rPx * 0.36);
+        ctx.lineTo(rPx * 0.82, rPx * 0.72);
+        ctx.lineTo(-rPx * 1.12, rPx * 0.72);
+        ctx.closePath();
+        ctx.fill();
         ctx.stroke();
+
+        // Timber plank seams across oak carriage deck
+        ctx.strokeStyle = 'rgba(20, 12, 6, 0.45)';
+        ctx.lineWidth = 1;
+        for (const py of [-0.42, -0.14, 0.14, 0.42]) {
+          ctx.beginPath();
+          ctx.moveTo(-rPx * 1.06, rPx * py);
+          ctx.lineTo(rPx * 0.96, rPx * py);
+          ctx.stroke();
+        }
+      } else {
+        // Twin external rear cylindrical fuel drums (-X rear)
+        ctx.fillStyle = c.alive ? '#78716c' : '#292524';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1;
+        ctx.fillRect(-rPx * 1.32, -rPx * 0.56, rPx * 0.24, rPx * 0.44);
+        ctx.strokeRect(-rPx * 1.32, -rPx * 0.56, rPx * 0.24, rPx * 0.44);
+        ctx.fillRect(-rPx * 1.32, rPx * 0.12, rPx * 0.24, rPx * 0.44);
+        ctx.strokeRect(-rPx * 1.32, rPx * 0.12, rPx * 0.24, rPx * 0.44);
+
+        // Left & right armored tracks with tread cleats
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(-rPx * 1.18, -rPx * 0.96, rPx * 2.42, rPx * 0.36);
+        ctx.fillRect(-rPx * 1.18, rPx * 0.60, rPx * 2.42, rPx * 0.36);
+        ctx.strokeStyle = c.alive ? '#334155' : '#1e293b';
+        ctx.lineWidth = 1;
+        for (let tx = -1.04; tx <= 1.08; tx += 0.32) {
+          ctx.beginPath();
+          ctx.moveTo(rPx * tx, -rPx * 0.96); ctx.lineTo(rPx * tx, -rPx * 0.60);
+          ctx.moveTo(rPx * tx, rPx * 0.60); ctx.lineTo(rPx * tx, rPx * 0.96);
+          ctx.stroke();
+        }
+
+        // Heavy V-shaped front dozer / ramming plow (+X bow)
+        ctx.fillStyle = c.alive ? '#475569' : '#292524';
+        ctx.strokeStyle = c.alive ? color : '#475569';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(rPx * 1.56, 0);
+        ctx.lineTo(rPx * 1.28, -rPx * 0.88);
+        ctx.lineTo(rPx * 1.12, -rPx * 0.84);
+        ctx.lineTo(rPx * 1.36, 0);
+        ctx.lineTo(rPx * 1.12, rPx * 0.84);
+        ctx.lineTo(rPx * 1.28, rPx * 0.88);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Sculpted armored hull body (tapered pointed nose vs squared-off flat rear)
+        ctx.fillStyle = c.alive ? '#263242' : '#1c1917';
+        ctx.strokeStyle = c.alive ? '#64748b' : '#475569';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(-rPx * 1.12, -rPx * 0.68);
+        ctx.lineTo(rPx * 0.82, -rPx * 0.68);
+        ctx.lineTo(rPx * 1.34, -rPx * 0.36);
+        ctx.lineTo(rPx * 1.34, rPx * 0.36);
+        ctx.lineTo(rPx * 0.82, rPx * 0.68);
+        ctx.lineTo(-rPx * 1.12, rPx * 0.68);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Rear engine deck cooling louver with ribbed slats (-X rear)
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(-rPx * 1.02, -rPx * 0.50, rPx * 0.54, rPx * 1.00);
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 1;
+        for (let ly = -0.38; ly <= 0.38; ly += 0.19) {
+          ctx.beginPath();
+          ctx.moveTo(-rPx * 0.98, rPx * ly);
+          ctx.lineTo(-rPx * 0.52, rPx * ly);
+          ctx.stroke();
+        }
       }
 
       // High-visibility forward-pointing chevron (>) on front glacis (+X)
@@ -1945,49 +2028,112 @@
       }
       ctx.restore();
 
-      // Independent wedge turret + rifled cannon rotated by aim_direction (or locked to hull direction)
+      // Independent turntable / turret rotated by aim_direction (or locked to hull direction)
       ctx.save();
       const useAimDir = (playerCtrl && playerCtrl.playerId && playerCtrl.alive && followLive && c.name === playerCtrl.playerName)
         ? (playerCtrl.turretLocked ? ic.dir : playerCtrl.aimDir) : ic.aimDir;
       ctx.rotate(-useAimDir * Math.PI / 180);
-      // Main barrel + bore evacuator + slotted muzzle brake
-      ctx.strokeStyle = c.alive ? '#e2e8f0' : '#64748b';
-      ctx.lineWidth = Math.max(2.4, rPx * 0.22);
-      ctx.beginPath();
-      ctx.moveTo(rPx * 0.35, 0);
-      ctx.lineTo(rPx * 1.92, 0);
-      ctx.stroke();
-      ctx.fillStyle = c.alive ? '#475569' : '#334155';
-      ctx.fillRect(rPx * 0.95, -rPx * 0.16, rPx * 0.36, rPx * 0.32);
-      ctx.fillRect(rPx * 1.80, -rPx * 0.18, rPx * 0.24, rPx * 0.36);
 
-      // Angular composite wedge turret silhouette
-      ctx.fillStyle = c.alive ? color : '#475569';
-      ctx.strokeStyle = c.alive ? '#0f172a' : '#334155';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(rPx * 0.66, -rPx * 0.26);
-      ctx.lineTo(rPx * 0.66, rPx * 0.26);
-      ctx.lineTo(rPx * 0.22, rPx * 0.60);
-      ctx.lineTo(-rPx * 0.62, rPx * 0.50);
-      ctx.lineTo(-rPx * 0.78, rPx * 0.34);
-      ctx.lineTo(-rPx * 0.78, -rPx * 0.34);
-      ctx.lineTo(-rPx * 0.62, -rPx * 0.50);
-      ctx.lineTo(rPx * 0.22, -rPx * 0.60);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Commander cupola & loaded chamber indicator dot
-      ctx.fillStyle = '#1e293b';
-      ctx.beginPath();
-      ctx.arc(-rPx * 0.18, -rPx * 0.22, rPx * 0.18, 0, Math.PI * 2);
-      ctx.fill();
-      if (c.alive && c.loaded) {
-        ctx.fillStyle = c.loaded_material === 'plumbum' ? '#38bdf8' : '#34d399';
+      if (vehicleSkin === 'catapult') {
+        // Twin forward brass/iron ballistic elevation guide rails (+X)
+        ctx.strokeStyle = c.alive ? '#d4a459' : '#64748b';
+        ctx.lineWidth = Math.max(1.6, rPx * 0.10);
         ctx.beginPath();
-        ctx.arc(rPx * 0.12, 0, rPx * 0.12, 0, Math.PI * 2);
+        ctx.moveTo(rPx * 0.22, -rPx * 0.28); ctx.lineTo(rPx * 1.68, -rPx * 0.28);
+        ctx.moveTo(rPx * 0.22, rPx * 0.28); ctx.lineTo(rPx * 1.68, rPx * 0.28);
+        ctx.moveTo(rPx * 1.56, -rPx * 0.30); ctx.lineTo(rPx * 1.56, rPx * 0.30);
+        ctx.stroke();
+
+        // Octagonal faction-colored turntable slew deck
+        ctx.fillStyle = c.alive ? color : '#475569';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(rPx * 0.72, -rPx * 0.30);
+        ctx.lineTo(rPx * 0.72, rPx * 0.30);
+        ctx.lineTo(rPx * 0.34, rPx * 0.64);
+        ctx.lineTo(-rPx * 0.64, rPx * 0.58);
+        ctx.lineTo(-rPx * 0.84, rPx * 0.38);
+        ctx.lineTo(-rPx * 0.84, -rPx * 0.38);
+        ctx.lineTo(-rPx * 0.64, -rPx * 0.58);
+        ctx.lineTo(rPx * 0.34, -rPx * 0.64);
+        ctx.closePath();
         ctx.fill();
+        ctx.stroke();
+
+        // Twin oak A-frame side beams & braided torsion rope skein bundle + arrestor crossbar
+        ctx.fillStyle = c.alive ? '#7c5332' : '#332b26';
+        ctx.fillRect(-rPx * 0.52, -rPx * 0.50, rPx * 1.12, rPx * 0.14);
+        ctx.fillRect(-rPx * 0.52, rPx * 0.36, rPx * 1.12, rPx * 0.14);
+        // Torsion rope bundle
+        ctx.fillStyle = c.alive ? '#c8a675' : '#4a4035';
+        ctx.fillRect(rPx * 0.10, -rPx * 0.44, rPx * 0.24, rPx * 0.88);
+        // Arrestor stop crossbar
+        ctx.fillStyle = c.alive ? '#475569' : '#334155';
+        ctx.fillRect(rPx * 0.42, -rPx * 0.52, rPx * 0.16, rPx * 1.04);
+
+        // Tapered oak throwing arm extending back to cupped steel spoon (-X cocked)
+        ctx.strokeStyle = c.alive ? '#a6764c' : '#574a3e';
+        ctx.lineWidth = Math.max(2.6, rPx * 0.20);
+        ctx.beginPath();
+        ctx.moveTo(rPx * 0.28, 0);
+        ctx.lineTo(-rPx * 0.88, 0);
+        ctx.stroke();
+
+        // Cupped projectile spoon at arm tip + visible loaded projectile
+        ctx.fillStyle = c.alive ? '#334155' : '#1e293b';
+        ctx.strokeStyle = c.alive ? '#94a3b8' : '#475569';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(-rPx * 0.92, 0, rPx * 0.26, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        if (c.alive && c.loaded) {
+          ctx.fillStyle = c.loaded_material === 'plumbum' ? '#38bdf8' : '#f8fafc';
+          ctx.beginPath();
+          ctx.arc(-rPx * 0.92, 0, rPx * 0.16, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else {
+        // Main barrel + bore evacuator + slotted muzzle brake
+        ctx.strokeStyle = c.alive ? '#e2e8f0' : '#64748b';
+        ctx.lineWidth = Math.max(2.4, rPx * 0.22);
+        ctx.beginPath();
+        ctx.moveTo(rPx * 0.35, 0);
+        ctx.lineTo(rPx * 1.92, 0);
+        ctx.stroke();
+        ctx.fillStyle = c.alive ? '#475569' : '#334155';
+        ctx.fillRect(rPx * 0.95, -rPx * 0.16, rPx * 0.36, rPx * 0.32);
+        ctx.fillRect(rPx * 1.80, -rPx * 0.18, rPx * 0.24, rPx * 0.36);
+
+        // Angular composite wedge turret silhouette
+        ctx.fillStyle = c.alive ? color : '#475569';
+        ctx.strokeStyle = c.alive ? '#0f172a' : '#334155';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(rPx * 0.66, -rPx * 0.26);
+        ctx.lineTo(rPx * 0.66, rPx * 0.26);
+        ctx.lineTo(rPx * 0.22, rPx * 0.60);
+        ctx.lineTo(-rPx * 0.62, rPx * 0.50);
+        ctx.lineTo(-rPx * 0.78, rPx * 0.34);
+        ctx.lineTo(-rPx * 0.78, -rPx * 0.34);
+        ctx.lineTo(-rPx * 0.62, -rPx * 0.50);
+        ctx.lineTo(rPx * 0.22, -rPx * 0.60);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Commander cupola & loaded chamber indicator dot
+        ctx.fillStyle = '#1e293b';
+        ctx.beginPath();
+        ctx.arc(-rPx * 0.18, -rPx * 0.22, rPx * 0.18, 0, Math.PI * 2);
+        ctx.fill();
+        if (c.alive && c.loaded) {
+          ctx.fillStyle = c.loaded_material === 'plumbum' ? '#38bdf8' : '#34d399';
+          ctx.beginPath();
+          ctx.arc(rPx * 0.12, 0, rPx * 0.12, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       ctx.restore();
 

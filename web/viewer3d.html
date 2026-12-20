@@ -766,6 +766,7 @@
 <script src="chatter_lines.js"></script>
 <script src="chatter.js"></script>
 <script src="battlefield.js"></script>
+<script src="catapult_model.js"></script>
 <script type="importmap">
 {
   "imports": {
@@ -801,6 +802,10 @@
       </div>
       <select id="selSpectateBot" title="切换到任意机器人的视角 (快捷键 [ / ] 切换)">
         <option value="">👁 全局自由视角</option>
+      </select>
+      <select id="selVehicleSkin" title="切换战车 3D 外形（专业投石车 / 装甲坦克）">
+        <option value="catapult">🏹 投石车</option>
+        <option value="tank">🛡️ 坦克</option>
       </select>
       <button id="btnResetCam" title="快捷键 1">总览</button>
       <button id="btnTopCam" title="快捷键 2">俯视</button>
@@ -3090,11 +3095,54 @@ const TANK_SHARED_MAT = {
   }),
 };
 
+let vehicleSkin = (() => {
+  try {
+    const saved = localStorage.getItem('slingo_vehicle_skin');
+    return (saved === 'tank' || saved === 'catapult') ? saved : 'catapult';
+  } catch (_) {
+    return 'catapult';
+  }
+})();
+
+const selVehicleSkin = document.getElementById('selVehicleSkin');
+if (selVehicleSkin) {
+  selVehicleSkin.value = vehicleSkin;
+  selVehicleSkin.addEventListener('change', () => {
+    const next = selVehicleSkin.value === 'tank' ? 'tank' : 'catapult';
+    if (next === vehicleSkin) return;
+    vehicleSkin = next;
+    try { localStorage.setItem('slingo_vehicle_skin', vehicleSkin); } catch (_) {}
+    rebuildVehicleMeshes();
+  });
+}
+
+function rebuildVehicleMeshes() {
+  for (const m of catapultMeshes.values()) scene.remove(m.root);
+  catapultMeshes.clear();
+  lastRenderedIdx = -1;
+  const f = frames[Math.min(frames.length - 1, Math.max(0, curIdx))];
+  if (f) syncDiscreteState(f);
+}
+
 function getOrCreateCatapult(name) {
   if (catapultMeshes.has(name)) return catapultMeshes.get(name);
   const idx = getBotIdx(name);
   const color = BOT_COLORS[idx % BOT_COLORS.length];
   const hexColor = BOT_HEX[idx % BOT_HEX.length];
+
+  if (vehicleSkin === 'catapult' && window.CatapultModel) {
+    const obj = window.CatapultModel.createCatapultObject(THREE, {
+      name,
+      color,
+      hexColor,
+      tankGeo: TANK_GEO,
+      tankSharedMat: TANK_SHARED_MAT,
+      createNameSprite,
+    });
+    scene.add(obj.root);
+    catapultMeshes.set(name, obj);
+    return obj;
+  }
 
   const root = new THREE.Group();
   // Terrain-conforming tilt wrapper (aligns hull + turret flush on slopes & absorbs firing rock)
@@ -3494,6 +3542,9 @@ function getOrCreateCatapult(name) {
 
   scene.add(root);
   const obj = {
+    isCatapult: false,
+    wheelRadius: 0.44,
+    baseBodyHex: 0x64748b,
     root,
     tiltGroup,
     chassis,
@@ -4323,6 +4374,7 @@ const fxSystem = (() => {
         actorObj.recoilOffset = 0.82;
         actorObj.recoilRock = 0.085;
         actorObj.recoilDir = actorObj.turretYaw.rotation.y;
+        if (actorObj.isCatapult) actorObj.armWhipTime = 0;
       }
       if (playerCtrl && ev.actor === playerCtrl.playerName) {
         camCtrl.addShake(0.28);
@@ -4491,7 +4543,7 @@ function syncDiscreteState(frame) {
 
   for (const c of frame.catapults || []) {
     const obj = getOrCreateCatapult(c.name);
-    obj.bodyMat.color.setHex(c.alive ? 0x64748b : 0x2a1d1d);
+    obj.bodyMat.color.setHex(c.alive ? (obj.baseBodyHex || 0x64748b) : 0x2a1d1d);
     obj.accentMat.color.setHex(c.alive ? obj.baseColor : 0x332626);
     obj.accentMat.emissive.setHex(c.alive ? obj.baseColor : 0x000000);
     obj.accentMat.emissiveIntensity = c.alive ? 0.18 : 0.0;
@@ -4547,9 +4599,13 @@ function syncDiscreteState(frame) {
         const isPb = c.loaded_material === 'plumbum';
         obj.chamberMat.color.setHex(isPb ? 0x38bdf8 : 0xf8fafc);
         obj.chamberMat.emissive.setHex(isPb ? 0x0ea5e9 : 0x22c55e);
+        if (obj.loadedStoneMesh) obj.loadedStoneMesh.visible = !isPb;
+        if (obj.loadedPbMesh) obj.loadedPbMesh.visible = isPb;
       } else {
         obj.chamberMat.color.setHex(0x334155);
         obj.chamberMat.emissive.setHex(0x000000);
+        if (obj.loadedStoneMesh) obj.loadedStoneMesh.visible = false;
+        if (obj.loadedPbMesh) obj.loadedPbMesh.visible = false;
       }
       obj.ammoKey = ammoKey;
     }
@@ -5013,13 +5069,16 @@ function interpolateTimeline(idxA, idxB, alpha, dt) {
       obj.barrelPitch.rotation.z = elevA + (elevB - elevA) * alpha;
     }
 
-    // Smooth hydraulic barrel firing recoil inside mantlet & damped chassis recoil rock
+    // Smooth firing recoil (tank hydraulic barrel slide vs catapult torsion throwing-arm whip & winch re-cock)
     if (obj.recoilOffset > 0.002) {
       obj.recoilOffset *= Math.exp(-12 * dt);
-      obj.barrelRecoil.position.x = -obj.recoilOffset;
+      obj.barrelRecoil.position.x = obj.isCatapult ? -obj.recoilOffset * 0.14 : -obj.recoilOffset;
     } else if (obj.barrelRecoil.position.x !== 0) {
       obj.recoilOffset = 0;
       obj.barrelRecoil.position.x = 0;
+    }
+    if (obj.isCatapult && window.CatapultModel) {
+      window.CatapultModel.updateCatapultArmAnimation(obj, dt, cA.alive, obj.barrelPitch.rotation.z);
     }
     if (obj.recoilRock > 0.0005) {
       obj.recoilRock *= Math.exp(-9 * dt);
@@ -5047,7 +5106,7 @@ function interpolateTimeline(idxA, idxB, alpha, dt) {
       const cosH = Math.cos(dirRad);
       const sinH = Math.sin(dirRad);
       const fwdSpeed = vxA * cosH + vyA * sinH;
-      const wheelDelta = (fwdSpeed * dt) / 0.44;
+      const wheelDelta = (fwdSpeed * dt) / (obj.wheelRadius || 0.44);
       if (Math.abs(wheelDelta) > 0.0005) {
         for (let w = 0; w < obj.leftWheels.length; w++) obj.leftWheels[w].rotation.z -= wheelDelta;
         for (let w = 0; w < obj.rightWheels.length; w++) obj.rightWheels[w].rotation.z -= wheelDelta;
