@@ -29,6 +29,8 @@ type MatchConfig struct {
 	EnergyPacks       *bool    `json:"energy_packs,omitempty"`
 	EnergyPackAmount  int      `json:"energy_pack_amount"`
 	EnergyPackRespawn int      `json:"energy_pack_respawn"`
+	AmmoPacks         *bool    `json:"ammo_packs,omitempty"`
+	AmmoPackRespawn   int      `json:"ammo_pack_respawn"`
 	RepairEnabled     bool     `json:"repair_enabled"`
 	RepairCost        int      `json:"repair_cost"`
 	Bunkers           *int     `json:"bunkers,omitempty"`
@@ -85,6 +87,16 @@ func (c MatchConfig) Normalize() (MatchConfig, error) {
 	}
 	if out.EnergyPackRespawn == 0 {
 		out.EnergyPackRespawn = core.DefaultEnergyPackRespawnTicks
+	}
+	if out.AmmoPacks == nil {
+		enabled := true
+		out.AmmoPacks = &enabled
+	}
+	if out.AmmoPackRespawn < 0 {
+		out.AmmoPackRespawn = 0
+	}
+	if out.AmmoPackRespawn == 0 {
+		out.AmmoPackRespawn = core.DefaultAmmoPackRespawnTicks
 	}
 	if out.Bunkers == nil {
 		v := core.DefaultBunkerCount
@@ -243,6 +255,13 @@ func RunMatchWithPlayers(
 		core.DefaultEnergyPackMax,
 		cfg.EnergyPackAmount,
 		cfg.EnergyPackRespawn,
+	)
+	ammoPacksEnabled := cfg.AmmoPacks == nil || *cfg.AmmoPacks
+	g.ConfigureAmmoPacks(
+		ammoPacksEnabled,
+		core.DefaultAmmoPackCount,
+		core.DefaultAmmoPackMax,
+		cfg.AmmoPackRespawn,
 	)
 
 	// Scatter neutral ammo across inner and mid rings for sustained foraging & ammo-hit mechanics

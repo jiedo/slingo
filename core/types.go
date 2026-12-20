@@ -16,6 +16,13 @@ type EnergyPack struct {
 	consumed bool
 }
 
+type AmmoPack struct {
+	id       int
+	pos      ui.Vector
+	radius   float64
+	consumed bool
+}
+
 type Ball struct {
 	id         int
 	is_carried bool
@@ -246,6 +253,7 @@ type Ground struct {
 	catapults        []*Catapult
 	balls            []*Ball
 	energyPacks      []*EnergyPack
+	ammoPacks        []*AmmoPack
 	bunkers          []*Bunker
 	mortarWarnings   []*MortarWarning
 	bunkerLaserBeams []*BunkerLaserBeam
@@ -254,10 +262,14 @@ type Ground struct {
 	tick                   int
 	nextBallID             int
 	nextPackID             int
+	nextAmmoPackID         int
 	energyPacksEnabled     bool
 	energyPackMax          int
 	energyPackAmount       int
 	energyPackRespawnTicks int
+	ammoPacksEnabled       bool
+	ammoPackMax            int
+	ammoPackRespawnTicks   int
 	gravity                float64
 	friction            float64
 	air_drag            float64

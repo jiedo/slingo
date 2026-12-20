@@ -49,6 +49,8 @@ type StartRequest struct {
 	EnergyPacks       *bool    `json:"energy_packs,omitempty"`
 	EnergyPackAmount  *int     `json:"energy_pack_amount,omitempty"`
 	EnergyPackRespawn *int     `json:"energy_pack_respawn,omitempty"`
+	AmmoPacks         *bool    `json:"ammo_packs,omitempty"`
+	AmmoPackRespawn   *int     `json:"ammo_pack_respawn,omitempty"`
 	RepairEnabled     *bool    `json:"repair_enabled,omitempty"`
 	RepairCost        *int     `json:"repair_cost,omitempty"`
 	Bunkers           *int     `json:"bunkers,omitempty"`
@@ -340,6 +342,13 @@ func (m *SessionManager) mergeConfigLocked(req StartRequest) MatchConfig {
 	}
 	if req.EnergyPackRespawn != nil {
 		out.EnergyPackRespawn = *req.EnergyPackRespawn
+	}
+	if req.AmmoPacks != nil {
+		v := *req.AmmoPacks
+		out.AmmoPacks = &v
+	}
+	if req.AmmoPackRespawn != nil {
+		out.AmmoPackRespawn = *req.AmmoPackRespawn
 	}
 	if req.RepairEnabled != nil {
 		out.RepairEnabled = *req.RepairEnabled
