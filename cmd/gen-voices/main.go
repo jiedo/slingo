@@ -16,12 +16,13 @@ import (
 
 type corpusFile struct {
 	Voices map[string]struct {
-		Label      string  `json:"label"`
-		EnLabel    string  `json:"enLabel"`
-		Speaker    string  `json:"speaker"`
-		EnSpeaker  string  `json:"enSpeaker"`
-		SpeechRate int     `json:"speechRate"`
-		Pitch      float64 `json:"pitch"`
+		Label        string  `json:"label"`
+		EnLabel      string  `json:"enLabel"`
+		Speaker      string  `json:"speaker"`
+		EnSpeaker    string  `json:"enSpeaker"`
+		SpeechRate   int     `json:"speechRate"`
+		EnSpeechRate int     `json:"enSpeechRate"`
+		Pitch        float64 `json:"pitch"`
 	} `json:"voices"`
 	Lines   map[string]map[string][]string `json:"lines"`
 	LinesEn map[string]map[string][]string `json:"lines_en"`
@@ -144,6 +145,9 @@ func main() {
 						}
 						if vMeta.EnLabel != "" {
 							label = vMeta.EnLabel
+						}
+						if vMeta.EnSpeechRate != 0 {
+							rate = vMeta.EnSpeechRate
 						}
 					}
 					spec := cfg.ResolveVoiceForLang(lang, archetype, speakerHint, &rate)

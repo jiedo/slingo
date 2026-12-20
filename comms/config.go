@@ -49,28 +49,28 @@ type Config struct {
 	VoicesEn map[string]VoiceOverride `json:"voicesEn"`
 }
 
-// DefaultVoices maps each tank archetype to a distinct Doubao TTS 2.0 speaker for Chinese.
+// DefaultVoices maps each tank archetype to a distinct Doubao TTS 2.0 speaker for Chinese (unhurried, clear pacing).
 var DefaultVoices = map[string]VoiceOverride{
-	"sniper":      {Speaker: "zh_male_ruyayichen_uranus_bigtts", SpeechRate: intPtr(-5)},
-	"brawler":     {Speaker: "zh_male_dayi_uranus_bigtts", SpeechRate: intPtr(8)},
-	"dodger":      {Speaker: "zh_male_huolixiaoge_uranus_bigtts", SpeechRate: intPtr(15)},
-	"interceptor": {Speaker: "zh_female_shuangkuaisisi_uranus_bigtts", SpeechRate: intPtr(5)},
-	"scavenger":   {Speaker: "zh_male_taocheng_uranus_bigtts", SpeechRate: intPtr(12)},
-	"survivor":    {Speaker: "zh_female_cancan_uranus_bigtts", SpeechRate: intPtr(-5)},
-	"ibot":        {Speaker: "zh_male_m191_uranus_bigtts", SpeechRate: intPtr(-8)},
-	"remote":      {Speaker: "zh_female_vv_uranus_bigtts", SpeechRate: intPtr(5)},
+	"sniper":      {Speaker: "zh_male_ruyayichen_uranus_bigtts", SpeechRate: intPtr(-12)},
+	"brawler":     {Speaker: "zh_male_dayi_uranus_bigtts", SpeechRate: intPtr(-2)},
+	"dodger":      {Speaker: "zh_male_huolixiaoge_uranus_bigtts", SpeechRate: intPtr(0)},
+	"interceptor": {Speaker: "zh_female_shuangkuaisisi_uranus_bigtts", SpeechRate: intPtr(-5)},
+	"scavenger":   {Speaker: "zh_male_taocheng_uranus_bigtts", SpeechRate: intPtr(-2)},
+	"survivor":    {Speaker: "zh_female_cancan_uranus_bigtts", SpeechRate: intPtr(-12)},
+	"ibot":        {Speaker: "zh_male_m191_uranus_bigtts", SpeechRate: intPtr(-15)},
+	"remote":      {Speaker: "zh_female_vv_uranus_bigtts", SpeechRate: intPtr(-5)},
 }
 
-// DefaultVoicesEn maps each tank archetype to a verified Doubao TTS 2.0 English/bilingual speaker.
+// DefaultVoicesEn maps each tank archetype to a verified Doubao TTS 2.0 English/bilingual speaker (clear, comfortable pace).
 var DefaultVoicesEn = map[string]VoiceOverride{
-	"sniper":      {Speaker: "en_male_tim_uranus_bigtts", SpeechRate: intPtr(-5)},
-	"brawler":     {Speaker: "zh_male_dayi_uranus_bigtts", SpeechRate: intPtr(8)},
-	"dodger":      {Speaker: "zh_male_shaonianzixin_uranus_bigtts", SpeechRate: intPtr(12)},
-	"interceptor": {Speaker: "en_female_dacey_uranus_bigtts", SpeechRate: intPtr(5)},
-	"scavenger":   {Speaker: "en_female_stokie_uranus_bigtts", SpeechRate: intPtr(10)},
-	"survivor":    {Speaker: "zh_female_cancan_uranus_bigtts", SpeechRate: intPtr(-5)},
-	"ibot":        {Speaker: "zh_male_m191_uranus_bigtts", SpeechRate: intPtr(-8)},
-	"remote":      {Speaker: "zh_female_vv_uranus_bigtts", SpeechRate: intPtr(5)},
+	"sniper":      {Speaker: "en_male_tim_uranus_bigtts", SpeechRate: intPtr(-15)},
+	"brawler":     {Speaker: "zh_male_dayi_uranus_bigtts", SpeechRate: intPtr(-8)},
+	"dodger":      {Speaker: "zh_male_shaonianzixin_uranus_bigtts", SpeechRate: intPtr(-6)},
+	"interceptor": {Speaker: "en_female_dacey_uranus_bigtts", SpeechRate: intPtr(-12)},
+	"scavenger":   {Speaker: "en_female_stokie_uranus_bigtts", SpeechRate: intPtr(-10)},
+	"survivor":    {Speaker: "zh_female_cancan_uranus_bigtts", SpeechRate: intPtr(-16)},
+	"ibot":        {Speaker: "zh_male_m191_uranus_bigtts", SpeechRate: intPtr(-18)},
+	"remote":      {Speaker: "zh_female_vv_uranus_bigtts", SpeechRate: intPtr(-12)},
 }
 
 func intPtr(v int) *int { return &v }

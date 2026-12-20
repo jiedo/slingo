@@ -909,6 +909,7 @@
     _enqueueLiveTTS(item) {
       const lang = this.lang;
       const speakerHint = lang === 'en' ? (item.meta.enSpeaker || item.meta.speaker || '') : (item.meta.speaker || '');
+      const rateHint = lang === 'en' ? (item.meta.enSpeechRate ?? item.meta.speechRate) : item.meta.speechRate;
       const audioPromise = fetch('/api/comms/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -917,7 +918,7 @@
           archetype: item.arch,
           lang,
           speaker: speakerHint,
-          speechRate: item.meta.speechRate,
+          speechRate: rateHint,
         }),
       })
         .then((r) => (r.ok ? r.arrayBuffer() : null))
