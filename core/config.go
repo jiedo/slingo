@@ -30,8 +30,8 @@ const (
 	DefaultCapacityEnergy int     = 120
 	EnergyRegenPerTick    float64 = 0.25
 	DefaultWeight         int     = 200
-	DefaultCapacityWeight int     = 150
-	DefaultCapacitySize   int     = 100
+	DefaultCapacityWeight int     = 375
+	DefaultCapacitySize   int     = 250
 	CatapultRadius        float64 = 3.0
 	WheelBase             float64 = 2.0
 	PickUpRadius          float64 = 5.0
@@ -81,8 +81,8 @@ const (
 
 // Initial ammo per catapult
 const (
-	InitialStoneCount   int = 5
-	InitialPlumbumCount int = 3
+	InitialStoneCount   int = 12
+	InitialPlumbumCount int = 8
 )
 
 // Map energy packs defaults
