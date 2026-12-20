@@ -317,6 +317,11 @@
         border-color: #38bdf8;
         box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.18);
       }
+      .srp-input.ptt-active {
+        border-color: #ef4444;
+        box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.32);
+        background: rgba(69, 10, 10, 0.55);
+      }
       .srp-btn {
         background: rgba(56, 189, 248, 0.18);
         border: 1px solid rgba(56, 189, 248, 0.45);
@@ -408,6 +413,13 @@
       this.sending = false;
       this.knownTankKey = '';
       this.spatialFn = null;
+
+      // Middle-mouse Push-to-Talk state for system voice-to-text IME (e.g. gamepad D-pad Left -> middle click)
+      this.pttHolding = false;
+      this.pttComposing = false;
+      this.pttReleasedUntil = 0;
+      this.pttSendAt = 0;
+      this.pttAutoOpened = false;
 
       // UI mounted inside #dropZone so bubbles, subtitles, and radio panel stay visible in Fullscreen mode
       this.container = opts.container || document.getElementById('dropZone') || document.body;
@@ -595,6 +607,20 @@
       this.inputEl.addEventListener('keyup', stopKey);
       this.inputEl.addEventListener('keypress', stopKey);
 
+      // Track voice-IME text insertion for middle-mouse Push-to-Talk auto-send
+      this.inputEl.addEventListener('compositionstart', () => {
+        this.pttComposing = true;
+        this.pttSendAt = 0;
+      });
+      this.inputEl.addEventListener('compositionend', () => {
+        this.pttComposing = false;
+        this._onPttInput();
+      });
+      this.inputEl.addEventListener('input', () => {
+        this._onPttInput();
+      });
+
+      this._setupMiddleClickPTT();
       this._setupSpeechRecognition();
       this._syncLangUI();
       this._appendSystem(this.lang === 'en'
@@ -632,6 +658,62 @@
             ? `向 ${this.lockedTarget} 单独喊话… (Enter发送)`
             : '全频道喊话，或锁定敌方单聊… (Enter发送)';
         }
+      }
+    }
+
+    _setupMiddleClickPTT() {
+      const startPtt = (e) => {
+        if (e.button !== 1) return;
+        e.preventDefault();
+        e.stopPropagation();
+        this._ensureAudio();
+        if (!this.panelOpen) {
+          this.pttAutoOpened = true;
+          this.togglePanel(true);
+        }
+        this.pttHolding = true;
+        this.pttSendAt = 0;
+        global.__slingoPttActive = true;
+        this.inputEl.classList.add('ptt-active');
+        this.inputEl.focus({ preventScroll: true });
+        this._playRadioClick(1020);
+      };
+
+      const endPtt = (e) => {
+        if (e && e.button !== undefined && e.button !== 1) return;
+        if (!this.pttHolding) return;
+        if (e) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+        this.pttHolding = false;
+        global.__slingoPttActive = false;
+        this.inputEl.classList.remove('ptt-active');
+        this.pttReleasedUntil = this.simTime + 10.0;
+        this._onPttInput();
+      };
+
+      // Capture phase so middle-click never triggers browser autoscroll or 3D camera drag
+      global.addEventListener('pointerdown', startPtt, true);
+      global.addEventListener('mousedown', (e) => {
+        if (e.button === 1) { e.preventDefault(); e.stopPropagation(); }
+      }, true);
+      global.addEventListener('pointerup', endPtt, true);
+      global.addEventListener('mouseup', endPtt, true);
+      global.addEventListener('auxclick', (e) => {
+        if (e.button === 1) { e.preventDefault(); e.stopPropagation(); }
+      }, true);
+      global.addEventListener('blur', () => endPtt(null));
+    }
+
+    _onPttInput() {
+      if (this.pttComposing || this.pttHolding) {
+        this.pttSendAt = 0;
+        return;
+      }
+      if (this.simTime < this.pttReleasedUntil && this.inputEl.value.trim()) {
+        // Wait 0.5s after release/commit so multi-chunk IME output finishes cleanly before sending
+        this.pttSendAt = this.simTime + 0.5;
       }
     }
 
@@ -1403,6 +1485,16 @@
     update(dt, projectFn) {
       const safeDt = Math.min(Math.max(dt || 0, 0), 0.1);
       this.simTime += safeDt;
+
+      // Auto-send voice-IME text shortly after middle-mouse Push-to-Talk release
+      if (this.pttSendAt > 0 && !this.pttHolding && !this.pttComposing && this.simTime >= this.pttSendAt) {
+        this.pttSendAt = 0;
+        this.pttReleasedUntil = 0;
+        if (this.inputEl.value.trim()) {
+          this._submitInput();
+          this.inputEl.blur();
+        }
+      }
 
       // Update active autonomous chatter
       if (this.currentChatter) {
