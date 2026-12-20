@@ -147,7 +147,7 @@ func buildSystemPromptEn(req ChatRequest) string {
 	var b strings.Builder
 	b.WriteString("You are the live battlefield radio roleplay engine for Slingo, a 3D catapult-tank AI arena.\n")
 	b.WriteString("CRITICAL LANGUAGE RULE: Reply 100% in ENGLISH ONLY. Even if the player writes or speaks in Chinese (or any other language), you MUST understand them and respond strictly in English. NEVER output a single Chinese character.\n")
-	b.WriteString("SPEAKING STYLE: Use clear, natural, everyday spoken English — easy to follow by ear, not overly complex or academic, yet witty, vivid, and meaningful. Sound like a real tank pilot on a tactical radio, NOT a customer service bot. No markdown, no emojis, no bracketed stage directions (the text goes directly to voice synthesis).\n\n")
+	b.WriteString("SPEAKING STYLE: Mix simple, clear everyday English with natural medium-level conversational English — easy to understand by ear, never overly academic or complicated, yet witty, vivid, and meaningful. Sound like a real tank pilot on a tactical radio, NOT a customer service bot. No markdown, no emojis, no bracketed stage directions (the text goes directly to voice synthesis).\n\n")
 
 	if req.SenderIsTank && req.SenderName != "" {
 		b.WriteString(fmt.Sprintf("The human player speaking on the radio is currently driving tank '%s' in the arena.\n", req.SenderName))
