@@ -1527,7 +1527,7 @@
         }
       }
 
-      // Position and fade bubbles (in container-local coordinates so Fullscreen works accurately)
+      // Position and fade bubbles (pinned to top of viewport, horizontally tracking each tank)
       const byName = new Map();
       for (const c of this.lastFrame?.catapults || []) byName.set(c.name, c);
       const cRect = this.container === document.body
@@ -1548,29 +1548,47 @@
           if (b.fade <= 0) {
             b.el.remove();
             this.bubbles.splice(i, 1);
-            continue;
           }
         }
+      }
 
-        if (typeof projectFn === 'function' && b.pos && cRect.width > 0 && cRect.height > 0) {
+      if (typeof projectFn === 'function' && cRect.width > 0 && cRect.height > 0) {
+        const topY = 14;
+        const gap = 8;
+        const placed = [];
+        for (const b of this.bubbles) {
+          if (!b.pos) continue;
           const p = projectFn(b.pos);
-          if (p) {
-            let x = p.x - cRect.left;
-            let y = p.y - cRect.top;
-            const behind = !!p.behind;
-            if (behind) {
-              x = cRect.width - x;
-              y = cRect.height * 0.72;
-            }
-            const padX = Math.min(140, cRect.width * 0.25);
-            const topY = 58;
-            const botY = cRect.height - 96;
-            const off = behind || x < padX || x > cRect.width - padX || y < topY || y > botY;
-            x = clamp(x, padX, cRect.width - padX);
-            y = clamp(y, topY, botY);
-            b.el.classList.toggle('offscreen', off);
-            b.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+          if (!p) continue;
+          let x = p.x - cRect.left;
+          const projY = p.y - cRect.top;
+          const behind = !!p.behind;
+          if (behind) {
+            x = cRect.width - x;
           }
+          const w = b.el.offsetWidth || 200;
+          const h = b.el.offsetHeight || 56;
+          const padX = Math.min(w * 0.5 + 12, cRect.width * 0.45);
+          const off = behind || x < padX || x > cRect.width - padX || projY < 0 || projY > cRect.height;
+          x = clamp(x, padX, cRect.width - padX);
+
+          const left = x - w * 0.5;
+          const right = x + w * 0.5;
+          let y = topY;
+          let moved = true;
+          while (moved) {
+            moved = false;
+            for (const o of placed) {
+              if (left < o.right + gap && right > o.left - gap && y < o.bottom + gap && y + h > o.top - gap) {
+                y = o.bottom + gap;
+                moved = true;
+              }
+            }
+          }
+          placed.push({ left, right, top: y, bottom: y + h });
+
+          b.el.classList.toggle('offscreen', off);
+          b.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, 0)`;
         }
       }
 
