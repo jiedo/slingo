@@ -115,3 +115,34 @@ func TestAmmoPackDensityAndRespawn(t *testing.T) {
 		t.Fatalf("expected ammo pack to respawn back to %d, got %d", DefaultAmmoPackCount, len(g.ammoPacks))
 	}
 }
+
+func TestInitialVehicleAmmoCapacityAndLoadout(t *testing.T) {
+	g := NewGround()
+	g.SetSeed(7)
+	g.ConfigureEnvironment("flat", false)
+
+	cata := g.New_catapult()
+	defer g.Stop_all_catapults()
+
+	pb, st := cata.get_cartridge()
+	if pb != InitialPlumbumCount || st != InitialStoneCount {
+		t.Fatalf("expected initial ammo (%dPb, %dSt), got (%dPb, %dSt)", InitialPlumbumCount, InitialStoneCount, pb, st)
+	}
+	if pb+st < 16 {
+		t.Fatalf("expected initial vehicle ammo to be at least doubled (>=16), got %d", pb+st)
+	}
+
+	cata.mu.RLock()
+	usedW := cata.UsedWeight()
+	usedS := cata.UsedSize()
+	capW := cata.capacity_weight
+	capS := cata.capacity_size
+	cata.mu.RUnlock()
+
+	if capW != DefaultCapacityWeight || capS != DefaultCapacitySize {
+		t.Fatalf("unexpected capacity (%dW, %dS), want (%dW, %dS)", capW, capS, DefaultCapacityWeight, DefaultCapacitySize)
+	}
+	if usedW > capW || usedS > capS {
+		t.Fatalf("initial ammo exceeds vehicle capacity: weight=%d/%d size=%d/%d", usedW, capW, usedS, capS)
+	}
+}
