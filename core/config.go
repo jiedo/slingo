@@ -37,8 +37,8 @@ const (
 	PickUpRadius          float64 = 5.0
 	MuzzleHeight          float64 = 1.0
 	MaxWheelForce         float64 = 200.0
-	WheelThrustScale      float64 = 6.8 // propulsion multiplier balanced with GroundFriction for snappy acceleration
-	WheelTurnScale        float64 = 5.5 // differential steering responsiveness balanced with AngularFrictionScale
+	WheelThrustScale      float64 = 10.2 // propulsion multiplier balanced with GroundFriction for brisk, fast-paced movement
+	WheelTurnScale        float64 = 7.5  // differential steering responsiveness balanced with AngularFrictionScale
 	MaxFireSpeed          float64 = 75.0
 )
 
