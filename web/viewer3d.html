@@ -316,22 +316,64 @@
     top: 12px;
     left: 50%;
     transform: translateX(-50%);
-    background: rgba(12, 34, 58, 0.92);
+    background: rgba(12, 34, 58, 0.94);
     border: 1px solid #38bdf888;
     border-radius: 999px;
-    padding: 6px 14px 6px 16px;
-    font-size: 15px;
+    padding: 5px 12px;
+    font-size: 14.5px;
     color: #e0f2fe;
     display: none;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
+    z-index: 25;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+    white-space: nowrap;
   }
   .hud-follow-banner.active { display: inline-flex; }
   .hud-follow-banner button {
-    padding: 3px 10px;
-    font-size: 13.5px;
+    padding: 3px 9px;
+    font-size: 13px;
     border-radius: 999px;
-    background: rgba(15, 23, 42, 0.75);
+    background: rgba(15, 23, 42, 0.8);
+    border: 1px solid #334155;
+    color: #e2e8f0;
+  }
+  .hud-follow-banner button:hover {
+    background: #1e293b;
+    border-color: #38bdf8;
+  }
+  .hud-follow-nav {
+    padding: 3px 8px !important;
+    font-weight: 700;
+  }
+  .follow-style-group {
+    display: inline-flex;
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid #334155;
+    border-radius: 999px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .follow-style-group button {
+    border: none;
+    background: transparent;
+    color: #94a3b8;
+    padding: 2px 8px;
+    font-size: 12.5px;
+    border-radius: 999px;
+  }
+  .follow-style-group button.active {
+    background: #0284c7;
+    color: #f8fafc;
+  }
+  #selSpectateBot {
+    max-width: 170px;
+    background: #0f172a;
+    border: 1px solid #38bdf866;
+    color: #e0f2fe;
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 13.5px;
   }
   #sceneRoot canvas {
     display: block;
@@ -757,6 +799,9 @@
         <button class="cam-mode-btn active" id="btnModeTactical" data-mode="tactical">战术平移</button>
         <button class="cam-mode-btn" id="btnModeFly" data-mode="fly">自由飞行</button>
       </div>
+      <select id="selSpectateBot" title="切换到任意机器人的视角 (快捷键 [ / ] 切换)">
+        <option value="">👁 全局自由视角</option>
+      </select>
       <button id="btnResetCam" title="快捷键 1">总览</button>
       <button id="btnTopCam" title="快捷键 2">俯视</button>
     </span>
@@ -887,7 +932,14 @@
       <div class="hud-radar-foot">滚轮调视距 · 拖拽环视</div>
     </div>
     <div class="hud-follow-banner" id="hudFollowBanner">
+      <button class="hud-follow-nav" id="btnFollowPrev" title="上一个机器人 ([)">◀</button>
       <span id="hudFollowLabel">跟随视角</span>
+      <button class="hud-follow-nav" id="btnFollowNext" title="下一个机器人 (])">▶</button>
+      <div class="follow-style-group" id="followStyleGroup" title="切换机器人视角样式 (V)">
+        <button data-fstyle="chase" class="active">追尾</button>
+        <button data-fstyle="gunner">炮手</button>
+        <button data-fstyle="orbit">环绕</button>
+      </div>
       <button id="btnExitFollow">退出 (Esc)</button>
     </div>
     <div class="hud-compass" id="hudCompass">
@@ -980,9 +1032,13 @@ const radarCtx = radarCanvas.getContext('2d');
 const radarZoomLbl = document.getElementById('radarZoomLbl');
 const btnModeTactical = document.getElementById('btnModeTactical');
 const btnModeFly = document.getElementById('btnModeFly');
+const selSpectateBot = document.getElementById('selSpectateBot');
 const hudHelp = document.getElementById('hudHelp');
 const hudFollowBanner = document.getElementById('hudFollowBanner');
 const hudFollowLabel = document.getElementById('hudFollowLabel');
+const btnFollowPrev = document.getElementById('btnFollowPrev');
+const btnFollowNext = document.getElementById('btnFollowNext');
+const followStyleGroup = document.getElementById('followStyleGroup');
 const btnExitFollow = document.getElementById('btnExitFollow');
 const compassNeedle = document.getElementById('compassNeedle');
 const hudTelemetry = document.getElementById('hudTelemetry');
@@ -1071,9 +1127,14 @@ const camCtrl = (() => {
     pitch: -0.56,
     targetPitch: -0.56,
     followBot: null,
-    followDist: 42,
+    followStyle: 'chase',    // 'chase' | 'gunner' | 'orbit'
+    followDist: 32,
     followYaw: 0,
     followPitch: -0.44,
+    followYawOffset: 0,
+    followPitchOffset: 0,
+    followDirRad: 0,
+    followDirInitialized: false,
     chaseActive: false,
     chaseAnchor: new THREE.Vector3(),
     chaseDirRad: 0,
@@ -1146,19 +1207,68 @@ const camCtrl = (() => {
     const effectiveFree = state.mode === 'follow' ? state.prevFreeMode : state.mode;
     btnModeTactical.classList.toggle('active', effectiveFree === 'tactical' && state.mode !== 'follow');
     btnModeFly.classList.toggle('active', effectiveFree === 'fly' && state.mode !== 'follow');
+    if (selSpectateBot) {
+      const wantVal = (state.mode === 'follow' && state.followBot) ? state.followBot : '';
+      if (selSpectateBot.value !== wantVal) selSpectateBot.value = wantVal;
+    }
+    if (followStyleGroup) {
+      followStyleGroup.querySelectorAll('button[data-fstyle]').forEach((btn) => {
+        btn.classList.toggle('active', btn.getAttribute('data-fstyle') === state.followStyle);
+      });
+    }
 
     if (state.mode === 'follow' && state.followBot) {
-      hudFollowLabel.textContent = `跟随视角: ${state.followBot}`;
+      const styleNames = { chase: '追尾视角', gunner: '炮手视角', orbit: '环绕视角' };
+      const styleName = styleNames[state.followStyle] || '机器人视角';
+      let hpSuffix = '';
+      const fCur = (typeof frames !== 'undefined' && frames[curIdx]) ? frames[curIdx] : null;
+      if (fCur && fCur.catapults) {
+        const c = fCur.catapults.find((x) => x.name === state.followBot);
+        if (c) {
+          hpSuffix = c.alive ? ` · HP ${c.life}/${c.max_life}` : ' · [已阵亡]';
+        }
+      }
+      hudFollowLabel.textContent = `${styleName}: ${state.followBot}${hpSuffix}`;
       hudFollowBanner.classList.add('active');
-      hudHelp.textContent = '拖动调整观察角 · 滚轮调远近 · WASD/Esc退出跟随 · 空格播放/暂停';
+      if (state.followStyle === 'gunner') {
+        hudHelp.textContent = '炮手视角: 拖拽环视 · 双击回正 · [ / ] 切换机器人 · V切视角样式 · WASD/Esc退出';
+      } else if (state.followStyle === 'chase') {
+        hudHelp.textContent = '追尾视角: 拖拽环视 · 滚轮调远近 · 双击回正 · [ / ] 切换机器人 · V切视角样式 · WASD/Esc退出';
+      } else {
+        hudHelp.textContent = '环绕视角: 拖拽调整角度 · 滚轮调远近 · [ / ] 切换机器人 · V切视角样式 · WASD/Esc退出';
+      }
     } else {
       hudFollowBanner.classList.remove('active');
       if (state.mode === 'fly') {
-        hudHelp.textContent = '自由飞行: WASD飞行 · E/Q升降 · Shift加速 · 拖动原地环视 · 滚轮推进 · V切换模式';
+        hudHelp.textContent = '自由飞行: WASD飞行 · E/Q升降 · Shift加速 · 拖动原地环视 · 滚轮推进 · 点击战车或 [ / ] 切机器人视角';
       } else {
-        hudHelp.textContent = '战术平移: 左键拖拽平移地图(不旋转) · 滚轮缩放 · 右键原地环视 · WASD飞行 · E/Q升降 · 点击战车跟随';
+        hudHelp.textContent = '战术平移: 左键拖拽平移 · 滚轮缩放 · 右键环视 · 点击战车或 [ / ] 切换机器人视角 · V切模式';
       }
     }
+  }
+
+  function setFollowStyle(nextStyle) {
+    if (nextStyle !== 'chase' && nextStyle !== 'gunner' && nextStyle !== 'orbit') return;
+    state.followStyle = nextStyle;
+    state.followYawOffset = 0;
+    state.followPitchOffset = 0;
+    if (nextStyle === 'orbit') {
+      state.followYaw = state.yaw;
+      state.followPitch = Math.max(-1.25, Math.min(-0.22, state.pitch || -0.42));
+      state.followDist = Math.max(24, Math.min(72, state.followDist || 42));
+    } else if (nextStyle === 'chase') {
+      state.followDist = Math.max(18, Math.min(68, state.followDist || 32));
+      state.followDirInitialized = false;
+    } else if (nextStyle === 'gunner') {
+      state.followDirInitialized = false;
+    }
+    syncUI();
+  }
+
+  function cycleFollowStyle() {
+    const order = ['chase', 'gunner', 'orbit'];
+    const idx = order.indexOf(state.followStyle);
+    setFollowStyle(order[(idx + 1) % order.length]);
   }
 
   function setMode(nextMode) {
@@ -1166,18 +1276,19 @@ const camCtrl = (() => {
       state.mode = nextMode;
       state.prevFreeMode = nextMode;
       state.followBot = null;
+      state.followDirInitialized = false;
       clampTargets();
       syncUI();
       if (frames[curIdx]) renderSidebar(frames[curIdx], curIdx, true);
     }
   }
 
-  function followBot(name) {
+  function followBot(name, opts = {}) {
     if (!name) {
       exitFollow();
       return;
     }
-    if (state.mode === 'follow' && state.followBot === name) {
+    if (!opts.keepIfSame && state.mode === 'follow' && state.followBot === name) {
       exitFollow();
       return;
     }
@@ -1186,9 +1297,16 @@ const camCtrl = (() => {
     }
     state.mode = 'follow';
     state.followBot = name;
+    state.followYawOffset = 0;
+    state.followPitchOffset = 0;
+    state.followDirInitialized = false;
     state.followYaw = state.yaw;
     state.followPitch = -0.42;
-    state.followDist = Math.max(28, Math.min(72, (currentArenaHalf || 160) * 0.28));
+    if (state.followStyle === 'chase') {
+      state.followDist = Math.max(24, Math.min(48, (currentArenaHalf || 160) * 0.14));
+    } else {
+      state.followDist = Math.max(28, Math.min(72, (currentArenaHalf || 160) * 0.28));
+    }
     if (typeof chatter !== 'undefined' && chatter) chatter.setLockedTarget(name);
     syncUI();
     if (frames[curIdx]) renderSidebar(frames[curIdx], curIdx, true);
@@ -1198,6 +1316,7 @@ const camCtrl = (() => {
     if (state.mode !== 'follow') return;
     state.mode = state.prevFreeMode || 'tactical';
     state.followBot = null;
+    state.followDirInitialized = false;
     if (typeof chatter !== 'undefined' && chatter) chatter.setLockedTarget('');
     clampTargets();
     syncUI();
@@ -1258,6 +1377,7 @@ const camCtrl = (() => {
       state.drag = {
         type: 'pan',
         pointerId: e.pointerId,
+        button: e.button,
         startX: e.clientX,
         startY: e.clientY,
         lastX: e.clientX,
@@ -1267,6 +1387,7 @@ const camCtrl = (() => {
         startPitch: state.targetPitch,
         anchorWorld: hitOk ? anchor : null,
         planeY,
+        moved: false,
       };
       dom.classList.add('dragging');
     } else {
@@ -1321,8 +1442,16 @@ const camCtrl = (() => {
         combatYawOffset -= dx * sens;
         combatPitchOffset = Math.max(-0.45, Math.min(0.35, combatPitchOffset - dy * sens));
       } else if (state.mode === 'follow') {
-        state.followYaw -= dx * sens;
-        state.followPitch = Math.max(-1.35, Math.min(-0.14, state.followPitch - dy * sens));
+        if (state.followStyle === 'orbit') {
+          state.followYaw -= dx * sens;
+          state.followPitch = Math.max(-1.35, Math.min(-0.14, state.followPitch - dy * sens));
+        } else if (state.followStyle === 'gunner') {
+          state.followYawOffset -= dx * sens;
+          state.followPitchOffset = Math.max(-0.55, Math.min(0.45, state.followPitchOffset - dy * sens));
+        } else {
+          state.followYawOffset -= dx * sens;
+          state.followPitchOffset = Math.max(-0.45, Math.min(0.45, state.followPitchOffset - dy * sens));
+        }
       } else {
         state.targetYaw -= dx * sens;
         state.targetPitch -= dy * sens;
@@ -1330,6 +1459,32 @@ const camCtrl = (() => {
       }
     }
   });
+
+  const _pickProj = new THREE.Vector3();
+  function pickBotAt(clientX, clientY) {
+    if (typeof catapultMeshes === 'undefined' || catapultMeshes.size === 0) return null;
+    const rect = dom.getBoundingClientRect();
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+    let bestName = null;
+    let bestDistSq = Infinity;
+    for (const [name, obj] of catapultMeshes.entries()) {
+      if (!obj || !obj.root || !obj.root.visible) continue;
+      _pickProj.set(obj.root.position.x, obj.root.position.y + 1.8, obj.root.position.z);
+      const camDist = camera.position.distanceTo(_pickProj);
+      _pickProj.project(camera);
+      if (_pickProj.z < -1 || _pickProj.z > 1) continue;
+      const sx = (_pickProj.x * 0.5 + 0.5) * rect.width;
+      const sy = (-_pickProj.y * 0.5 + 0.5) * rect.height;
+      const hitRadius = Math.max(24, Math.min(62, (3400 / Math.max(18, camDist))));
+      const dSq = (sx - px) * (sx - px) + (sy - py) * (sy - py);
+      if (dSq <= hitRadius * hitRadius && dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestName = name;
+      }
+    }
+    return bestName;
+  }
 
   function endDrag(e) {
     const d = state.drag;
@@ -1340,6 +1495,11 @@ const camCtrl = (() => {
     // In Combat Mode, a quick left-click on the viewport fires immediately
     if (e.type === 'pointerup' && !d.moved && d.button === 0 && viewMode === 'combat' && typeof playerCtrl !== 'undefined' && playerCtrl && playerCtrl.playerId && playerCtrl.alive) {
       playerCtrl._fireLockedOrManual(true);
+    } else if (e.type === 'pointerup' && !d.moved && d.button === 0 && viewMode === 'spectator') {
+      const picked = pickBotAt(e.clientX, e.clientY);
+      if (picked && picked !== state.followBot) {
+        followBot(picked, { keepIfSame: true });
+      }
     }
   }
   dom.addEventListener('pointerup', endDrag);
@@ -1349,6 +1509,9 @@ const camCtrl = (() => {
     if (viewMode === 'combat') {
       combatYawOffset = 0;
       combatPitchOffset = 0;
+    } else if (state.mode === 'follow') {
+      state.followYawOffset = 0;
+      state.followPitchOffset = 0;
     }
   });
 
@@ -1361,7 +1524,12 @@ const camCtrl = (() => {
       return;
     }
     if (state.mode === 'follow') {
-      state.followDist = Math.max(18, Math.min((currentArenaHalf || 160) * 1.1, state.followDist * (1 + delta * 0.0014)));
+      if (state.followStyle === 'gunner') {
+        if (delta > 35) setFollowStyle('chase');
+        return;
+      }
+      const minD = state.followStyle === 'chase' ? 14 : 18;
+      state.followDist = Math.max(minD, Math.min((currentArenaHalf || 160) * 1.1, state.followDist * (1 + delta * 0.0014)));
       return;
     }
     const groundY = sampleTerrainHeight(state.targetPos.x, state.targetPos.z);
@@ -1436,21 +1604,71 @@ const camCtrl = (() => {
       state.chaseInitialized = false;
       const botObj = catapultMeshes.get(state.followBot);
       if (botObj) {
-        const smoothRot = 1 - Math.exp(-13.0 * dt);
-        state.yaw += (normalizeAngleDelta(state.yaw, state.followYaw) - state.yaw) * smoothRot;
-        state.pitch += (state.followPitch - state.pitch) * smoothRot;
         const bp = botObj.root.position;
-        const horizDist = state.followDist * Math.cos(state.pitch);
-        const vertOff = -state.followDist * Math.sin(state.pitch);
-        state.pos.set(
-          bp.x + Math.sin(state.yaw) * horizDist,
-          bp.y + 2.5 + vertOff,
-          bp.z + Math.cos(state.yaw) * horizDist
-        );
-        clampVec3ToArena(state.pos);
-        state.targetPos.copy(state.pos);
-        state.targetYaw = state.yaw;
-        state.targetPitch = state.pitch;
+        if (state.followStyle === 'orbit') {
+          const smoothRot = 1 - Math.exp(-13.0 * dt);
+          state.yaw += (normalizeAngleDelta(state.yaw, state.followYaw) - state.yaw) * smoothRot;
+          state.pitch += (state.followPitch - state.pitch) * smoothRot;
+          const horizDist = state.followDist * Math.cos(state.pitch);
+          const vertOff = -state.followDist * Math.sin(state.pitch);
+          state.pos.set(
+            bp.x + Math.sin(state.yaw) * horizDist,
+            bp.y + 2.5 + vertOff,
+            bp.z + Math.cos(state.yaw) * horizDist
+          );
+          clampVec3ToArena(state.pos);
+          state.targetPos.copy(state.pos);
+          state.targetYaw = state.yaw;
+          state.targetPitch = state.pitch;
+        } else {
+          const targetDirRad = botObj.turretYaw ? botObj.turretYaw.rotation.y : 0;
+          if (!state.followDirInitialized) {
+            state.followDirRad = targetDirRad;
+            state.followDirInitialized = true;
+          } else {
+            const kDir = 1 - Math.exp(-10.0 * dt);
+            state.followDirRad = lerpAngleRad(state.followDirRad, targetDirRad, kDir);
+          }
+          const dirRad = state.followDirRad + state.followYawOffset;
+          const cosD = Math.cos(dirRad);
+          const sinD = Math.sin(dirRad);
+          if (state.followStyle === 'gunner') {
+            const camX = bp.x + cosD * 1.65;
+            const camZ = bp.z - sinD * 1.65;
+            const groundY = sampleTerrainHeight(camX, camZ);
+            const camY = Math.max(groundY + 2.4, bp.y + 3.65);
+            state.pos.set(camX, camY, camZ);
+            state.targetPos.copy(state.pos);
+            const barrelElev = botObj.barrelPitch ? botObj.barrelPitch.rotation.z : 0;
+            state.yaw = Math.atan2(-cosD, sinD);
+            state.pitch = Math.max(-0.65, Math.min(0.55, barrelElev * 0.35 - 0.06 + state.followPitchOffset));
+            state.targetYaw = state.yaw;
+            state.targetPitch = state.pitch;
+          } else {
+            // Rigid-anchor over-the-shoulder turret chase perspective
+            const dist = Math.max(14, state.followDist);
+            const height = Math.max(7.5, dist * (0.48 + state.followPitchOffset * 0.45) + 3.2);
+            const lookAhead = Math.max(14, dist * 0.85);
+            const camX = bp.x - cosD * dist;
+            const camZ = bp.z + sinD * dist;
+            const groundY = sampleTerrainHeight(camX, camZ);
+            const camY = Math.max(groundY + MIN_CLEARANCE, bp.y + height);
+            state.pos.set(camX, camY, camZ);
+            state.targetPos.copy(state.pos);
+
+            const lx = bp.x + cosD * lookAhead;
+            const ly = bp.y + 2.4;
+            const lz = bp.z - sinD * lookAhead;
+            const dx = lx - camX;
+            const dy = ly - camY;
+            const dz = lz - camZ;
+            const horiz = Math.max(0.001, Math.hypot(dx, dz));
+            state.yaw = Math.atan2(-dx, -dz);
+            state.pitch = Math.max(TACTICAL_MIN_PITCH, Math.min(0.25, Math.atan2(dy, horiz)));
+            state.targetYaw = state.yaw;
+            state.targetPitch = state.pitch;
+          }
+        }
       }
     } else {
       state.chaseInitialized = false;
@@ -1533,10 +1751,14 @@ const camCtrl = (() => {
   return {
     get mode() { return state.mode; },
     get followBotName() { return state.followBot; },
+    get followStyle() { return state.followStyle; },
     keys: state.keys,
     setMode,
+    setFollowStyle,
+    cycleFollowStyle,
     followBot,
     exitFollow,
+    syncUI,
     flyToPreset,
     setRigidChase,
     addShake,
@@ -2115,11 +2337,54 @@ function setViewMode(nextMode, opts = {}) {
       playerCtrl.cameraMode = 'free';
       playerCtrl._renderHUD(true);
     }
-    if (camCtrl.mode === 'fly') {
-      hudHelp.textContent = '自由飞行: WASD飞行 · E/Q升降 · Shift加速 · 拖动原地环视 · 滚轮推进 · V切换模式';
-    } else {
-      hudHelp.textContent = '战术平移: 左键拖拽平移地图(不旋转) · 滚轮缩放 · 右键原地环视 · WASD飞行 · E/Q升降 · 点击战车跟随';
+    camCtrl.syncUI();
+  }
+}
+
+function getSpectateBotList() {
+  const f = frames[curIdx] || (frames.length ? frames[frames.length - 1] : null);
+  if (f && Array.isArray(f.catapults) && f.catapults.length) {
+    return f.catapults.map((c) => c.name);
+  }
+  return Array.from(catapultMeshes.keys());
+}
+
+function cycleFollowBot(delta) {
+  const list = getSpectateBotList();
+  if (!list.length) return;
+  if (viewMode !== 'spectator') setViewMode('spectator');
+  const cur = camCtrl.mode === 'follow' ? camCtrl.followBotName : null;
+  let idx = cur ? list.indexOf(cur) : -1;
+  if (idx < 0) {
+    idx = delta >= 0 ? 0 : list.length - 1;
+  } else {
+    idx = (idx + delta + list.length) % list.length;
+  }
+  camCtrl.followBot(list[idx], { keepIfSame: true });
+}
+
+let lastSpectateOptsKey = '';
+function syncSpectateBotSelect(frame) {
+  if (!selSpectateBot || !frame || !frame.catapults) return;
+  const key = frame.catapults.map((c) => `${c.name}:${c.alive ? 1 : 0}`).join('|');
+  if (key !== lastSpectateOptsKey) {
+    lastSpectateOptsKey = key;
+    const prevVal = (camCtrl.mode === 'follow' && camCtrl.followBotName) ? camCtrl.followBotName : '';
+    selSpectateBot.innerHTML = '';
+    const optFree = document.createElement('option');
+    optFree.value = '';
+    optFree.textContent = '👁 全局自由视角';
+    selSpectateBot.appendChild(optFree);
+    for (const c of frame.catapults) {
+      const opt = document.createElement('option');
+      opt.value = c.name;
+      opt.textContent = `${c.alive ? '🤖' : '💀'} ${c.name}`;
+      selSpectateBot.appendChild(opt);
     }
+    selSpectateBot.value = prevVal;
+  }
+  if (camCtrl.mode === 'follow' && camCtrl.followBotName) {
+    camCtrl.syncUI();
   }
 }
 
@@ -2159,6 +2424,26 @@ btnExitFollow.onclick = () => {
   setViewMode('spectator');
   camCtrl.exitFollow();
 };
+if (btnFollowPrev) {
+  btnFollowPrev.onclick = () => cycleFollowBot(-1);
+}
+if (btnFollowNext) {
+  btnFollowNext.onclick = () => cycleFollowBot(1);
+}
+if (followStyleGroup) {
+  followStyleGroup.querySelectorAll('button[data-fstyle]').forEach((btn) => {
+    btn.onclick = () => camCtrl.setFollowStyle(btn.getAttribute('data-fstyle'));
+  });
+}
+if (selSpectateBot) {
+  selSpectateBot.onchange = () => {
+    const name = selSpectateBot.value;
+    if (viewMode !== 'spectator') setViewMode('spectator');
+    if (name) camCtrl.followBot(name, { keepIfSame: true });
+    else camCtrl.exitFollow();
+    selSpectateBot.blur();
+  };
+}
 hudCompass.querySelectorAll('button[data-preset]').forEach((btn) => {
   btn.onclick = () => {
     setViewMode('spectator');
@@ -3643,7 +3928,21 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyV' && !(playerCtrl && playerCtrl.playerId && playerCtrl.alive)) {
     e.preventDefault();
-    camCtrl.setMode(camCtrl.mode === 'fly' ? 'tactical' : 'fly');
+    if (camCtrl.mode === 'follow') {
+      camCtrl.cycleFollowStyle();
+    } else {
+      camCtrl.setMode(camCtrl.mode === 'fly' ? 'tactical' : 'fly');
+    }
+    return;
+  }
+  if (e.code === 'BracketLeft' && viewMode === 'spectator') {
+    e.preventDefault();
+    cycleFollowBot(-1);
+    return;
+  }
+  if (e.code === 'BracketRight' && viewMode === 'spectator') {
+    e.preventDefault();
+    cycleFollowBot(1);
     return;
   }
   if (e.code === 'KeyF' && !(playerCtrl && playerCtrl.playerId && playerCtrl.alive)) {
@@ -3675,7 +3974,10 @@ botsList.addEventListener('click', (e) => {
   const card = e.target.closest('.bot-card[data-bot]');
   if (!card) return;
   const name = card.getAttribute('data-bot');
-  if (name) camCtrl.followBot(name);
+  if (name) {
+    if (viewMode !== 'spectator') setViewMode('spectator');
+    camCtrl.followBot(name);
+  }
 });
 
 // Keyed DOM pool for sidebar bot cards (zero innerHTML thrashing!)
@@ -3688,16 +3990,21 @@ function resetSidebarCache() {
   botsList.innerHTML = '';
   eventsLog.innerHTML = '';
   lastSidebarEventsIdx = -1;
+  lastSpectateOptsKey = '';
+  if (selSpectateBot) {
+    selSpectateBot.innerHTML = '<option value="">👁 全局自由视角</option>';
+    selSpectateBot.value = '';
+  }
 }
 
 function createBotCardEl(name, color) {
   const el = document.createElement('div');
   el.className = 'bot-card';
   el.setAttribute('data-bot', name);
-  el.title = '点击切换第三人称跟随视角';
+  el.title = '点击切换到该机器人视角';
   el.innerHTML = `
     <div class="bot-head">
-      <span><span class="dot" style="background:${color}"></span><span class="b-name"></span><span class="b-follow" style="color:#38bdf8;font-size:12.5px;display:none"> [跟随中]</span></span>
+      <span><span class="dot" style="background:${color}"></span><span class="b-name"></span><span class="b-follow" style="color:#38bdf8;font-size:12.5px;display:none"> [视角中]</span></span>
       <span class="b-status" style="font-size:13.5px">ALIVE</span>
     </div>
     <div class="bar-row">
@@ -4999,6 +5306,7 @@ function animate(now) {
 
   if (frame && idxA !== lastRenderedIdx) {
     syncDiscreteState(frame);
+    syncSpectateBotSelect(frame);
     renderSidebar(frame, idxA, false);
     if (playerCtrl && followLive && latestFrame) {
       playerCtrl.onFrame(latestFrame);
@@ -5061,8 +5369,12 @@ function animate(now) {
     }
   }
 
-  // Smooth FOV transition (wide 62° in Combat Mode, 48° in Spectator Mode)
-  const targetFov = viewMode === 'combat' ? 62 : 48;
+  // Smooth FOV transition (wide in Combat & Bot POV, 48° in free Spectator Mode)
+  const targetFov = viewMode === 'combat'
+    ? 62
+    : (camCtrl.mode === 'follow' && camCtrl.followStyle === 'gunner'
+        ? 66
+        : (camCtrl.mode === 'follow' && camCtrl.followStyle === 'chase' ? 58 : 48));
   if (Math.abs(camera.fov - targetFov) > 0.05) {
     camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-8 * dt));
     camera.updateProjectionMatrix();
@@ -5071,11 +5383,12 @@ function animate(now) {
   updatePlayerVisuals3D(latestFrame || frame, now);
   camCtrl.update(dt);
 
-  // Distance-adaptive compact nameplate scaling (hide own tank billboard in Combat Mode for crisp, clutter-free view)
+  // Distance-adaptive compact nameplate scaling (hide own/spectated tank billboard in Combat or Bot POV for crisp view)
   const myBotName = (playerCtrl && playerCtrl.playerName) ? playerCtrl.playerName : '';
+  const hideSpectatedLabel = (viewMode === 'spectator' && camCtrl.mode === 'follow' && camCtrl.followStyle !== 'orbit') ? camCtrl.followBotName : '';
   for (const [bName, obj] of catapultMeshes.entries()) {
     if (!obj.labelSprite) continue;
-    if (viewMode === 'combat' && myBotName && bName === myBotName) {
+    if ((viewMode === 'combat' && myBotName && bName === myBotName) || (hideSpectatedLabel && bName === hideSpectatedLabel)) {
       obj.labelSprite.visible = false;
       continue;
     }

@@ -210,8 +210,52 @@
     border-radius: 8px;
     padding: 10px 12px;
     font-size: 15px;
+    cursor: pointer;
+    transition: border-color 0.15s, box-shadow 0.15s;
   }
+  .bot-card:hover { border-color: #475569; }
+  .bot-card.following { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35); }
   .bot-card.dead { opacity: 0.5; }
+  .hud-follow-banner {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(12, 34, 58, 0.94);
+    border: 1px solid #38bdf888;
+    border-radius: 999px;
+    padding: 5px 12px;
+    font-size: 14px;
+    color: #e0f2fe;
+    display: none;
+    align-items: center;
+    gap: 8px;
+    z-index: 25;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+    white-space: nowrap;
+  }
+  .hud-follow-banner.active { display: inline-flex; }
+  .hud-follow-banner button {
+    padding: 3px 9px;
+    font-size: 13px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.8);
+    border: 1px solid #334155;
+    color: #e2e8f0;
+  }
+  .hud-follow-banner button:hover {
+    background: #1e293b;
+    border-color: #38bdf8;
+  }
+  #selSpectateBot {
+    max-width: 170px;
+    background: #0f172a;
+    border: 1px solid #38bdf866;
+    color: #e0f2fe;
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 13.5px;
+  }
   .bot-head {
     display: flex;
     justify-content: space-between;
@@ -421,6 +465,9 @@
       <button id="btnChatter" class="sfx-btn" title="切换战场电台模式：语音 / 仅字幕 / 关">📻 电台: 语音</button>
       <button id="btnRadioPanel" class="sfx-btn" title="展开/收起战场加密电台面板 (T)">💬 喊话</button>
     </span>
+    <select id="selSpectateBot" title="切换到任意机器人的视角 (快捷键 [ / ] 切换)">
+      <option value="">👁 全局自由视角</option>
+    </select>
     <input type="file" id="fileInput" accept=".jsonl,.ndjson,.json" style="display:none" />
     <span class="server-only" id="serverControls">
       <button id="btnJoinCar" class="primary" title="立即加入一辆由你手柄/键盘操控的战车">🎮 加入我的战车</button>
@@ -524,6 +571,12 @@
 <main>
   <div class="canvas-wrap" id="dropZone">
     <canvas id="arena"></canvas>
+    <div class="hud-follow-banner" id="hudFollowBanner">
+      <button id="btnFollowPrev" title="上一个机器人 ([)">◀</button>
+      <span id="hudFollowLabel">跟随视角</span>
+      <button id="btnFollowNext" title="下一个机器人 (])">▶</button>
+      <button id="btnExitFollow">退出 (Esc)</button>
+    </div>
     <div class="hud-fs-actions">
       <button class="hud-rematch-fs" id="btnFsRematch" title="使用当前阵容与随机新种子立即重开">↻ 再来一局</button>
       <button class="hud-exit-fs" id="btnExitFs" title="退出全屏 (Esc / F)">✕ 退出全屏</button>
@@ -1079,9 +1132,132 @@
       e.preventDefault();
       toggleFullscreen();
     }
-    if (e.code === 'Escape' && dropZone.classList.contains('pseudo-fullscreen')) {
-      dropZone.classList.remove('pseudo-fullscreen');
-      syncFullscreenUI();
+    if (e.code === 'BracketLeft') {
+      e.preventDefault();
+      cycleSpectateBot(-1);
+    }
+    if (e.code === 'BracketRight') {
+      e.preventDefault();
+      cycleSpectateBot(1);
+    }
+    if (e.code === 'Escape') {
+      if (dropZone.classList.contains('pseudo-fullscreen')) {
+        dropZone.classList.remove('pseudo-fullscreen');
+        syncFullscreenUI();
+      } else if (spectateBotName) {
+        setSpectateBot('');
+      }
+    }
+  });
+
+  const selSpectateBot = document.getElementById('selSpectateBot');
+  const hudFollowBanner = document.getElementById('hudFollowBanner');
+  const hudFollowLabel = document.getElementById('hudFollowLabel');
+  const btnFollowPrev = document.getElementById('btnFollowPrev');
+  const btnFollowNext = document.getElementById('btnFollowNext');
+  const btnExitFollow = document.getElementById('btnExitFollow');
+  let spectateBotName = '';
+  let lastSpectateOptsKey = '';
+
+  function getSpectateBotList() {
+    const f = frames[curIdx] || (frames.length ? frames[frames.length - 1] : null);
+    return (f && Array.isArray(f.catapults)) ? f.catapults.map((c) => c.name) : [];
+  }
+
+  function syncSpectateBotUI(frame) {
+    if (selSpectateBot && frame && frame.catapults) {
+      const key = frame.catapults.map((c) => `${c.name}:${c.alive ? 1 : 0}`).join('|');
+      if (key !== lastSpectateOptsKey) {
+        lastSpectateOptsKey = key;
+        selSpectateBot.innerHTML = '';
+        const optFree = document.createElement('option');
+        optFree.value = '';
+        optFree.textContent = '👁 全局自由视角';
+        selSpectateBot.appendChild(optFree);
+        for (const c of frame.catapults) {
+          const opt = document.createElement('option');
+          opt.value = c.name;
+          opt.textContent = `${c.alive ? '🤖' : '💀'} ${c.name}`;
+          selSpectateBot.appendChild(opt);
+        }
+      }
+      if (selSpectateBot.value !== spectateBotName) selSpectateBot.value = spectateBotName;
+    }
+    if (spectateBotName) {
+      let hpSuffix = '';
+      if (frame && frame.catapults) {
+        const c = frame.catapults.find((x) => x.name === spectateBotName);
+        if (c) hpSuffix = c.alive ? ` · HP ${c.life}/${c.max_life}` : ' · [已阵亡]';
+      }
+      hudFollowLabel.textContent = `机器人视角: ${spectateBotName}${hpSuffix}`;
+      hudFollowBanner.classList.add('active');
+    } else {
+      hudFollowBanner.classList.remove('active');
+    }
+  }
+
+  function setSpectateBot(name, opts = {}) {
+    if (!name) {
+      spectateBotName = '';
+    } else if (!opts.keepIfSame && spectateBotName === name) {
+      spectateBotName = '';
+    } else {
+      spectateBotName = name;
+    }
+    if (typeof chatter !== 'undefined' && chatter) chatter.setLockedTarget(spectateBotName);
+    const f = frames[curIdx] || null;
+    syncSpectateBotUI(f);
+    if (f) {
+      lastSidebarRenderAt = 0;
+      renderSidebar(f, curIdx);
+    }
+  }
+
+  function cycleSpectateBot(delta) {
+    const list = getSpectateBotList();
+    if (!list.length) return;
+    let idx = spectateBotName ? list.indexOf(spectateBotName) : -1;
+    if (idx < 0) idx = delta >= 0 ? 0 : list.length - 1;
+    else idx = (idx + delta + list.length) % list.length;
+    setSpectateBot(list[idx], { keepIfSame: true });
+  }
+
+  if (selSpectateBot) {
+    selSpectateBot.onchange = () => {
+      setSpectateBot(selSpectateBot.value, { keepIfSame: true });
+      selSpectateBot.blur();
+    };
+  }
+  if (btnFollowPrev) btnFollowPrev.onclick = () => cycleSpectateBot(-1);
+  if (btnFollowNext) btnFollowNext.onclick = () => cycleSpectateBot(1);
+  if (btnExitFollow) btnExitFollow.onclick = () => setSpectateBot('');
+
+  botsList.addEventListener('click', (e) => {
+    const card = e.target.closest('.bot-card[data-bot]');
+    if (!card) return;
+    const name = card.getAttribute('data-bot');
+    if (name) setSpectateBot(name);
+  });
+
+  canvas.addEventListener('click', (e) => {
+    const f = frames[curIdx];
+    if (!f || !f.catapults || !camInit || camScale <= 0) return;
+    const rect = canvas.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    let best = null;
+    let bestD2 = Infinity;
+    for (const c of f.catapults) {
+      const sx = camCx + c.pos.x * camScale;
+      const sy = camCy - c.pos.y * camScale;
+      const d2 = (sx - px) * (sx - px) + (sy - py) * (sy - py);
+      if (d2 <= 28 * 28 && d2 < bestD2) {
+        bestD2 = d2;
+        best = c.name;
+      }
+    }
+    if (best && best !== spectateBotName) {
+      setSpectateBot(best, { keepIfSame: true });
     }
   });
 
@@ -1094,14 +1270,23 @@
     botsList.innerHTML = '';
     eventsLog.innerHTML = '';
     lastSidebarEventsIdx = -1;
+    lastSpectateOptsKey = '';
+    spectateBotName = '';
+    if (selSpectateBot) {
+      selSpectateBot.innerHTML = '<option value="">👁 全局自由视角</option>';
+      selSpectateBot.value = '';
+    }
+    if (hudFollowBanner) hudFollowBanner.classList.remove('active');
   }
 
   function createBotCardEl(name, color) {
     const el = document.createElement('div');
     el.className = 'bot-card';
+    el.setAttribute('data-bot', name);
+    el.title = '点击切换到该机器人视角';
     el.innerHTML = `
       <div class="bot-head">
-        <span><span class="dot" style="background:${color}"></span><span class="b-name"></span></span>
+        <span><span class="dot" style="background:${color}"></span><span class="b-name"></span><span class="b-follow" style="color:#38bdf8;font-size:12.5px;display:none"> [视角中]</span></span>
         <span class="b-status" style="font-size:13.5px">ALIVE</span>
       </div>
       <div class="bar-row">
@@ -1127,6 +1312,7 @@
     const refs = {
       el,
       nameEl: el.querySelector('.b-name'),
+      followEl: el.querySelector('.b-follow'),
       statusEl: el.querySelector('.b-status'),
       hpFill: el.querySelector('.b-hp-fill'),
       hpTxt: el.querySelector('.b-hp-txt'),
@@ -1174,7 +1360,10 @@
       const enPct = Math.max(0, Math.min(100, (c.energy / Math.max(1, c.capacity_energy)) * 100));
       const totalAmmo = c.plumbum_count + c.stone_count + (c.loaded ? 1 : 0);
 
+      const isFollowed = spectateBotName === c.name;
       refs.el.classList.toggle('dead', !c.alive);
+      refs.el.classList.toggle('following', isFollowed);
+      if (refs.followEl) refs.followEl.style.display = isFollowed ? 'inline' : 'none';
       refs.statusEl.textContent = c.alive ? 'ALIVE' : 'DEAD';
       refs.statusEl.style.color = c.alive ? '#34d399' : '#f87171';
       refs.hpFill.style.width = `${hpPct.toFixed(1)}%`;
@@ -1283,8 +1472,13 @@
     let targetCy = h / 2;
 
     const myCata = playerCtrl ? playerCtrl.getMyCatapult(frame) : null;
-    const myInterp = myCata ? interpCata(myCata) : null;
-    const isFollow = !!(playerCtrl && playerCtrl.cameraMode === 'follow' && myCata && myCata.alive && myInterp);
+    const playerFollow = !!(playerCtrl && playerCtrl.cameraMode === 'follow' && myCata && myCata.alive);
+    const specCata = (!playerFollow && spectateBotName)
+      ? (frame.catapults || []).find((c) => c.name === spectateBotName) || null
+      : null;
+    const followTarget = playerFollow ? myCata : specCata;
+    const followInterp = followTarget ? interpCata(followTarget) : null;
+    const isFollow = !!(followTarget && followInterp);
     if (isFollow) {
       targetScale = (baseSize / (half * 2)) * 2.1;
     }
@@ -1295,9 +1489,9 @@
       const kCam = 1 - Math.exp(-12 * dt);
       camScale += (targetScale - camScale) * kCam;
       if (isFollow) {
-        // Rigidly lock player tank at screen center so only the world moves past it (zero pull-back jitter)
-        camCx = w / 2 - myInterp.x * camScale;
-        camCy = h / 2 + myInterp.y * camScale;
+        // Rigidly lock followed tank at screen center so only the world moves past it (zero pull-back jitter)
+        camCx = w / 2 - followInterp.x * camScale;
+        camCy = h / 2 + followInterp.y * camScale;
       } else {
         camCx += (targetCx - camCx) * kCam;
         camCy += (targetCy - camCy) * kCam;
@@ -2039,6 +2233,10 @@
     view: '2d',
     container: document.getElementById('dropZone'),
     getPlayerName: () => (playerCtrl && playerCtrl.playerName) ? playerCtrl.playerName : '',
+    onLockChange: (name) => {
+      if (name && spectateBotName !== name) setSpectateBot(name, { keepIfSame: true });
+      else if (!name && spectateBotName) setSpectateBot('');
+    },
   }) : null;
   if (chatter) {
     chatter.bindUI(document.getElementById('btnChatter'), document.getElementById('btnRadioPanel'));
@@ -2111,6 +2309,7 @@
       if (playerCtrl && followLive && latestFrame) {
         playerCtrl.onFrame(latestFrame);
       }
+      syncSpectateBotUI(frame);
       renderSidebar(frame, idxA);
       lastRenderedIdx = idxA;
     }
