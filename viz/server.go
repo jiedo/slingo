@@ -142,6 +142,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("/gamepad.js", h.handleGamepadJS)
 	mux.HandleFunc("/chatter_lines.js", h.handleChatterLinesJS)
 	mux.HandleFunc("/chatter.js", h.handleChatterJS)
+	mux.HandleFunc("/battlefield.js", h.handleBattlefieldJS)
 	mux.HandleFunc("/api/events", h.handleSSE)
 	mux.HandleFunc("/api/replay", h.handleReplay)
 	h.mu.RLock()
@@ -234,6 +235,16 @@ func (h *Hub) handleChatterJS(w http.ResponseWriter, r *http.Request) {
 	data, err := web.FS.ReadFile("chatter.js")
 	if err != nil {
 		http.Error(w, "chatter module unavailable", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	_, _ = w.Write(data)
+}
+
+func (h *Hub) handleBattlefieldJS(w http.ResponseWriter, r *http.Request) {
+	data, err := web.FS.ReadFile("battlefield.js")
+	if err != nil {
+		http.Error(w, "battlefield module unavailable", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
