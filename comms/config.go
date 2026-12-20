@@ -43,20 +43,33 @@ type TTSConfig struct {
 }
 
 type Config struct {
-	LLM    LLMConfig                `json:"llm"`
-	TTS    TTSConfig                `json:"tts"`
-	Voices map[string]VoiceOverride `json:"voices"`
+	LLM      LLMConfig                `json:"llm"`
+	TTS      TTSConfig                `json:"tts"`
+	Voices   map[string]VoiceOverride `json:"voices"`
+	VoicesEn map[string]VoiceOverride `json:"voicesEn"`
 }
 
-// DefaultVoices maps each tank archetype to a distinct Doubao TTS speaker and rate.
+// DefaultVoices maps each tank archetype to a distinct Doubao TTS 2.0 speaker for Chinese.
 var DefaultVoices = map[string]VoiceOverride{
-	"sniper":      {Speaker: "zh_male_m191_uranus_bigtts", SpeechRate: intPtr(-5)},
-	"brawler":     {Speaker: "zh_male_xionger_uranus_bigtts", SpeechRate: intPtr(5)},
+	"sniper":      {Speaker: "zh_male_ruyayichen_uranus_bigtts", SpeechRate: intPtr(-5)},
+	"brawler":     {Speaker: "zh_male_dayi_uranus_bigtts", SpeechRate: intPtr(8)},
 	"dodger":      {Speaker: "zh_male_huolixiaoge_uranus_bigtts", SpeechRate: intPtr(15)},
-	"interceptor": {Speaker: "zh_female_vv_uranus_bigtts", SpeechRate: intPtr(0)},
-	"scavenger":   {Speaker: "zh_male_naiqimengwa_uranus_bigtts", SpeechRate: intPtr(10)},
-	"survivor":    {Speaker: "zh_female_wenroushunv_uranus_bigtts", SpeechRate: intPtr(-5)},
-	"ibot":        {Speaker: "zh_male_m191_uranus_bigtts", SpeechRate: intPtr(-10)},
+	"interceptor": {Speaker: "zh_female_shuangkuaisisi_uranus_bigtts", SpeechRate: intPtr(5)},
+	"scavenger":   {Speaker: "zh_male_taocheng_uranus_bigtts", SpeechRate: intPtr(12)},
+	"survivor":    {Speaker: "zh_female_cancan_uranus_bigtts", SpeechRate: intPtr(-5)},
+	"ibot":        {Speaker: "zh_male_m191_uranus_bigtts", SpeechRate: intPtr(-8)},
+	"remote":      {Speaker: "zh_female_vv_uranus_bigtts", SpeechRate: intPtr(5)},
+}
+
+// DefaultVoicesEn maps each tank archetype to a verified Doubao TTS 2.0 English/bilingual speaker.
+var DefaultVoicesEn = map[string]VoiceOverride{
+	"sniper":      {Speaker: "en_male_tim_uranus_bigtts", SpeechRate: intPtr(-5)},
+	"brawler":     {Speaker: "zh_male_dayi_uranus_bigtts", SpeechRate: intPtr(8)},
+	"dodger":      {Speaker: "zh_male_shaonianzixin_uranus_bigtts", SpeechRate: intPtr(12)},
+	"interceptor": {Speaker: "en_female_dacey_uranus_bigtts", SpeechRate: intPtr(5)},
+	"scavenger":   {Speaker: "en_female_stokie_uranus_bigtts", SpeechRate: intPtr(10)},
+	"survivor":    {Speaker: "zh_female_cancan_uranus_bigtts", SpeechRate: intPtr(-5)},
+	"ibot":        {Speaker: "zh_male_m191_uranus_bigtts", SpeechRate: intPtr(-8)},
 	"remote":      {Speaker: "zh_female_vv_uranus_bigtts", SpeechRate: intPtr(5)},
 }
 
@@ -78,7 +91,8 @@ func LoadConfig(root string) Config {
 			Speaker:    DefaultTTSSpeaker,
 			SpeechRate: 0,
 		},
-		Voices: make(map[string]VoiceOverride),
+		Voices:   make(map[string]VoiceOverride),
+		VoicesEn: make(map[string]VoiceOverride),
 	}
 
 	path := filepath.Join(root, DefaultConfigFilename)
@@ -128,6 +142,9 @@ func LoadConfig(root string) Config {
 			for k, v := range fileCfg.Voices {
 				cfg.Voices[strings.ToLower(strings.TrimSpace(k))] = v
 			}
+			for k, v := range fileCfg.VoicesEn {
+				cfg.VoicesEn[strings.ToLower(strings.TrimSpace(k))] = v
+			}
 		}
 	}
 
@@ -154,15 +171,31 @@ func LoadConfig(root string) Config {
 	return cfg
 }
 
-// ResolveVoice resolves the effective Doubao voice settings for an archetype.
+// ResolveVoice resolves the effective Doubao voice settings for Chinese (default).
 func (c Config) ResolveVoice(archetype, reqSpeaker string, reqRate *int) VoiceSpec {
+	return c.ResolveVoiceForLang("zh", archetype, reqSpeaker, reqRate)
+}
+
+// ResolveVoiceForLang resolves the effective Doubao voice settings for a given language ("en" or "zh").
+func (c Config) ResolveVoiceForLang(lang, archetype, reqSpeaker string, reqRate *int) VoiceSpec {
 	key := strings.ToLower(strings.TrimSpace(archetype))
-	ovr := c.Voices[key]
-	def := DefaultVoices[key]
+	isEn := strings.ToLower(strings.TrimSpace(lang)) == "en"
+
+	var ovr, def VoiceOverride
+	if isEn {
+		ovr = c.VoicesEn[key]
+		def = DefaultVoicesEn[key]
+	} else {
+		ovr = c.Voices[key]
+		def = DefaultVoices[key]
+	}
 
 	speaker := firstNonEmpty(ovr.Speaker, reqSpeaker, def.Speaker, c.TTS.Speaker, DefaultTTSSpeaker)
 	model := firstNonEmpty(ovr.Model, def.Model, c.TTS.Model)
-	context := firstNonEmpty(ovr.Context, def.Context, c.TTS.Context)
+	context := firstNonEmpty(ovr.Context, def.Context)
+	if !isEn {
+		context = firstNonEmpty(context, c.TTS.Context)
+	}
 
 	rate := c.TTS.SpeechRate
 	if def.SpeechRate != nil {

@@ -69,3 +69,37 @@ func TestHandlerStatusAndGuards(t *testing.T) {
 		t.Fatalf("expected 404 for traversal path, got %d", rec2.Code)
 	}
 }
+
+func TestEnglishPromptAndVoiceResolution(t *testing.T) {
+	p := buildSystemPrompt(ChatRequest{
+		Lang:   "en",
+		Target: "sniper-1",
+		Tanks:  []TankBrief{{Name: "sniper-1", Archetype: "sniper", Alive: true}},
+	})
+	if !containsStr(p, "ENGLISH ONLY") || !containsStr(p, "NEVER output a single Chinese character") {
+		t.Fatalf("expected strict English instruction in prompt, got: %s", p)
+	}
+
+	cfg := LoadConfig(t.TempDir())
+	enSpec := cfg.ResolveVoiceForLang("en", "sniper", "", nil)
+	zhSpec := cfg.ResolveVoiceForLang("zh", "sniper", "", nil)
+	if enSpec.Speaker != "en_male_tim_uranus_bigtts" {
+		t.Fatalf("expected en_male_tim_uranus_bigtts for EN sniper, got %s", enSpec.Speaker)
+	}
+	if zhSpec.Speaker != "zh_male_ruyayichen_uranus_bigtts" {
+		t.Fatalf("expected zh_male_ruyayichen_uranus_bigtts for ZH sniper, got %s", zhSpec.Speaker)
+	}
+}
+
+func containsStr(s, sub string) bool {
+	return len(sub) == 0 || (len(s) >= len(sub) && indexStr(s, sub) >= 0)
+}
+
+func indexStr(s, sub string) int {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return i
+		}
+	}
+	return -1
+}

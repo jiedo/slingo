@@ -11,19 +11,29 @@
     "apiUrl": "https://openspeech.bytedance.com/api/v3/tts/unidirectional",
     "resourceId": "seed-tts-2.0",
     "apiKey": "",
-    "model": "",
-    "speaker": "zh_male_xionger_uranus_bigtts",
+    "model": "seed-tts-2.0-standard",
+    "speaker": "zh_male_m191_uranus_bigtts",
     "speechRate": 0,
     "context": ""
   },
   "voices": {
-    "sniper": { "speaker": "zh_male_m191_uranus_bigtts", "speechRate": -5 },
-    "brawler": { "speaker": "zh_male_xionger_uranus_bigtts", "speechRate": 5 },
-    "dodger": { "speaker": "zh_male_huolixiaoge_uranus_bigtts", "speechRate": 15 },
-    "interceptor": { "speaker": "zh_female_vv_uranus_bigtts", "speechRate": 0 },
-    "scavenger": { "speaker": "zh_male_naiqimengwa_uranus_bigtts", "speechRate": 10 },
-    "survivor": { "speaker": "zh_female_wenroushunv_uranus_bigtts", "speechRate": -5 },
-    "ibot": { "speaker": "zh_male_m191_uranus_bigtts", "speechRate": -10 },
-    "remote": { "speaker": "zh_female_vv_uranus_bigtts", "speechRate": 5 }
+    "sniper": { "speaker": "zh_male_ruyayichen_uranus_bigtts", "speechRate": -5, "context": "用冷静、高傲、略带书生气和自信的语气说" },
+    "brawler": { "speaker": "zh_male_dayi_uranus_bigtts", "speechRate": 8, "context": "用粗犷豪爽、嗓门大、热血暴躁的战士语气说" },
+    "dodger": { "speaker": "zh_male_huolixiaoge_uranus_bigtts", "speechRate": 15, "context": "用轻快、俏皮、带点欠揍和调侃的语气说" },
+    "interceptor": { "speaker": "zh_female_shuangkuaisisi_uranus_bigtts", "speechRate": 5, "context": "用干脆利落、严谨认真、有点强迫症的防空指挥语气说" },
+    "scavenger": { "speaker": "zh_male_taocheng_uranus_bigtts", "speechRate": 12, "context": "用机灵、精明、爱占小便宜又有点紧张兮兮的语气说" },
+    "survivor": { "speaker": "zh_female_cancan_uranus_bigtts", "speechRate": -5, "context": "用冷静知性、从容淡定、暗藏算计和看戏的语气说" },
+    "ibot": { "speaker": "zh_male_m191_uranus_bigtts", "speechRate": -8, "context": "用老实憨厚、略带无奈和社畜自嘲的语气说" },
+    "remote": { "speaker": "zh_female_vv_uranus_bigtts", "speechRate": 5, "context": "用冷静克制、略带科幻感和机械疏离感的语气说" }
+  },
+  "voicesEn": {
+    "sniper": { "speaker": "en_male_tim_uranus_bigtts", "speechRate": -5, "context": "Speak in a calm, confident, slightly smug tone" },
+    "brawler": { "speaker": "zh_male_dayi_uranus_bigtts", "speechRate": 8, "context": "Speak in a loud, energetic, bold fighter tone" },
+    "dodger": { "speaker": "zh_male_shaonianzixin_uranus_bigtts", "speechRate": 12, "context": "Speak in a fast, playful, teasing tone" },
+    "interceptor": { "speaker": "en_female_dacey_uranus_bigtts", "speechRate": 5, "context": "Speak in a crisp, strict, professional air-defense officer tone" },
+    "scavenger": { "speaker": "en_female_stokie_uranus_bigtts", "speechRate": 10, "context": "Speak in a lively, clever, slightly cheeky scavenger tone" },
+    "survivor": { "speaker": "zh_female_cancan_uranus_bigtts", "speechRate": -5, "context": "Speak in a cool, calm, calculating tactician tone" },
+    "ibot": { "speaker": "zh_male_m191_uranus_bigtts", "speechRate": -8, "context": "Speak in an honest, slightly tired intern tone" },
+    "remote": { "speaker": "zh_female_vv_uranus_bigtts", "speechRate": 5, "context": "Speak in a cool, composed, slightly futuristic AI tone" }
   }
 }
