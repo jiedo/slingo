@@ -89,6 +89,31 @@ func TestEnglishPromptAndVoiceResolution(t *testing.T) {
 	if zhSpec.Speaker != "zh_male_ruyayichen_uranus_bigtts" {
 		t.Fatalf("expected zh_male_ruyayichen_uranus_bigtts for ZH sniper, got %s", zhSpec.Speaker)
 	}
+
+	bunkerEn := cfg.ResolveVoiceForLang("en", "bunker", "", nil)
+	if bunkerEn.Speaker != "en_male_tim_uranus_bigtts" {
+		t.Fatalf("expected en_male_tim_uranus_bigtts for EN bunker, got %s", bunkerEn.Speaker)
+	}
+}
+
+func TestBunkerPromptAndReplyParsing(t *testing.T) {
+	req := ChatRequest{
+		Lang: "en",
+		Tanks: []TankBrief{
+			{Name: "sniper-1", Archetype: "sniper", Alive: true},
+		},
+		Bunkers: []BunkerBrief{
+			{Name: "Citadel-Alpha", Destroyed: false, CoreHP: 300, CoreMaxHP: 400, TurretsAlive: 6, TurretsTotal: 8},
+		},
+	}
+	p := buildSystemPrompt(req)
+	if !containsStr(p, "Citadel-Alpha") || !containsStr(p, "archetype:bunker") {
+		t.Fatalf("expected bunker context in prompt, got: %s", p)
+	}
+	res := parseReplies(`{"replies":[{"tank":"Citadel-Alpha","text":"Warning. Perimeter defenses are active."}]}`, req)
+	if len(res.Replies) != 1 || res.Replies[0].Tank != "Citadel-Alpha" {
+		t.Fatalf("expected Citadel-Alpha reply to be accepted, got %+v", res.Replies)
+	}
 }
 
 func containsStr(s, sub string) bool {
