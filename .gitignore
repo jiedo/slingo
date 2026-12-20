@@ -2,3 +2,5 @@
 
 cmd/slingo/slingo
 /slingo
+comms.config.json
+data/

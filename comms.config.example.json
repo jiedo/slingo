@@ -1,0 +1,29 @@
+{
+  "llm": {
+    "provider": "deepseek",
+    "baseUrl": "https://api.deepseek.com/v1",
+    "model": "deepseek-chat",
+    "apiKey": "",
+    "temperature": 0.85,
+    "maxTokens": 320
+  },
+  "tts": {
+    "apiUrl": "https://openspeech.bytedance.com/api/v3/tts/unidirectional",
+    "resourceId": "seed-tts-2.0",
+    "apiKey": "",
+    "model": "",
+    "speaker": "zh_male_xionger_uranus_bigtts",
+    "speechRate": 0,
+    "context": ""
+  },
+  "voices": {
+    "sniper": { "speaker": "zh_male_m191_uranus_bigtts", "speechRate": -5 },
+    "brawler": { "speaker": "zh_male_xionger_uranus_bigtts", "speechRate": 5 },
+    "dodger": { "speaker": "zh_male_huolixiaoge_uranus_bigtts", "speechRate": 15 },
+    "interceptor": { "speaker": "zh_female_vv_uranus_bigtts", "speechRate": 0 },
+    "scavenger": { "speaker": "zh_male_naiqimengwa_uranus_bigtts", "speechRate": 10 },
+    "survivor": { "speaker": "zh_female_wenroushunv_uranus_bigtts", "speechRate": -5 },
+    "ibot": { "speaker": "zh_male_m191_uranus_bigtts", "speechRate": -10 },
+    "remote": { "speaker": "zh_female_vv_uranus_bigtts", "speechRate": 5 }
+  }
+}

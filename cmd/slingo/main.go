@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"slingo/ai/bots"
+	"slingo/comms"
 	"slingo/core"
 	"slingo/engine"
 	"slingo/glog"
@@ -132,6 +133,9 @@ func main() {
 
 	sessionMgr := engine.NewSessionManager(defaultCfg, hub, remoteMgr, *recordPath)
 	sessionMgr.RegisterRoutes(hub.RegisterHandler)
+
+	// Optional battlefield radio plugin (DeepSeek live chat + Doubao TTS proxy, zero core intrusion)
+	comms.NewHandler(".").RegisterRoutes(hub.RegisterHandler)
 
 	if err := hub.Start(*serveAddr); err != nil {
 		glog.Errorf("failed to start viewer/API server on %s: %v", *serveAddr, err)

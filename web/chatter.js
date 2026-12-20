@@ -1,0 +1,1321 @@
+// Slingo Battlefield Radio & Tank Chatter Plugin (Pure Frontend Observer + Interactive Comms)
+// Zero intrusion into core simulation; consumes FrameSnapshots & optional /api/comms/* proxy.
+(function (global) {
+  'use strict';
+
+  const STORAGE_MODE = 'slingo_chatter_mode';
+  const STORAGE_OPEN = 'slingo_chatter_panel_open';
+  const MODES = ['voice', 'text', 'off'];
+  const MODE_LABELS = { voice: '📻 电台: 语音', text: '💬 电台: 字幕', off: '🔇 电台: 关' };
+
+  const PRIORITY = {
+    live: 4,
+    death: 3,
+    victory: 3,
+    lava: 3,
+    intercept: 3,
+    bounce: 3,
+    hit: 2,
+    hurt: 2,
+    lowhp: 2,
+    energy: 2,
+    repair: 2,
+    nearmiss: 2,
+    buddyDeath: 1,
+    fire: 1,
+    taunt: 1,
+  };
+
+  function clamp(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, v));
+  }
+
+  function escapeHtml(s) {
+    return String(s ?? '').replace(/[&<>"']/g, (c) => (
+      { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+    ));
+  }
+
+  function injectStyles() {
+    if (document.getElementById('slingo-chatter-css')) return;
+    const style = document.createElement('style');
+    style.id = 'slingo-chatter-css';
+    style.textContent = `
+      .slingo-talk-layer {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 42;
+        overflow: hidden;
+      }
+      .slingo-talk-bubble {
+        position: absolute;
+        left: 0;
+        top: 0;
+        max-width: 260px;
+        padding: 6px 10px;
+        border-radius: 9px;
+        background: rgba(15, 23, 42, 0.88);
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
+        color: #f1f5f9;
+        font-size: 12px;
+        line-height: 1.42;
+        backdrop-filter: blur(6px);
+        will-change: transform, opacity;
+        transition: opacity 0.12s linear;
+      }
+      .slingo-talk-bubble.live {
+        border-color: rgba(56, 189, 248, 0.72);
+        box-shadow: 0 6px 22px rgba(56, 189, 248, 0.25);
+        background: rgba(15, 23, 42, 0.94);
+      }
+      .slingo-talk-bubble.offscreen {
+        opacity: 0.78;
+        border-style: dashed;
+      }
+      .slingo-talk-bubble .stb-head {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 10.5px;
+        font-weight: 700;
+        margin-bottom: 2px;
+        letter-spacing: 0.02em;
+      }
+      .slingo-talk-bubble .stb-badge {
+        font-size: 9.5px;
+        padding: 0 4px;
+        border-radius: 4px;
+        background: rgba(56, 189, 248, 0.16);
+        color: #7dd3fc;
+        font-weight: 600;
+      }
+      .slingo-talk-bubble .stb-text {
+        display: block;
+        word-break: break-word;
+      }
+
+      .slingo-radio-panel {
+        position: fixed;
+        left: 14px;
+        bottom: 66px;
+        width: 340px;
+        max-width: calc(100vw - 28px);
+        background: rgba(15, 23, 42, 0.90);
+        border: 1px solid rgba(56, 189, 248, 0.32);
+        border-radius: 12px;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+        color: #e2e8f0;
+        font-size: 12px;
+        backdrop-filter: blur(10px);
+        z-index: 48;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .slingo-radio-panel.collapsed {
+        display: none;
+      }
+      .srp-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 7px 10px;
+        background: rgba(30, 41, 59, 0.78);
+        border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+        gap: 8px;
+      }
+      .srp-title {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-weight: 700;
+        font-size: 12px;
+        color: #e2e8f0;
+      }
+      .srp-dots {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 10px;
+        color: #94a3b8;
+      }
+      .srp-dot {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+      }
+      .srp-dot i {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #64748b;
+        display: inline-block;
+      }
+      .srp-dot.ok i { background: #22c55e; box-shadow: 0 0 6px #22c55e; }
+      .srp-dot.warn i { background: #f59e0b; }
+      .srp-close {
+        background: transparent;
+        border: 1px solid rgba(148, 163, 184, 0.25);
+        color: #cbd5e1;
+        border-radius: 6px;
+        padding: 1px 7px;
+        cursor: pointer;
+        font-size: 11px;
+      }
+      .srp-close:hover { background: rgba(148, 163, 184, 0.18); }
+
+      .srp-target-bar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 10px;
+        background: rgba(15, 23, 42, 0.55);
+        border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+      }
+      .srp-target-label {
+        font-size: 11px;
+        color: #94a3b8;
+        white-space: nowrap;
+      }
+      .srp-target-select {
+        flex: 1;
+        min-width: 0;
+        background: rgba(30, 41, 59, 0.9);
+        color: #e2e8f0;
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        border-radius: 6px;
+        padding: 3px 6px;
+        font-size: 11.5px;
+      }
+      .srp-target-select.locked {
+        border-color: rgba(56, 189, 248, 0.7);
+        color: #7dd3fc;
+      }
+      .srp-unlock {
+        background: rgba(56, 189, 248, 0.16);
+        border: 1px solid rgba(56, 189, 248, 0.4);
+        color: #7dd3fc;
+        border-radius: 6px;
+        padding: 2px 7px;
+        font-size: 11px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .srp-unlock:hover { background: rgba(56, 189, 248, 0.28); }
+      .srp-unlock.hidden { display: none; }
+
+      .srp-log {
+        height: 158px;
+        overflow-y: auto;
+        padding: 8px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        scrollbar-width: thin;
+      }
+      .srp-msg {
+        line-height: 1.42;
+        word-break: break-word;
+      }
+      .srp-msg.sys {
+        font-size: 11px;
+        color: #94a3b8;
+        font-style: italic;
+      }
+      .srp-msg.err {
+        font-size: 11px;
+        color: #fca5a5;
+      }
+      .srp-speaker {
+        font-weight: 700;
+        margin-right: 5px;
+        cursor: pointer;
+      }
+      .srp-speaker:hover { text-decoration: underline; }
+      .srp-msg.player .srp-speaker {
+        color: #38bdf8;
+        cursor: default;
+      }
+      .srp-msg.player .srp-speaker:hover { text-decoration: none; }
+
+      .srp-input-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 7px 8px;
+        border-top: 1px solid rgba(148, 163, 184, 0.16);
+        background: rgba(30, 41, 59, 0.65);
+      }
+      .srp-input {
+        flex: 1;
+        min-width: 0;
+        background: rgba(15, 23, 42, 0.9);
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        border-radius: 7px;
+        color: #f8fafc;
+        padding: 6px 9px;
+        font-size: 12px;
+        outline: none;
+      }
+      .srp-input:focus {
+        border-color: #38bdf8;
+        box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.18);
+      }
+      .srp-btn {
+        background: rgba(56, 189, 248, 0.18);
+        border: 1px solid rgba(56, 189, 248, 0.45);
+        color: #e0f2fe;
+        border-radius: 7px;
+        padding: 5px 10px;
+        font-size: 12px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .srp-btn:hover:not(:disabled) { background: rgba(56, 189, 248, 0.32); }
+      .srp-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+      .srp-mic {
+        background: rgba(148, 163, 184, 0.14);
+        border: 1px solid rgba(148, 163, 184, 0.3);
+        color: #cbd5e1;
+        border-radius: 7px;
+        padding: 5px 8px;
+        cursor: pointer;
+        font-size: 12px;
+      }
+      .srp-mic.listening {
+        background: rgba(239, 68, 68, 0.28);
+        border-color: #ef4444;
+        color: #fecaca;
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  class SlingoChatter {
+    constructor(opts = {}) {
+      injectStyles();
+      this.sfx = opts.sfx || null;
+      this.view = opts.view || '3d'; // '3d' | '2d'
+      this.getPlayerName = typeof opts.getPlayerName === 'function' ? opts.getPlayerName : () => '';
+      this.onLockChange = typeof opts.onLockChange === 'function' ? opts.onLockChange : null;
+
+      const data = global.SLINGO_CHATTER_DATA || { VOICES: {}, LINES: {}, detectArchetype: () => 'ibot' };
+      this.voices = data.VOICES;
+      this.lines = data.LINES;
+      this.detectArchetype = data.detectArchetype;
+
+      // Mode persistence
+      let savedMode = null;
+      try { savedMode = localStorage.getItem(STORAGE_MODE); } catch {}
+      this.mode = MODES.includes(savedMode) ? savedMode : 'voice';
+
+      let savedOpen = null;
+      try { savedOpen = localStorage.getItem(STORAGE_OPEN); } catch {}
+      this.panelOpen = savedOpen === null ? true : savedOpen === 'true';
+
+      // Audio & TTS state
+      this.ctx = null;
+      this.radioBus = null;
+      this.manifest = {};
+      this.audioBuffers = new Map();
+      this.liveQueue = [];
+      this.livePlaying = null;
+      this.currentChatter = null;
+      this.globalGap = 0;
+      this.ambientTimer = 6;
+      this.simTime = 0;
+
+      // Status from /api/comms/status
+      this.status = {
+        llmReady: false,
+        ttsReady: false,
+        pregenReady: false,
+        model: '',
+      };
+
+      // Battlefield observer state
+      this.lastFrame = null;
+      this.prevTick = -1;
+      this.prevCatapults = new Map();
+      this.prevGameOver = false;
+      this.tankCooldown = new Map();
+      this.bags = new Map();
+      this.lastText = '';
+      this.recentEvents = [];
+      this.chatHistory = [];
+      this.lockedTarget = '';
+      this.sending = false;
+      this.knownTankKey = '';
+      this.spatialFn = null;
+
+      // UI
+      this.btnMode = null;
+      this.btnPanel = null;
+      this.bubbles = [];
+      this.layer = document.createElement('div');
+      this.layer.className = 'slingo-talk-layer';
+      document.body.appendChild(this.layer);
+
+      this._buildRadioPanel();
+      this._fetchStatus();
+      this._fetchManifest();
+    }
+
+    // ---------- Setup & Status ----------
+
+    _fetchStatus() {
+      fetch('/api/comms/status')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((s) => {
+          if (!s) return;
+          this.status.llmReady = !!(s.llm && s.llm.ready);
+          this.status.ttsReady = !!(s.tts && s.tts.ready);
+          this.status.pregenReady = !!(s.tts && s.tts.pregenReady);
+          this.status.model = (s.llm && s.llm.model) || '';
+          this._renderStatusDots();
+        })
+        .catch(() => {});
+    }
+
+    _fetchManifest() {
+      fetch('/voices/manifest.json')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((m) => {
+          if (m && m.voices) this.manifest = m.voices;
+        })
+        .catch(() => {});
+    }
+
+    _ensureAudio() {
+      if (this.ctx && this.radioBus) {
+        if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        return this.ctx;
+      }
+      if (this.sfx && this.sfx.ctx) {
+        this.ctx = this.sfx.ctx;
+      } else {
+        const AC = global.AudioContext || global.webkitAudioContext;
+        if (!AC) return null;
+        this.ctx = new AC();
+      }
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+
+      // Subtle tactical-radio filter chain: gentle bandpass + compressor so Doubao TTS stays clear
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 260;
+
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 3800;
+
+      const peak = this.ctx.createBiquadFilter();
+      peak.type = 'peaking';
+      peak.frequency.value = 1650;
+      peak.Q.value = 0.9;
+      peak.gain.value = 3.2;
+
+      const gain = this.ctx.createGain();
+      gain.gain.value = 1.1;
+
+      hp.connect(lp);
+      lp.connect(peak);
+      peak.connect(gain);
+      gain.connect(this.ctx.destination);
+
+      this.radioBus = hp;
+      return this.ctx;
+    }
+
+    _playRadioClick(pitch = 920) {
+      if (this.mode !== 'voice') return;
+      const ctx = this._ensureAudio();
+      if (!ctx || ctx.state !== 'running') return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(pitch, now);
+      osc.frequency.exponentialRampToValueAtTime(pitch * 1.18, now + 0.045);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.045, now + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.065);
+      osc.connect(g);
+      g.connect(this.radioBus);
+      osc.start(now);
+      osc.stop(now + 0.07);
+    }
+
+    // ---------- Radio Panel UI ----------
+
+    _buildRadioPanel() {
+      const panel = document.createElement('div');
+      panel.className = 'slingo-radio-panel' + (this.panelOpen ? '' : ' collapsed');
+      panel.innerHTML = `
+        <div class="srp-header">
+          <div class="srp-title">
+            <span>📻 战场加密电台</span>
+            <span class="srp-dots">
+              <span class="srp-dot" data-dot="llm" title="DeepSeek 实时对话状态"><i></i>LLM</span>
+              <span class="srp-dot" data-dot="tts" title="豆包实时语音状态"><i></i>TTS</span>
+            </span>
+          </div>
+          <button class="srp-close" type="button" title="收起电台面板">收起</button>
+        </div>
+        <div class="srp-target-bar">
+          <span class="srp-target-label">频道:</span>
+          <select class="srp-target-select" title="选择锁定敌方单聊，或全频道开放喊话">
+            <option value="">📡 全频道广播（谁爱回谁回）</option>
+          </select>
+          <button class="srp-unlock hidden" type="button" title="解除锁定，回到全频道广播">解锁</button>
+        </div>
+        <div class="srp-log"></div>
+        <div class="srp-input-row">
+          <input class="srp-input" type="text" maxlength="160" placeholder="全频道喊话，或锁定敌方单聊… (Enter发送)" />
+          <button class="srp-mic" type="button" title="语音输入（浏览器语音识别）">🎙</button>
+          <button class="srp-btn" type="button">发送</button>
+        </div>
+      `;
+      document.body.appendChild(panel);
+
+      this.panel = panel;
+      this.dotLLM = panel.querySelector('[data-dot="llm"]');
+      this.dotTTS = panel.querySelector('[data-dot="tts"]');
+      this.selTarget = panel.querySelector('.srp-target-select');
+      this.btnUnlock = panel.querySelector('.srp-unlock');
+      this.logEl = panel.querySelector('.srp-log');
+      this.inputEl = panel.querySelector('.srp-input');
+      this.btnMic = panel.querySelector('.srp-mic');
+      this.btnSend = panel.querySelector('.srp-btn');
+
+      panel.querySelector('.srp-close').addEventListener('click', () => this.togglePanel(false));
+
+      this.selTarget.addEventListener('change', () => {
+        this.setLockedTarget(this.selTarget.value, { notify: true });
+      });
+      this.btnUnlock.addEventListener('click', () => {
+        this.setLockedTarget('', { notify: true });
+      });
+
+      this.btnSend.addEventListener('click', () => this._submitInput());
+
+      // Prevent typing in the radio box from driving the camera or tank
+      const stopKey = (e) => {
+        e.stopPropagation();
+        if (e.type === 'keydown') {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            this._submitInput();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            this.inputEl.blur();
+          }
+        }
+      };
+      this.inputEl.addEventListener('keydown', stopKey);
+      this.inputEl.addEventListener('keyup', stopKey);
+      this.inputEl.addEventListener('keypress', stopKey);
+
+      this._setupSpeechRecognition();
+      this._appendSystem('已接入加密无线电。未锁定时为全频道广播，锁定某台敌车即可单聊。');
+    }
+
+    _setupSpeechRecognition() {
+      const SR = global.SpeechRecognition || global.webkitSpeechRecognition;
+      if (!SR) {
+        this.btnMic.style.display = 'none';
+        return;
+      }
+      let rec = null;
+      let listening = false;
+      this.btnMic.addEventListener('click', () => {
+        if (listening && rec) {
+          rec.stop();
+          return;
+        }
+        rec = new SR();
+        rec.lang = 'zh-CN';
+        rec.interimResults = false;
+        rec.maxAlternatives = 1;
+        listening = true;
+        this.btnMic.classList.add('listening');
+        rec.onresult = (ev) => {
+          const text = ev.results?.[0]?.[0]?.transcript?.trim();
+          if (text) {
+            this.inputEl.value = text;
+            this._submitInput();
+          }
+        };
+        rec.onerror = () => {
+          listening = false;
+          this.btnMic.classList.remove('listening');
+        };
+        rec.onend = () => {
+          listening = false;
+          this.btnMic.classList.remove('listening');
+        };
+        try { rec.start(); } catch {
+          listening = false;
+          this.btnMic.classList.remove('listening');
+        }
+      });
+    }
+
+    _renderStatusDots() {
+      if (this.dotLLM) {
+        this.dotLLM.className = 'srp-dot ' + (this.status.llmReady ? 'ok' : 'warn');
+        this.dotLLM.title = this.status.llmReady
+          ? `DeepSeek 已就绪 (${this.status.model})`
+          : '未配置 DeepSeek Key（配置 comms.config.json 开启实时对话）';
+      }
+      if (this.dotTTS) {
+        this.dotTTS.className = 'srp-dot ' + (this.status.ttsReady ? 'ok' : 'warn');
+        this.dotTTS.title = this.status.ttsReady
+          ? '豆包实时语音已就绪'
+          : '未配置豆包 TTS Key（当前仅显示气泡字幕）';
+      }
+    }
+
+    bindUI(btnMode, btnPanel) {
+      this.btnMode = btnMode || null;
+      this.btnPanel = btnPanel || null;
+      if (this.btnMode) {
+        this.btnMode.addEventListener('click', () => this.cycleMode());
+      }
+      if (this.btnPanel) {
+        this.btnPanel.addEventListener('click', () => this.togglePanel());
+      }
+      this._syncButtons();
+    }
+
+    _syncButtons() {
+      if (this.btnMode) {
+        this.btnMode.textContent = MODE_LABELS[this.mode] || MODE_LABELS.voice;
+        this.btnMode.classList.toggle('muted', this.mode === 'off');
+      }
+      if (this.btnPanel) {
+        this.btnPanel.classList.toggle('active', this.panelOpen);
+      }
+    }
+
+    cycleMode() {
+      const idx = (MODES.indexOf(this.mode) + 1) % MODES.length;
+      this.mode = MODES[idx];
+      try { localStorage.setItem(STORAGE_MODE, this.mode); } catch {}
+      if (this.mode === 'off') {
+        this.stopAllAudio();
+        this.clearBubbles();
+      } else if (this.mode === 'text') {
+        this.stopAllAudio();
+      }
+      this._syncButtons();
+    }
+
+    togglePanel(force) {
+      this.panelOpen = typeof force === 'boolean' ? force : !this.panelOpen;
+      try { localStorage.setItem(STORAGE_OPEN, String(this.panelOpen)); } catch {}
+      this.panel.classList.toggle('collapsed', !this.panelOpen);
+      this._syncButtons();
+    }
+
+    focusInput() {
+      if (!this.panelOpen) this.togglePanel(true);
+      this.inputEl.focus();
+    }
+
+    setLockedTarget(tankName, opts = {}) {
+      const clean = String(tankName || '').trim();
+      if (clean && clean === this.getPlayerName()) return; // never lock onto own human tank
+      if (this.lockedTarget === clean && !opts.force) return;
+      this.lockedTarget = clean;
+      if (this.selTarget) {
+        // Ensure option exists
+        if (clean && !Array.from(this.selTarget.options).some((o) => o.value === clean)) {
+          const opt = document.createElement('option');
+          opt.value = clean;
+          opt.textContent = `🎯 锁定: ${clean}`;
+          this.selTarget.appendChild(opt);
+        }
+        this.selTarget.value = clean;
+        this.selTarget.classList.toggle('locked', !!clean);
+      }
+      if (this.btnUnlock) {
+        this.btnUnlock.classList.toggle('hidden', !clean);
+      }
+      if (this.inputEl) {
+        this.inputEl.placeholder = clean
+          ? `向 ${clean} 单独喊话… (Enter发送)`
+          : '全频道喊话，或锁定敌方单聊… (Enter发送)';
+      }
+      if (opts.notify && this.onLockChange) {
+        this.onLockChange(clean);
+      }
+    }
+
+    _syncTargetOptions(frame) {
+      if (!frame || !frame.catapults || !this.selTarget) return;
+      const aiTanks = frame.catapults.filter((c) => c.controller !== 'human');
+      const key = aiTanks.map((c) => `${c.name}:${c.alive ? 1 : 0}`).join('|');
+      if (key === this.knownTankKey) return;
+      this.knownTankKey = key;
+
+      const cur = this.lockedTarget;
+      this.selTarget.innerHTML = '<option value="">📡 全频道广播（谁爱回谁回）</option>';
+      for (const c of aiTanks) {
+        const arch = this.detectArchetype(c.name, c.controller);
+        const meta = this.voices[arch] || { label: arch };
+        const opt = document.createElement('option');
+        opt.value = c.name;
+        opt.textContent = `🎯 ${c.name} · ${meta.label}${c.alive ? '' : ' (残骸)'}`;
+        this.selTarget.appendChild(opt);
+      }
+      if (cur && aiTanks.some((c) => c.name === cur)) {
+        this.selTarget.value = cur;
+      } else if (cur) {
+        this.setLockedTarget('', { notify: false });
+      }
+    }
+
+    _appendSystem(text, isErr = false) {
+      const div = document.createElement('div');
+      div.className = 'srp-msg ' + (isErr ? 'err' : 'sys');
+      div.textContent = text;
+      this.logEl.appendChild(div);
+      this._trimLog();
+    }
+
+    _appendChat(speaker, text, opts = {}) {
+      const div = document.createElement('div');
+      div.className = 'srp-msg' + (opts.isPlayer ? ' player' : '');
+      const sp = document.createElement('span');
+      sp.className = 'srp-speaker';
+      if (opts.color) sp.style.color = opts.color;
+      sp.textContent = opts.label || speaker;
+      if (!opts.isPlayer && speaker) {
+        sp.title = `点击锁定 ${speaker} 单聊`;
+        sp.addEventListener('click', () => this.setLockedTarget(speaker, { notify: true }));
+      }
+      const txt = document.createElement('span');
+      txt.textContent = text;
+      div.appendChild(sp);
+      div.appendChild(txt);
+      this.logEl.appendChild(div);
+      this._trimLog();
+    }
+
+    _trimLog() {
+      while (this.logEl.children.length > 40) {
+        this.logEl.firstChild.remove();
+      }
+      this.logEl.scrollTop = this.logEl.scrollHeight;
+    }
+
+    // ---------- Interactive DeepSeek Chat ----------
+
+    async _submitInput() {
+      const msg = this.inputEl.value.trim();
+      if (!msg || this.sending) return;
+      this.inputEl.value = '';
+      this._ensureAudio();
+
+      const myName = this.getPlayerName();
+      const targetLabel = this.lockedTarget ? `→ ${this.lockedTarget}` : '→ 全频道';
+      this._appendChat('player', msg, { isPlayer: true, label: `[我 ${targetLabel}]` });
+      this.chatHistory.push({ speaker: 'player', text: msg });
+      if (this.chatHistory.length > 16) this.chatHistory.shift();
+
+      if (!this.lastFrame || !this.lastFrame.catapults || !this.lastFrame.catapults.length) {
+        this._appendSystem('当前战场上还没有战车，请先开始一场对局。', true);
+        return;
+      }
+
+      this.sending = true;
+      this.btnSend.disabled = true;
+      this._playRadioClick(1080);
+
+      try {
+        const frame = this.lastFrame;
+        const tanks = frame.catapults.map((c) => {
+          const sp = c.speed || { x: 0, y: 0, z: 0 };
+          return {
+            name: c.name,
+            archetype: this.detectArchetype(c.name, c.controller),
+            controller: c.controller || 'ai',
+            alive: !!c.alive,
+            life: c.life || 0,
+            maxLife: c.max_life || 100,
+            energy: c.energy || 0,
+            maxEnergy: c.capacity_energy || 100,
+            stone: c.stone_count || 0,
+            plumbum: c.plumbum_count || 0,
+            speed: Math.round(Math.hypot(sp.x || 0, sp.y || 0)),
+          };
+        });
+        const wind = frame.wind || { x: 0, y: 0, z: 0 };
+        const windSpeed = Math.hypot(wind.x || 0, wind.y || 0, wind.z || 0);
+
+        const res = await fetch('/api/comms/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message: msg,
+            target: this.lockedTarget,
+            senderName: myName,
+            senderIsTank: !!myName,
+            windSpeed: Number(windSpeed.toFixed(1)),
+            tick: frame.tick || 0,
+            gameOver: !!frame.game_over,
+            winner: frame.winner || '',
+            tanks,
+            recentEvents: this.recentEvents.slice(-8),
+            history: this.chatHistory.slice(-8),
+          }),
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          this._appendSystem(data.error || `电台请求失败 (${res.status})`, true);
+          return;
+        }
+
+        const replies = Array.isArray(data.replies) ? data.replies : [];
+        if (!replies.length) {
+          this._appendSystem('频道一阵静电沙沙声，没人接茬……');
+          return;
+        }
+
+        // Interrupt any autonomous pre-gen chatter so live replies take center stage
+        this._stopChatterAudio();
+
+        for (const rep of replies) {
+          const tankName = rep.tank;
+          const text = String(rep.text || '').trim();
+          if (!tankName || !text) continue;
+          const cat = frame.catapults.find((c) => c.name === tankName);
+          const arch = this.detectArchetype(tankName, cat?.controller);
+          const meta = this.voices[arch] || { label: arch, color: '#38bdf8', pitch: 1.0 };
+
+          this._appendChat(tankName, text, {
+            color: meta.color,
+            label: `[${tankName}]`,
+          });
+          this.chatHistory.push({ speaker: tankName, text });
+          if (this.chatHistory.length > 16) this.chatHistory.shift();
+
+          // Show bubble immediately (live replies also enqueue sequential Doubao TTS)
+          this._showBubble({
+            tankName,
+            arch,
+            label: tankName,
+            color: meta.color,
+            text,
+            pos: cat ? { ...cat.pos } : { x: 0, y: 0, z: 0 },
+            live: true,
+            duration: Math.max(3.6, text.length * 0.24 + 1.6),
+          });
+
+          if (this.mode === 'voice' && this.status.ttsReady) {
+            this._enqueueLiveTTS({ tankName, arch, text, meta });
+          } else if (this.mode === 'voice') {
+            this._playRadioClick(760);
+          }
+        }
+      } catch (e) {
+        this._appendSystem(`电台连接异常: ${e.message || e}`, true);
+      } finally {
+        this.sending = false;
+        this.btnSend.disabled = false;
+      }
+    }
+
+    _enqueueLiveTTS(item) {
+      const audioPromise = fetch('/api/comms/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: item.text,
+          archetype: item.arch,
+          speaker: item.meta.speaker || '',
+          speechRate: item.meta.speechRate,
+        }),
+      })
+        .then((r) => (r.ok ? r.arrayBuffer() : null))
+        .then((buf) => {
+          if (!buf) return null;
+          const ctx = this._ensureAudio();
+          return ctx ? ctx.decodeAudioData(buf) : null;
+        })
+        .catch(() => null);
+
+      this.liveQueue.push({ ...item, audioPromise });
+      this._pumpLiveQueue();
+    }
+
+    async _pumpLiveQueue() {
+      if (this.livePlaying || !this.liveQueue.length) return;
+      const item = this.liveQueue.shift();
+      this.livePlaying = item;
+      const buf = await item.audioPromise;
+      if (this.livePlaying !== item) return;
+      if (!buf || this.mode !== 'voice') {
+        this.livePlaying = null;
+        this._pumpLiveQueue();
+        return;
+      }
+      const ctx = this._ensureAudio();
+      if (!ctx) {
+        this.livePlaying = null;
+        this._pumpLiveQueue();
+        return;
+      }
+      this._playRadioClick(980);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const gain = ctx.createGain();
+      const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+      src.connect(gain);
+      (pan ? gain.connect(pan) : gain).connect(this.radioBus);
+
+      item.audio = { src, gain, pan };
+      this._spatializeNode(item.tankName, gain, pan, true);
+
+      // Keep matching bubble alive for the full duration of the spoken audio
+      const matchBubble = this.bubbles.find((b) => b.tankName === item.tankName && b.text === item.text);
+      if (matchBubble) {
+        matchBubble.until = Math.max(matchBubble.until, this.simTime + buf.duration + 0.6);
+      }
+
+      src.onended = () => {
+        if (this.livePlaying === item) {
+          this.livePlaying = null;
+          this._playRadioClick(680);
+          this._pumpLiveQueue();
+        }
+      };
+      src.start();
+    }
+
+    // ---------- Autonomous Event Observer (Pre-generated / Lean Chatter) ----------
+
+    resetState() {
+      this.prevTick = -1;
+      this.prevCatapults.clear();
+      this.prevGameOver = false;
+      this.tankCooldown.clear();
+      this.recentEvents.length = 0;
+      this.chatHistory.length = 0;
+      this.knownTankKey = '';
+      this.stopAllAudio();
+      this.clearBubbles();
+    }
+
+    processFrame(frame, opts = {}) {
+      if (!frame) return;
+      this.lastFrame = frame;
+      if (typeof opts.spatialFn === 'function') this.spatialFn = opts.spatialFn;
+      this._syncTargetOptions(frame);
+
+      if (frame.tick < this.prevTick || this.prevTick < 0) {
+        this.prevCatapults.clear();
+        this.prevGameOver = false;
+        this.prevTick = frame.tick;
+        this._snapshotPrev(frame);
+        return;
+      }
+      this.prevTick = frame.tick;
+
+      const playing = opts.playing !== false;
+      const speed = opts.speed || 1;
+      const byName = new Map();
+      for (const c of frame.catapults || []) byName.set(c.name, c);
+
+      // Record battle events for DeepSeek context & trigger lean autonomous chatter
+      for (const ev of frame.events || []) {
+        this._recordEventSummary(ev);
+        if (!playing || speed > 2.5 || this.mode === 'off') continue;
+
+        if (ev.type === 'destroy' && ev.target) {
+          const victim = byName.get(ev.target);
+          if (victim && victim.controller !== 'human') {
+            this.sayEvent(victim, 'death', 0.92);
+          }
+          // Survivor loves commenting when someone else dies
+          const surv = (frame.catapults || []).find(
+            (c) => c.alive && c.name !== ev.target && c.controller !== 'human' && this.detectArchetype(c.name, c.controller) === 'survivor'
+          );
+          if (surv) this.sayEvent(surv, 'buddyDeath', 0.45);
+        } else if (ev.type === 'lava_damage' && ev.target) {
+          const victim = byName.get(ev.target);
+          if (victim && victim.alive && victim.controller !== 'human') {
+            this.sayEvent(victim, 'lava', 0.65);
+          }
+        } else if (ev.type === 'shatter') {
+          const ic = this._nearestAI(frame, ev.pos, 'interceptor', 140);
+          if (ic) this.sayEvent(ic, 'intercept', 0.75);
+        } else if (ev.type === 'bounce') {
+          const ic = this._nearestAI(frame, ev.pos, 'interceptor', 140);
+          if (ic) this.sayEvent(ic, 'bounce', 0.65);
+        } else if (ev.type === 'pickup_energy' && ev.actor) {
+          const actor = byName.get(ev.actor);
+          if (actor && actor.controller !== 'human') {
+            this.sayEvent(actor, 'energy', 0.65);
+          }
+        } else if (ev.type === 'hit' && ev.target) {
+          const victim = byName.get(ev.target);
+          if (victim && victim.alive && victim.controller !== 'human') {
+            if (victim.max_life > 0 && victim.life / victim.max_life < 0.3) {
+              this.sayEvent(victim, 'lowhp', 0.7);
+            } else {
+              this.sayEvent(victim, 'hurt', 0.38);
+            }
+          }
+        } else if (ev.type === 'fire' && ev.actor) {
+          const actor = byName.get(ev.actor);
+          if (actor && actor.controller !== 'human') {
+            this.sayEvent(actor, 'fire', 0.14);
+          }
+        }
+      }
+
+      // Derived state transitions (repair, victory)
+      if (playing && speed <= 2.5 && this.mode !== 'off') {
+        for (const c of frame.catapults || []) {
+          if (c.controller === 'human' || !c.alive) continue;
+          const prev = this.prevCatapults.get(c.name);
+          if (prev && c.life > prev.life + 1) {
+            this.sayEvent(c, 'repair', 0.55);
+          }
+        }
+
+        // Near-miss detection for dodger
+        for (const c of frame.catapults || []) {
+          if (!c.alive || c.controller === 'human') continue;
+          if (this.detectArchetype(c.name, c.controller) !== 'dodger') continue;
+          for (const b of frame.balls || []) {
+            if (!b.in_flight) continue;
+            const d = Math.hypot((b.pos.x - c.pos.x), (b.pos.y - c.pos.y));
+            if (d > (c.radius || 3.5) + 1.2 && d < (c.radius || 3.5) + 7.5 && Math.abs((b.pos.z || 0) - (c.pos.z || 0)) < 6) {
+              this.sayEvent(c, 'nearmiss', 0.25);
+              break;
+            }
+          }
+        }
+
+        if (frame.game_over && !this.prevGameOver && frame.winner) {
+          const win = byName.get(frame.winner);
+          if (win && win.controller !== 'human') {
+            this.sayEvent(win, 'victory', 1.0);
+          }
+        }
+      }
+
+      this._snapshotPrev(frame);
+    }
+
+    _snapshotPrev(frame) {
+      this.prevGameOver = !!frame.game_over;
+      this.prevCatapults.clear();
+      for (const c of frame.catapults || []) {
+        this.prevCatapults.set(c.name, { alive: c.alive, life: c.life, energy: c.energy });
+      }
+    }
+
+    _recordEventSummary(ev) {
+      let s = '';
+      if (ev.type === 'destroy' && ev.target) {
+        s = ev.detail === 'lava' ? `${ev.target} 掉进岩浆阵亡` : `${ev.target} 被击毁阵亡`;
+      } else if (ev.type === 'hit' && ev.target) {
+        s = `${ev.target} 被${ev.detail === 'plumbum' ? '铅弹' : '石弹'}命中（伤${ev.damage || 0}）`;
+      } else if (ev.type === 'shatter') {
+        s = `空中炮弹拦截碎裂（${ev.detail || '石弹'}）`;
+      } else if (ev.type === 'bounce') {
+        s = '两颗铅弹在空中猛烈弹飞';
+      } else if (ev.type === 'pickup_energy' && ev.actor) {
+        s = `${ev.actor} 抢到了能量包`;
+      } else if (ev.type === 'lava_damage' && ev.target) {
+        s = `${ev.target} 踩进岩浆烫伤`;
+      }
+      if (!s) return;
+      this.recentEvents.push(s);
+      if (this.recentEvents.length > 16) this.recentEvents.shift();
+    }
+
+    _nearestAI(frame, pos, archetype, maxDist) {
+      let best = null;
+      let bestD = maxDist;
+      for (const c of frame.catapults || []) {
+        if (!c.alive || c.controller === 'human') continue;
+        if (archetype && this.detectArchetype(c.name, c.controller) !== archetype) continue;
+        const d = Math.hypot((c.pos.x - pos.x), (c.pos.y - pos.y));
+        if (d < bestD) {
+          bestD = d;
+          best = c;
+        }
+      }
+      return best;
+    }
+
+    sayEvent(cat, event, chance = 1) {
+      if (this.mode === 'off' || !cat) return false;
+      if (this.livePlaying || this.liveQueue.length) return false; // Live DeepSeek dialogue has top priority
+      const arch = this.detectArchetype(cat.name, cat.controller);
+      const prio = PRIORITY[event] ?? 1;
+      if (Math.random() > chance) return false;
+
+      const now = this.simTime;
+      const cd = this.tankCooldown.get(cat.name) || 0;
+      if (prio < 3 && cd > now) return false;
+
+      if (this.currentChatter) {
+        if (prio <= this.currentChatter.prio) return false;
+        this._stopChatterAudio();
+      } else if (prio < 2 && this.globalGap > 0) {
+        return false;
+      }
+
+      const text = this._pickLine(arch, event);
+      if (!text) return false;
+
+      const meta = this.voices[arch] || { label: arch, color: '#94a3b8', pitch: 1.0 };
+      this.tankCooldown.set(cat.name, now + 8.5);
+      const duration = Math.max(2.0, text.length * 0.22 + 0.9);
+      const bubble = this._showBubble({
+        tankName: cat.name,
+        arch,
+        label: cat.name,
+        color: meta.color,
+        text,
+        pos: { ...cat.pos },
+        live: false,
+        duration,
+      });
+
+      const u = {
+        tankName: cat.name,
+        arch,
+        text,
+        prio,
+        until: now + duration,
+        bubble,
+        audio: null,
+      };
+      this.currentChatter = u;
+
+      if (this.mode === 'voice') {
+        this._playPregenClip(u, meta);
+      }
+      return true;
+    }
+
+    _pickLine(arch, event) {
+      const list = this.lines[arch]?.[event];
+      if (!list || !list.length) return null;
+      const key = `${arch}|${event}`;
+      let bag = this.bags.get(key);
+      if (!bag || !bag.length) {
+        bag = list.slice().sort(() => Math.random() - 0.5);
+        if (bag.length > 1 && bag[bag.length - 1] === this.lastText) {
+          bag.unshift(bag.pop());
+        }
+        this.bags.set(key, bag);
+      }
+      const line = bag.pop();
+      this.lastText = line;
+      return line;
+    }
+
+    _playPregenClip(u, meta) {
+      const file = this.manifest[u.arch]?.[u.text];
+      if (!file) {
+        // No pre-generated MP3 yet: play subtle radio click so bubble feels alive without burning TTS quota
+        this._playRadioClick(820);
+        return;
+      }
+      const ctx = this._ensureAudio();
+      if (!ctx) return;
+
+      if (!this.audioBuffers.has(file)) {
+        const p = fetch('/voices/' + encodeURIComponent(file))
+          .then((r) => (r.ok ? r.arrayBuffer() : null))
+          .then((ab) => (ab ? ctx.decodeAudioData(ab) : null))
+          .catch(() => null);
+        this.audioBuffers.set(file, p);
+      }
+      const asked = this.simTime;
+      this.audioBuffers.get(file).then((buf) => {
+        if (!buf || this.currentChatter !== u || this.mode !== 'voice' || this.simTime - asked > 1.2) return;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const rate = meta.pitch || 1.0;
+        src.playbackRate.value = rate;
+        const gain = ctx.createGain();
+        const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+        src.connect(gain);
+        (pan ? gain.connect(pan) : gain).connect(this.radioBus);
+        u.audio = { src, gain, pan };
+        this._spatializeNode(u.tankName, gain, pan, false);
+        src.start();
+        const endT = this.simTime + buf.duration / rate + 0.4;
+        u.until = Math.max(u.until, endT);
+        if (u.bubble) u.bubble.until = Math.max(u.bubble.until, endT);
+        src.onended = () => {
+          if (u.audio && u.audio.src === src) u.audio = null;
+        };
+      });
+    }
+
+    _spatializeNode(tankName, gainNode, panNode, isLive) {
+      if (!gainNode) return;
+      const cat = this.lastFrame?.catapults?.find((c) => c.name === tankName);
+      if (cat && typeof this.spatialFn === 'function') {
+        const sp = this.spatialFn(cat.pos);
+        if (sp) {
+          const minGain = isLive ? 0.55 : 0.22;
+          gainNode.gain.value = clamp(Math.max(minGain, sp.gain), 0.15, 1.0);
+          if (panNode && Number.isFinite(sp.pan)) {
+            panNode.pan.value = clamp(sp.pan * (isLive ? 0.55 : 0.85), -0.85, 0.85);
+          }
+          return;
+        }
+      }
+      gainNode.gain.value = isLive ? 0.95 : 0.72;
+      if (panNode) panNode.pan.value = 0;
+    }
+
+    _stopChatterAudio() {
+      const a = this.currentChatter?.audio;
+      if (a) {
+        try { a.src.stop(); } catch {}
+        this.currentChatter.audio = null;
+      }
+      if (this.currentChatter?.bubble) {
+        this.currentChatter.bubble.fade = this.currentChatter.bubble.fade || 0.25;
+      }
+      this.currentChatter = null;
+    }
+
+    stopAllAudio() {
+      this._stopChatterAudio();
+      this.liveQueue.length = 0;
+      if (this.livePlaying?.audio) {
+        try { this.livePlaying.audio.src.stop(); } catch {}
+      }
+      this.livePlaying = null;
+    }
+
+    // ---------- Speech Bubbles & Per-Frame Update ----------
+
+    _showBubble(spec) {
+      const el = document.createElement('div');
+      el.className = 'slingo-talk-bubble' + (spec.live ? ' live' : '');
+      const badge = spec.live ? '<span class="stb-badge">LIVE</span>' : '';
+      el.innerHTML = `<div class="stb-head"><span style="color:${spec.color}">${escapeHtml(spec.label)}</span>${badge}</div><span class="stb-text">${escapeHtml(spec.text)}</span>`;
+      this.layer.appendChild(el);
+
+      // Replace older bubble from the same tank
+      for (const o of this.bubbles) {
+        if (o.tankName === spec.tankName) o.fade = Math.min(o.fade || 0.2, 0.2);
+      }
+
+      const b = {
+        el,
+        tankName: spec.tankName,
+        text: spec.text,
+        pos: spec.pos,
+        until: this.simTime + spec.duration,
+        fade: 0,
+      };
+      this.bubbles.push(b);
+      return b;
+    }
+
+    clearBubbles() {
+      for (const b of this.bubbles) b.el.remove();
+      this.bubbles.length = 0;
+    }
+
+    update(dt, projectFn) {
+      const safeDt = Math.min(Math.max(dt || 0, 0), 0.1);
+      this.simTime += safeDt;
+
+      // Update active autonomous chatter
+      if (this.currentChatter) {
+        const u = this.currentChatter;
+        if (u.audio) this._spatializeNode(u.tankName, u.audio.gain, u.audio.pan, false);
+        if (this.simTime > u.until && !u.audio) {
+          if (u.bubble) u.bubble.fade = u.bubble.fade || 0.35;
+          this.currentChatter = null;
+          this.globalGap = 2.8 + Math.random() * 2.5;
+        }
+      } else if (this.globalGap > 0) {
+        this.globalGap -= safeDt;
+      }
+
+      // Update spatialization for active live TTS
+      if (this.livePlaying && this.livePlaying.audio) {
+        this._spatializeNode(this.livePlaying.tankName, this.livePlaying.audio.gain, this.livePlaying.audio.pan, true);
+      }
+
+      // Occasional ambient taunt if battle is quiet
+      if (this.mode !== 'off' && this.lastFrame && !this.lastFrame.game_over && !this.livePlaying && !this.currentChatter) {
+        this.ambientTimer -= safeDt;
+        if (this.ambientTimer <= 0) {
+          this.ambientTimer = 11 + Math.random() * 9;
+          const aliveAI = (this.lastFrame.catapults || []).filter((c) => c.alive && c.controller !== 'human');
+          if (aliveAI.length) {
+            const pick = aliveAI[(Math.random() * aliveAI.length) | 0];
+            this.sayEvent(pick, 'taunt', 0.55);
+          }
+        }
+      }
+
+      // Position and fade bubbles
+      const byName = new Map();
+      for (const c of this.lastFrame?.catapults || []) byName.set(c.name, c);
+
+      for (let i = this.bubbles.length - 1; i >= 0; i--) {
+        const b = this.bubbles[i];
+        const liveCat = byName.get(b.tankName);
+        if (liveCat && liveCat.pos) b.pos = liveCat.pos;
+
+        if (this.simTime > b.until && !b.fade) {
+          b.fade = 0.35;
+        }
+        if (b.fade > 0) {
+          b.fade -= safeDt;
+          b.el.style.opacity = clamp(b.fade / 0.35, 0, 1).toFixed(2);
+          if (b.fade <= 0) {
+            b.el.remove();
+            this.bubbles.splice(i, 1);
+            continue;
+          }
+        }
+
+        if (typeof projectFn === 'function' && b.pos) {
+          const p = projectFn(b.pos);
+          if (p) {
+            let x = p.x;
+            let y = p.y;
+            const behind = !!p.behind;
+            if (behind) {
+              x = global.innerWidth - x;
+              y = global.innerHeight * 0.72;
+            }
+            const padX = Math.min(150, global.innerWidth * 0.25);
+            const topY = 74;
+            const botY = global.innerHeight - 110;
+            const off = behind || x < padX || x > global.innerWidth - padX || y < topY || y > botY;
+            x = clamp(x, padX, global.innerWidth - padX);
+            y = clamp(y, topY, botY);
+            b.el.classList.toggle('offscreen', off);
+            b.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+          }
+        }
+      }
+    }
+  }
+
+  global.SlingoChatter = SlingoChatter;
+})(window);
