@@ -25,24 +25,34 @@ type TankBrief struct {
 	Speed      int    `json:"speed"`
 }
 
+type BunkerBrief struct {
+	Name         string `json:"name"`
+	Destroyed    bool   `json:"destroyed"`
+	CoreHP       int    `json:"coreHP"`
+	CoreMaxHP    int    `json:"coreMaxHP"`
+	TurretsAlive int    `json:"turretsAlive"`
+	TurretsTotal int    `json:"turretsTotal"`
+}
+
 type ChatTurn struct {
 	Speaker string `json:"speaker"`
 	Text    string `json:"text"`
 }
 
 type ChatRequest struct {
-	Message      string      `json:"message"`
-	Target       string      `json:"target"` // empty => open broadcast to all alive AI tanks
-	Lang         string      `json:"lang,omitempty"` // "en" or "zh"
-	SenderName   string      `json:"senderName,omitempty"`
-	SenderIsTank bool        `json:"senderIsTank,omitempty"`
-	WindSpeed    float64     `json:"windSpeed,omitempty"`
-	Tick         int         `json:"tick,omitempty"`
-	GameOver     bool        `json:"gameOver,omitempty"`
-	Winner       string      `json:"winner,omitempty"`
-	Tanks        []TankBrief `json:"tanks"`
-	RecentEvents []string    `json:"recentEvents,omitempty"`
-	History      []ChatTurn  `json:"history,omitempty"`
+	Message      string        `json:"message"`
+	Target       string        `json:"target"` // empty => open broadcast to all alive AI tanks
+	Lang         string        `json:"lang,omitempty"` // "en" or "zh"
+	SenderName   string        `json:"senderName,omitempty"`
+	SenderIsTank bool          `json:"senderIsTank,omitempty"`
+	WindSpeed    float64       `json:"windSpeed,omitempty"`
+	Tick         int           `json:"tick,omitempty"`
+	GameOver     bool          `json:"gameOver,omitempty"`
+	Winner       string        `json:"winner,omitempty"`
+	Tanks        []TankBrief   `json:"tanks"`
+	Bunkers      []BunkerBrief `json:"bunkers,omitempty"`
+	RecentEvents []string      `json:"recentEvents,omitempty"`
+	History      []ChatTurn    `json:"history,omitempty"`
 }
 
 type ChatReply struct {
@@ -63,6 +73,7 @@ var archetypePersona = map[string]string{
 	"survivor":    "阴险老六/决赛圈哲学家，表面佛系看戏，实则算计一切，最爱等别人互殴再收割。",
 	"ibot":        "呆萌憨厚的初代基准测试实习生，老实社畜味，常自嘲自己是参照组、按说明书开炮、想早点下班。",
 	"remote":      "神秘外来黑盒AI，语气冰冷带一点降维打击的科幻感，偶尔冒出协议/延迟梗。",
+	"bunker":      "沉稳威严的军事要塞自动广播系统，用简短清晰的军事警报与防卫播报口吻警告入侵者、通报炮塔与核心状态。",
 }
 
 func personaFor(archetype string) string {
@@ -81,6 +92,7 @@ var archetypePersonaEn = map[string]string{
 	"survivor":    "Cool, sneaky endgame tactician. Prefers watching others fight first, saving energy, and stepping in to clean up weakened rivals.",
 	"ibot":        "Honest, slightly tired baseline test intern. Jokes about following the basic manual, being the benchmark reference bot, and wanting to clock out.",
 	"remote":      "Cool, mysterious external AI node. Speaks with light sci-fi confidence and occasionally jokes about network lag or protocols.",
+	"bunker":      "Steady, authoritative automated fortress PA defense system. Broadcasts clear, concise tactical warnings, turret statuses, and reactor alerts to intruders.",
 }
 
 func personaForEn(archetype string) string {
@@ -119,6 +131,18 @@ func buildSystemPrompt(req ChatRequest) string {
 		}
 		b.WriteString(fmt.Sprintf("- %s (流派:%s%s) [%s] HP:%d/%d 能量:%d/%d 石弹:%d 铅弹:%d 速度:%d | 人设:%s\n",
 			t.Name, t.Archetype, ctrl, status, t.Life, t.MaxLife, t.Energy, t.MaxEnergy, t.Stone, t.Plumbum, t.Speed, personaFor(t.Archetype)))
+	}
+
+	if len(req.Bunkers) > 0 {
+		b.WriteString("\n战场要塞/地堡列表：\n")
+		for _, bk := range req.Bunkers {
+			status := "运行中"
+			if bk.Destroyed {
+				status = "核心已毁(离线)"
+			}
+			b.WriteString(fmt.Sprintf("- %s (流派:bunker) [%s] 核心HP:%d/%d 存活炮塔:%d/%d | 人设:%s\n",
+				bk.Name, status, bk.CoreHP, bk.CoreMaxHP, bk.TurretsAlive, bk.TurretsTotal, personaFor("bunker")))
+		}
 	}
 
 	if len(req.RecentEvents) > 0 {
@@ -170,6 +194,18 @@ func buildSystemPromptEn(req ChatRequest) string {
 		}
 		b.WriteString(fmt.Sprintf("- %s (archetype:%s%s) [%s] HP:%d/%d Energy:%d/%d Stone:%d Lead:%d Speed:%d | Persona: %s\n",
 			t.Name, t.Archetype, ctrl, status, t.Life, t.MaxLife, t.Energy, t.MaxEnergy, t.Stone, t.Plumbum, t.Speed, personaForEn(t.Archetype)))
+	}
+
+	if len(req.Bunkers) > 0 {
+		b.WriteString("\nFortified bunkers on the battlefield:\n")
+		for _, bk := range req.Bunkers {
+			status := "ACTIVE"
+			if bk.Destroyed {
+				status = "OFFLINE (core destroyed)"
+			}
+			b.WriteString(fmt.Sprintf("- %s (archetype:bunker) [%s] CoreHP:%d/%d Turrets:%d/%d | Persona: %s\n",
+				bk.Name, status, bk.CoreHP, bk.CoreMaxHP, bk.TurretsAlive, bk.TurretsTotal, personaForEn("bunker")))
+		}
 	}
 
 	if len(req.RecentEvents) > 0 {
@@ -318,7 +354,7 @@ func parseReplies(content string, req ChatRequest) ChatResponse {
 		}
 	}
 
-	validTanks := make(map[string]bool, len(req.Tanks))
+	validTanks := make(map[string]bool, len(req.Tanks)+len(req.Bunkers))
 	var firstAliveAI, firstAI string
 	for _, t := range req.Tanks {
 		validTanks[t.Name] = true
@@ -330,6 +366,9 @@ func parseReplies(content string, req ChatRequest) ChatResponse {
 				firstAliveAI = t.Name
 			}
 		}
+	}
+	for _, bk := range req.Bunkers {
+		validTanks[bk.Name] = true
 	}
 
 	var out ChatResponse

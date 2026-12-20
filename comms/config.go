@@ -59,6 +59,7 @@ var DefaultVoices = map[string]VoiceOverride{
 	"survivor":    {Speaker: "zh_female_cancan_uranus_bigtts", SpeechRate: intPtr(-12)},
 	"ibot":        {Speaker: "zh_male_m191_uranus_bigtts", SpeechRate: intPtr(-15)},
 	"remote":      {Speaker: "zh_female_vv_uranus_bigtts", SpeechRate: intPtr(-5)},
+	"bunker":      {Speaker: "zh_male_m191_uranus_bigtts", SpeechRate: intPtr(-12)},
 }
 
 // DefaultVoicesEn maps each tank archetype to a verified Doubao TTS 2.0 English/bilingual speaker (clear, comfortable pace).
@@ -71,6 +72,7 @@ var DefaultVoicesEn = map[string]VoiceOverride{
 	"survivor":    {Speaker: "zh_female_cancan_uranus_bigtts", SpeechRate: intPtr(-16)},
 	"ibot":        {Speaker: "zh_male_m191_uranus_bigtts", SpeechRate: intPtr(-18)},
 	"remote":      {Speaker: "zh_female_vv_uranus_bigtts", SpeechRate: intPtr(-12)},
+	"bunker":      {Speaker: "en_male_tim_uranus_bigtts", SpeechRate: intPtr(-14)},
 }
 
 func intPtr(v int) *int { return &v }

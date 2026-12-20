@@ -93,6 +93,17 @@
         "enSpeaker": "zh_female_vv_uranus_bigtts",
         "speechRate": -5,
         "enSpeechRate": -12
+      },
+      "bunker": {
+        "label": "地堡防卫系统",
+        "enLabel": "Citadel PA",
+        "tag": "BUNKER",
+        "color": "#ef4444",
+        "pitch": 0.92,
+        "speaker": "zh_male_m191_uranus_bigtts",
+        "enSpeaker": "en_male_tim_uranus_bigtts",
+        "speechRate": -12,
+        "enSpeechRate": -14
       }
     },
     "lines": {
@@ -466,6 +477,70 @@
           "你们的走位，我已经在后台算完了。",
           "别紧张，我只是连进来跑个分。",
           "信号满格，准备开始表演。"
+        ]
+      },
+      "bunker": {
+        "online": [
+          "地堡防御系统已上线。",
+          "要塞防卫电网启动，请保持安全距离。",
+          "全部炮塔就绪，进入警戒状态。"
+        ],
+        "mortar": [
+          "重型迫击炮发射，注意头顶。",
+          "远程炮击已锁定目标，正在开火。",
+          "高爆弹升空，请撤离落点区域。"
+        ],
+        "fire": [
+          "发现目标，机炮开火。",
+          "外围防线启动压制射击。",
+          "敌方战车进入射程，自动炮塔正在拦截。"
+        ],
+        "intercept": [
+          "侦测到来袭炮弹，正在拦截。",
+          "防空炮塔启动，天空已封锁。"
+        ],
+        "laser": [
+          "内防激光启动！",
+          "近距离威胁锁定，激光炮塔开火。"
+        ],
+        "under_attack": [
+          "装甲受击。",
+          "外墙遭到炮火攻击，结构依然稳固。",
+          "防线受到火力袭击，正在反击。"
+        ],
+        "breach": [
+          "警告，外墙已被击穿！",
+          "大门失守，切换至内部防御模式。",
+          "防线出现缺口，所有剩余炮塔集中护卫核心。"
+        ],
+        "turret_lost": [
+          "一座炮塔已被摧毁。",
+          "防卫武器离线，正在重新分配火力。"
+        ],
+        "intruder": [
+          "红色警报，有敌军闯入地堡内部！",
+          "警告，敌方战车正在逼近反应堆核心。"
+        ],
+        "core_warn": [
+          "核心受损，完整度低于一半！",
+          "警告，中央反应堆正在承受猛烈攻击。"
+        ],
+        "core_critical": [
+          "核心危急！能量电网即将崩溃！",
+          "紧急警报，反应堆即将失守！"
+        ],
+        "kill": [
+          "目标已清除。",
+          "敌方战车已被地堡火力击毁。"
+        ],
+        "bunker_destroyed": [
+          "核心被毁，系统正在关闭。",
+          "能源中断，要塞防卫全面离线。"
+        ],
+        "ambient": [
+          "所有系统运行正常。",
+          "正在扫描战场外围。",
+          "此处为军事禁区，靠近城墙的战车将遭到攻击。"
         ]
       }
     },
@@ -846,14 +921,103 @@
           "Relax, I just connected to run a quick test match.",
           "Full signal, low ping, ready to show what I can do."
         ]
+      },
+      "bunker": {
+        "online": [
+          "Bunker defenses are online.",
+          "Defense grid active. Stay clear.",
+          "Citadel security is online. All turrets are ready.",
+          "Warning. Fortress defense systems are active. Keep your distance."
+        ],
+        "mortar": [
+          "Mortar firing! Watch the sky!",
+          "Heavy shell away.",
+          "Mortar locked on target. Firing heavy round now.",
+          "Long-range bombardment launched. Clear the impact zone immediately."
+        ],
+        "fire": [
+          "Target spotted. Opening fire.",
+          "Autocannon active.",
+          "Hostile tank in range. Firing suppression burst.",
+          "Perimeter guns engaging target. Fall back from the gate."
+        ],
+        "intercept": [
+          "Incoming shell! Intercepting!",
+          "Air defense active.",
+          "Enemy shell detected. Launching point-defense interceptor.",
+          "Airspace is locked down. Incoming artillery will be shot down."
+        ],
+        "laser": [
+          "Laser defense active!",
+          "Inner defense firing!",
+          "Close-range threat detected. Inner laser is engaging.",
+          "You are too close to the reactor. Laser grid is live."
+        ],
+        "under_attack": [
+          "Armor hit!",
+          "We are under attack.",
+          "Outer wall took a hit. Armor is still holding.",
+          "Enemy fire detected on the perimeter. Returning fire now."
+        ],
+        "breach": [
+          "Warning! Wall breached!",
+          "Gate down! Stay alert!",
+          "Alert! Outer defense breached. Switching to inner security.",
+          "Perimeter armor has failed. All remaining turrets, protect the core."
+        ],
+        "turret_lost": [
+          "Turret down!",
+          "Weapon offline.",
+          "Defense turret destroyed. Adjusting firing coverage.",
+          "One weapon emplacement is offline. Other turrets are still active."
+        ],
+        "intruder": [
+          "Intruder inside! Red alert!",
+          "Enemy inside the bunker!",
+          "Warning! Hostile vehicle has entered the inner courtyard.",
+          "Security breach detected. An enemy tank is approaching the reactor core."
+        ],
+        "core_warn": [
+          "Core damaged! Fifty percent left!",
+          "Reactor under fire!",
+          "Warning. Central reactor integrity has dropped below half.",
+          "Alert. The main core is taking heavy damage. Defend the chamber."
+        ],
+        "core_critical": [
+          "Core critical! Danger!",
+          "Reactor failing!",
+          "Critical alert! Reactor core is about to collapse.",
+          "Emergency. Power grid unstable. Core meltdown is imminent."
+        ],
+        "kill": [
+          "Target destroyed.",
+          "Threat removed.",
+          "Hostile tank neutralized by bunker defenses.",
+          "One intruder down. Perimeter defense remains in control."
+        ],
+        "bunker_destroyed": [
+          "Core destroyed. Shutting down.",
+          "Power lost. Defenses offline.",
+          "Reactor offline. All fortress weapons are powering down.",
+          "Critical failure. The citadel has fallen. Emergency shutdown complete."
+        ],
+        "ambient": [
+          "All systems normal.",
+          "Scanning the battlefield.",
+          "Perimeter scan complete. All defense turrets are standing by.",
+          "This is a restricted zone. Any tank approaching the walls will be fired upon.",
+          "Citadel power grid is stable. Radar is tracking all nearby vehicles."
+        ]
       }
     }
   }/*DATA_END*/;
 
   function detectArchetype(tankName, controller) {
     if (controller === 'remote') return 'remote';
+    if (controller === 'bunker') return 'bunker';
     const raw = String(tankName || '').toLowerCase();
-    const keys = ['sniper', 'brawler', 'dodger', 'interceptor', 'scavenger', 'survivor', 'ibot', 'remote'];
+    if (raw.includes('citadel') || raw.includes('bunker')) return 'bunker';
+    const keys = ['sniper', 'brawler', 'dodger', 'interceptor', 'scavenger', 'survivor', 'ibot', 'remote', 'bunker'];
     for (const k of keys) {
       if (raw === k || raw.startsWith(k + '-') || raw.startsWith(k + '_') || raw.includes(k)) {
         return k;
