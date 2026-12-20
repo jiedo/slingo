@@ -83,6 +83,12 @@ type EnergyPackSnapshot struct {
 	Radius float64      `json:"radius"`
 }
 
+type AmmoPackSnapshot struct {
+	ID     int          `json:"id"`
+	Pos    Vec3Snapshot `json:"pos"`
+	Radius float64      `json:"radius"`
+}
+
 type BunkerSegmentSnapshot struct {
 	ID         string  `json:"id"`
 	Kind       string  `json:"kind"` // wall, gate, baffle, roof, core
@@ -149,6 +155,7 @@ type FrameSnapshot struct {
 	Catapults      []CatapultSnapshot      `json:"catapults"`
 	Balls          []BallSnapshot          `json:"balls"`
 	EnergyPacks    []EnergyPackSnapshot    `json:"energy_packs,omitempty"`
+	AmmoPacks      []AmmoPackSnapshot      `json:"ammo_packs,omitempty"`
 	Bunkers        []BunkerSnapshot        `json:"bunkers,omitempty"`
 	MortarWarnings []MortarWarningSnapshot `json:"mortar_warnings,omitempty"`
 	LaserBeams     []LaserBeamSnapshot     `json:"laser_beams,omitempty"`
@@ -283,6 +290,18 @@ func (self *Ground) Snapshot() FrameSnapshot {
 		})
 	}
 
+	ammoPacks := make([]AmmoPackSnapshot, 0, len(self.ammoPacks))
+	for _, p := range self.ammoPacks {
+		if p == nil || p.consumed {
+			continue
+		}
+		ammoPacks = append(ammoPacks, AmmoPackSnapshot{
+			ID:     p.id,
+			Pos:    toVec3(p.pos),
+			Radius: p.radius,
+		})
+	}
+
 	bunkers := make([]BunkerSnapshot, 0, len(self.bunkers))
 	for _, b := range self.bunkers {
 		if b == nil {
@@ -387,6 +406,7 @@ func (self *Ground) Snapshot() FrameSnapshot {
 		Catapults:      catas,
 		Balls:          balls,
 		EnergyPacks:    packs,
+		AmmoPacks:      ammoPacks,
 		Bunkers:        bunkers,
 		MortarWarnings: warnings,
 		LaserBeams:     beams,

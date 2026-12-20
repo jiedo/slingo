@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"math"
 
 	"slingo/glog"
@@ -107,8 +108,9 @@ func (self *Ground) Update_ground() {
 	// 5. Ball-vs-ground & scattered ammo impacts
 	self.resolveGroundImpacts()
 
-	// 6. Catapult touch-collects map energy packs
+	// 6. Catapult touch-collects map energy packs & ammo packs
 	self.resolveEnergyPackPickups()
+	self.resolveAmmoPackPickups()
 
 	// 7. Apply terrain pool hazards (lava damage)
 	self.resolveTerrainHazards()
@@ -966,6 +968,133 @@ func (self *Ground) resolveEnergyPackPickups() {
 	}
 }
 
+func (self *Catapult) computeAmmoRefillLocked() (addPlumbum int, addStone int) {
+	usedW := self.UsedWeight()
+	usedS := self.UsedSize()
+	totalBalls := len(self.balls)
+	curPlumbum := 0
+	curStone := 0
+	for _, b := range self.balls {
+		if b == nil || b.destroyed {
+			continue
+		}
+		if b.material == ui.Plumbum {
+			curPlumbum++
+		} else {
+			curStone++
+		}
+	}
+	if self.load_slot != nil && !self.load_slot.destroyed {
+		if self.load_slot.material == ui.Plumbum {
+			curPlumbum++
+		} else {
+			curStone++
+		}
+	}
+
+	canFit := func(mat ui.Material) bool {
+		if totalBalls >= CARTRIDGE_CAPACITY {
+			return false
+		}
+		w, s, _ := BallSpec(mat)
+		return usedW+w <= self.capacity_weight && usedS+s <= self.capacity_size
+	}
+	addOne := func(mat ui.Material) {
+		w, s, _ := BallSpec(mat)
+		usedW += w
+		usedS += s
+		totalBalls++
+		if mat == ui.Plumbum {
+			curPlumbum++
+			addPlumbum++
+		} else {
+			curStone++
+			addStone++
+		}
+	}
+
+	// Phase 1: Ensure balanced baseline (at least InitialPlumbumCount & InitialStoneCount)
+	for curPlumbum < InitialPlumbumCount || curStone < InitialStoneCount {
+		progressed := false
+		if curPlumbum < InitialPlumbumCount && canFit(ui.Plumbum) {
+			addOne(ui.Plumbum)
+			progressed = true
+		}
+		if curStone < InitialStoneCount && canFit(ui.Stone) {
+			addOne(ui.Stone)
+			progressed = true
+		}
+		if !progressed {
+			break
+		}
+	}
+
+	// Phase 2: Fill remaining capacity to full (balanced mix of plumbum & stone)
+	for {
+		fitPb := canFit(ui.Plumbum)
+		fitSt := canFit(ui.Stone)
+		if !fitPb && !fitSt {
+			break
+		}
+		if fitPb && (!fitSt || curPlumbum < curStone) {
+			addOne(ui.Plumbum)
+		} else {
+			addOne(ui.Stone)
+		}
+	}
+	return addPlumbum, addStone
+}
+
+func (self *Ground) resolveAmmoPackPickups() {
+	for _, pack := range self.ammoPacks {
+		if pack == nil || pack.consumed {
+			continue
+		}
+		for _, cata := range self.catapults {
+			if cata == nil || !cata.IsAlive() {
+				continue
+			}
+			cata.mu.Lock()
+			if !cata.alive {
+				cata.mu.Unlock()
+				continue
+			}
+			dist := math.Hypot(cata.pos.X-pack.pos.X, cata.pos.Y-pack.pos.Y)
+			if dist > cata.radius+pack.radius {
+				cata.mu.Unlock()
+				continue
+			}
+			addPb, addSt := cata.computeAmmoRefillLocked()
+			totalAdded := addPb + addSt
+			if totalAdded <= 0 {
+				// Already at full ammo capacity; leave pack available
+				cata.mu.Unlock()
+				continue
+			}
+			cataPos := cata.pos
+			for i := 0; i < addPb; i++ {
+				cata.balls = append(cata.balls, self.NewBall(ui.Plumbum, cataPos, true))
+			}
+			for i := 0; i < addSt; i++ {
+				cata.balls = append(cata.balls, self.NewBall(ui.Stone, cataPos, true))
+			}
+			cataName := cata.name
+			cata.mu.Unlock()
+
+			pack.consumed = true
+			glog.Infof("[tick %d] %s collected ammo pack (+%d plumbum, +%d stone)", self.tick, cataName, addPb, addSt)
+			self.recordEvent(FrameEvent{
+				Type:   "pickup_ammo",
+				Actor:  cataName,
+				Pos:    toVec3(pack.pos),
+				Damage: totalAdded,
+				Detail: fmt.Sprintf("+%dPb +%dSt", addPb, addSt),
+			})
+			break
+		}
+	}
+}
+
 func (self *Ground) resolveTerrainHazards() {
 	if self.terrain == nil {
 		return
@@ -1055,6 +1184,20 @@ func (self *Ground) Refresh_ground() {
 		self.tick > 0 && self.tick%self.energyPackRespawnTicks == 0 &&
 		len(self.energyPacks) < self.energyPackMax {
 		self.spawnRandomEnergyPack()
+	}
+
+	// Compact consumed ammo packs and periodically respawn new ones
+	activeAmmoPacks := self.ammoPacks[:0]
+	for _, pack := range self.ammoPacks {
+		if pack != nil && !pack.consumed {
+			activeAmmoPacks = append(activeAmmoPacks, pack)
+		}
+	}
+	self.ammoPacks = activeAmmoPacks
+	if self.ammoPacksEnabled && self.ammoPackRespawnTicks > 0 &&
+		self.tick > 0 && self.tick%self.ammoPackRespawnTicks == 0 &&
+		len(self.ammoPacks) < self.ammoPackMax {
+		self.spawnRandomAmmoPack()
 	}
 
 	// Regenerate energy for alive catapults (0 disables energy regeneration)

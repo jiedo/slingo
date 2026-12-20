@@ -1154,6 +1154,7 @@
     else if (ev.type === 'shatter') desc += `SHATTER (${ev.detail})`;
     else if (ev.type === 'bounce') desc += `BOUNCE (${ev.detail})`;
     else if (ev.type === 'pickup_energy') desc += `${ev.actor} ENERGY +${ev.damage}`;
+    else if (ev.type === 'pickup_ammo') desc += `${ev.actor} AMMO FULL (${ev.detail || '+' + ev.damage})`;
     else desc += `${ev.type}`;
     return desc;
   }
@@ -1592,6 +1593,32 @@
       ctx.restore();
     }
 
+    // 2.6. Draw collectible ammo packs (auto-refill to full)
+    for (const ap of frame.ammo_packs || []) {
+      const ax = toX(ap.pos.x);
+      const ay = toY(ap.pos.y);
+      const r = Math.max(5.5, (ap.radius || 1.5) * scale);
+      ctx.save();
+      ctx.translate(ax, ay);
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.25)';
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.45, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#f59e0b';
+      ctx.strokeStyle = '#fde68a';
+      ctx.lineWidth = 1.6;
+      const box = r * 0.85;
+      ctx.fillRect(-box, -box, box * 2, box * 2);
+      ctx.strokeRect(-box, -box, box * 2, box * 2);
+
+      ctx.fillStyle = '#fde68a';
+      ctx.font = 'bold 9px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('AMMO', 0, -r - 4);
+      ctx.restore();
+    }
+
     // 3. Draw catapults (60fps Hermite interpolated)
     for (const c of frame.catapults || []) {
       const ic = interpCata(c);
@@ -1809,6 +1836,9 @@
         } else if (ev.type === 'pickup_energy') {
           ctx.strokeStyle = `rgba(52, 211, 153, ${alpha})`;
           ctx.lineWidth = 2;
+        } else if (ev.type === 'pickup_ammo') {
+          ctx.strokeStyle = `rgba(251, 191, 36, ${alpha})`;
+          ctx.lineWidth = 2;
         } else {
           ctx.strokeStyle = `rgba(56, 189, 248, ${alpha})`;
           ctx.lineWidth = 2;
@@ -1827,6 +1857,11 @@
           ctx.font = 'bold 11px ui-monospace, monospace';
           ctx.textAlign = 'center';
           ctx.fillText(`+${ev.damage}E`, ex, ey - 8 - age * 1.2);
+        } else if (ev.type === 'pickup_ammo') {
+          ctx.fillStyle = `rgba(251, 191, 36, ${alpha})`;
+          ctx.font = 'bold 11px ui-monospace, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(`AMMO FULL`, ex, ey - 8 - age * 1.2);
         }
         ctx.restore();
       }

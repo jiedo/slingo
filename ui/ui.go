@@ -73,6 +73,10 @@ type EnergyPack struct {
     Amount int
 }
 
+type AmmoPack struct {
+    Pos Vector
+}
+
 type BunkerTarget struct {
     BunkerID int
     Kind     string // "gate", "core", "turret"
@@ -85,6 +89,7 @@ type ResultScan struct {
     Pills       []*Pill
     Slings      []*Sling
     EnergyPacks []*EnergyPack
+    AmmoPacks   []*AmmoPack
     Bunkers     []*BunkerTarget
 }
 

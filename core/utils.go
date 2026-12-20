@@ -23,6 +23,7 @@ func NewGround() *Ground {
 		catapults:              make([]*Catapult, 0, GROUND_CAPACITY),
 		balls:                  make([]*Ball, 0, GROUND_CAPACITY),
 		energyPacks:            make([]*EnergyPack, 0, 16),
+		ammoPacks:              make([]*AmmoPack, 0, 16),
 		gravity:                Gravity,
 		friction:               GroundFriction,
 		air_drag:               AirDrag,
@@ -33,6 +34,9 @@ func NewGround() *Ground {
 		energyPackMax:          DefaultEnergyPackMax,
 		energyPackAmount:       DefaultEnergyPackAmount,
 		energyPackRespawnTicks: DefaultEnergyPackRespawnTicks,
+		ammoPacksEnabled:       true,
+		ammoPackMax:            DefaultAmmoPackMax,
+		ammoPackRespawnTicks:   DefaultAmmoPackRespawnTicks,
 		halfSize:               ArenaHalfSize,
 		rng:                 rand.New(rand.NewSource(time.Now().UnixNano())),
 		doneCh:              make(chan struct{}),
@@ -137,6 +141,79 @@ func (self *Ground) spawnRandomEnergyPack() *EnergyPack {
 		}
 	}
 	return self.SpawnEnergyPack(ui.Vector{X: x, Y: y}, self.energyPackAmount)
+}
+
+// ConfigureAmmoPacks configures map-scattered ammo packs and spawns the initial batch.
+func (self *Ground) ConfigureAmmoPacks(enabled bool, initialCount, maxCount, respawnTicks int) {
+	self.ammoPacks = self.ammoPacks[:0]
+	self.ammoPacksEnabled = enabled
+	if !enabled {
+		return
+	}
+	if maxCount <= 0 {
+		maxCount = DefaultAmmoPackMax
+	}
+	if respawnTicks < 0 {
+		respawnTicks = 0
+	}
+	self.ammoPackMax = maxCount
+	self.ammoPackRespawnTicks = respawnTicks
+
+	if initialCount < 0 {
+		initialCount = 0
+	}
+	if initialCount > maxCount {
+		initialCount = maxCount
+	}
+	for i := 0; i < initialCount; i++ {
+		self.spawnRandomAmmoPack()
+	}
+}
+
+func (self *Ground) SpawnAmmoPack(pos ui.Vector) *AmmoPack {
+	pos.Z = self.HeightAt(pos.X, pos.Y)
+	self.nextAmmoPackID++
+	pack := &AmmoPack{
+		id:     self.nextAmmoPackID,
+		pos:    pos,
+		radius: AmmoPackRadius,
+	}
+	self.ammoPacks = append(self.ammoPacks, pack)
+	return pack
+}
+
+func (self *Ground) spawnRandomAmmoPack() *AmmoPack {
+	span := self.halfSize * 0.78
+	var x, y float64
+	for attempt := 0; attempt < 30; attempt++ {
+		x = (self.rng.Float64()*2.0 - 1.0) * span
+		y = (self.rng.Float64()*2.0 - 1.0) * span
+		if self.IsPointInsideAnyBunker(x, y, 4.0) {
+			continue
+		}
+		if ob := self.ObstacleAt(x, y); ob != nil && ob.Kind == ObstacleLava {
+			continue
+		}
+		tooClose := false
+		for _, ep := range self.energyPacks {
+			if ep != nil && !ep.consumed && math.Hypot(x-ep.pos.X, y-ep.pos.Y) < 8.0 {
+				tooClose = true
+				break
+			}
+		}
+		if !tooClose {
+			for _, ap := range self.ammoPacks {
+				if ap != nil && !ap.consumed && math.Hypot(x-ap.pos.X, y-ap.pos.Y) < 12.0 {
+					tooClose = true
+					break
+				}
+			}
+		}
+		if !tooClose {
+			break
+		}
+	}
+	return self.SpawnAmmoPack(ui.Vector{X: x, Y: y})
 }
 
 func (self *Ground) ObstacleAt(x, y float64) *TerrainObstacle {
@@ -531,9 +608,9 @@ func (self *Ground) Step_all_catapults() {
 	}
 }
 
-func (self *Ground) scan(scanner *Catapult, origin ui.Vector, direction float64, scope float64, distance float64) ([]*Ball, []*Catapult, []*EnergyPack, []*ui.BunkerTarget) {
+func (self *Ground) scan(scanner *Catapult, origin ui.Vector, direction float64, scope float64, distance float64) ([]*Ball, []*Catapult, []*EnergyPack, []*AmmoPack, []*ui.BunkerTarget) {
 	if distance <= 0 || scope <= 0 {
-		return nil, nil, nil, nil
+		return nil, nil, nil, nil, nil
 	}
 	halfScope := scope / 2.0
 	if halfScope > 180.0 {
@@ -589,6 +666,16 @@ func (self *Ground) scan(scanner *Catapult, origin ui.Vector, direction float64,
 		}
 	}
 
+	foundAmmoPacks := make([]*AmmoPack, 0)
+	for _, pack := range self.ammoPacks {
+		if pack == nil || pack.consumed {
+			continue
+		}
+		if inSector(pack.pos) {
+			foundAmmoPacks = append(foundAmmoPacks, pack)
+		}
+	}
+
 	foundBunkers := make([]*ui.BunkerTarget, 0)
 	for _, b := range self.bunkers {
 		if b == nil || b.Destroyed {
@@ -628,7 +715,7 @@ func (self *Ground) scan(scanner *Catapult, origin ui.Vector, direction float64,
 		}
 	}
 
-	return foundBalls, foundCatas, foundPacks, foundBunkers
+	return foundBalls, foundCatas, foundPacks, foundAmmoPacks, foundBunkers
 }
 
 func (self *Ground) AliveCatapults() []*Catapult {

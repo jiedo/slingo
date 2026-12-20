@@ -566,6 +566,10 @@
     const energyCore = new THREE.OctahedronGeometry(0.92, 0);
     const energyRing = new THREE.TorusGeometry(1.22, 0.08, 8, 24);
 
+    // Tactical Ammo Supply Crate Beacon (auto-refill ammo pack)
+    const ammoCore = new THREE.BoxGeometry(1.32, 1.05, 1.32);
+    const ammoRing = new THREE.TorusGeometry(1.26, 0.08, 8, 24);
+
     return {
       bastionWall,
       bollard,
@@ -588,6 +592,8 @@
       energyCollar,
       energyCore,
       energyRing,
+      ammoCore,
+      ammoRing,
     };
   }
 
@@ -712,6 +718,20 @@
         emissiveIntensity: 1.2,
         roughness: 0.2,
         metalness: 0.5,
+      }),
+      ammoCore: new THREE.MeshStandardMaterial({
+        color: 0xf59e0b,
+        emissive: 0xfbbf24,
+        emissiveIntensity: 0.95,
+        roughness: 0.24,
+        metalness: 0.42,
+      }),
+      ammoRing: new THREE.MeshStandardMaterial({
+        color: 0xfde68a,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 1.15,
+        roughness: 0.22,
+        metalness: 0.55,
       }),
     };
   }
@@ -1876,6 +1896,49 @@
       }
     }
 
+    // --- 6E-2. Tactical Ammo Supply Crate Beacon ---
+    function createAmmoPackMesh() {
+      const group = new THREE.Group();
+
+      const base = new THREE.Mesh(geo.energyBase, mat.energyBase);
+      base.position.y = 0.24;
+      base.castShadow = true;
+      base.receiveShadow = true;
+      group.add(base);
+
+      const collar = new THREE.Mesh(geo.energyCollar, mat.hazardStripe);
+      collar.position.y = 0.56;
+      group.add(collar);
+
+      const core = new THREE.Mesh(geo.ammoCore, mat.ammoCore);
+      core.position.y = 1.75;
+      core.castShadow = true;
+      group.add(core);
+
+      const ring = new THREE.Mesh(geo.ammoRing, mat.ammoRing);
+      ring.position.y = 1.75;
+      ring.rotation.x = Math.PI * 0.35;
+      group.add(ring);
+
+      group.userData.ammoCore = core;
+      group.userData.ammoRing = ring;
+      return group;
+    }
+
+    function updateAmmoPackMesh(mesh, elapsedSec) {
+      const core = mesh.userData.ammoCore;
+      const ring = mesh.userData.ammoRing;
+      if (core) {
+        core.rotation.y = -elapsedSec * 1.8;
+        core.position.y = 1.75 + Math.sin(elapsedSec * 2.9 + mesh.id) * 0.2;
+      }
+      if (ring) {
+        ring.rotation.z = elapsedSec * 1.5;
+        ring.rotation.y = -elapsedSec * 1.0;
+        ring.position.y = 1.75 + Math.sin(elapsedSec * 2.9 + mesh.id) * 0.2;
+      }
+    }
+
     // --- 6F. Per-Frame Animation Update ---
     function setWind(wx, wy) {
       windVec.x = wx || 0;
@@ -1983,6 +2046,8 @@
       update,
       createEnergyPackMesh,
       updateEnergyPackMesh,
+      createAmmoPackMesh,
+      updateAmmoPackMesh,
     };
   }
 

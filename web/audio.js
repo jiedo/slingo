@@ -777,6 +777,26 @@
       });
     }
 
+    // 7b. Ammo Pack Pickup (crisp metallic crate clink + bright confirmation chime)
+    playPickupAmmo(spatial) {
+      if (!this._canPlay('pickup_ammo', 80)) return;
+      const t = this.ctx.currentTime;
+      const bus = this._createSpatialBus(spatial, 0.44);
+
+      const notes = [392.0, 523.25, 659.25]; // G-C-E crisp tactical triad
+      notes.forEach((f, idx) => {
+        this._playOsc(bus, {
+          type: 'triangle',
+          freqStart: f,
+          freqEnd: f * 1.005,
+          duration: 0.18,
+          attack: 0.005,
+          gain: 0.14,
+          startTime: t + idx * 0.04,
+        });
+      });
+    }
+
     // 8. Mechanical Reload (subtle wooden winch ratchet + ball clunk)
     playReload(spatial) {
       if (!this._canPlay('reload', 160)) return;
@@ -917,6 +937,9 @@
               break;
             case 'pickup_energy':
               this.playPickupEnergy(sp);
+              break;
+            case 'pickup_ammo':
+              this.playPickupAmmo(sp);
               break;
             default:
               break;

@@ -1625,6 +1625,7 @@ btnSidebar.classList.add('primary');
 const catapultMeshes = new Map();
 const ballMeshes = new Map();
 const packMeshes = new Map();
+const ammoPackMeshes = new Map();
 const bunkerGroups = new Map();
 const mortarWarningMeshes = new Map();
 const laserBeamPool = [];
@@ -3138,6 +3139,8 @@ function resetMatchState() {
   ballMeshes.clear();
   for (const m of packMeshes.values()) scene.remove(m);
   packMeshes.clear();
+  for (const m of ammoPackMeshes.values()) scene.remove(m);
+  ammoPackMeshes.clear();
   clearBunkerVisuals();
   if (typeof battlefield !== 'undefined' && battlefield) battlefield.clear();
   if (typeof trailPool !== 'undefined') trailPool.clear();
@@ -3307,6 +3310,8 @@ function loadJSONLText(text, label) {
   ballMeshes.clear();
   for (const m of packMeshes.values()) scene.remove(m);
   packMeshes.clear();
+  for (const m of ammoPackMeshes.values()) scene.remove(m);
+  ammoPackMeshes.clear();
   clearBunkerVisuals();
 
   for (const line of text.split(/\r?\n/)) {
@@ -3513,6 +3518,7 @@ function formatEventDesc(tick, ev) {
   else if (ev.type === 'shatter') desc += `SHATTER (${ev.detail})`;
   else if (ev.type === 'bounce') desc += `BOUNCE (${ev.detail})`;
   else if (ev.type === 'pickup_energy') desc += `${ev.actor} ENERGY +${ev.damage}`;
+  else if (ev.type === 'pickup_ammo') desc += `${ev.actor} AMMO FULL (${ev.detail || '+' + ev.damage})`;
   else desc += ev.type;
   return desc;
 }
@@ -3820,6 +3826,9 @@ const fxSystem = (() => {
     } else if (ev.type === 'pickup_energy') {
       spawnRing(x, y, z, 6.0, 0x34d399, 0.5);
       spawnParticles(x, y + 0.5, z, 12, 10, 0x34d399, 0.55, 0.8, -6);
+    } else if (ev.type === 'pickup_ammo') {
+      spawnRing(x, y, z, 6.2, 0xfbbf24, 0.5);
+      spawnParticles(x, y + 0.5, z, 14, 11, 0xfbbf24, 0.55, 0.8, -5);
     } else if (ev.type === 'lava_damage') {
       spawnParticles(x, y, z, 8, 9, 0xf97316, 0.42, 0.85, 12);
     }
@@ -4021,6 +4030,23 @@ function syncDiscreteState(frame) {
     if (!seenPacks.has(id)) mesh.visible = false;
   }
 
+  // Ammo packs (Tactical Ammo Supply Crate Beacons)
+  const seenAmmoPacks = new Set();
+  for (const ap of frame.ammo_packs || []) {
+    seenAmmoPacks.add(ap.id);
+    let mesh = ammoPackMeshes.get(ap.id);
+    if (!mesh) {
+      mesh = battlefield.createAmmoPackMesh();
+      scene.add(mesh);
+      ammoPackMeshes.set(ap.id, mesh);
+    }
+    mesh.position.set(ap.pos.x, ap.pos.z, -ap.pos.y);
+    mesh.visible = true;
+  }
+  for (const [id, mesh] of ammoPackMeshes.entries()) {
+    if (!seenAmmoPacks.has(id)) mesh.visible = false;
+  }
+
   // Fortified bunkers, turrets, mortar warning rings, and laser beams
   updateBunkers3D(frame);
 }
@@ -4138,6 +4164,13 @@ function renderCombatRadar(frame, mine) {
     ctx.lineTo(p.x - 3, p.y);
     ctx.closePath();
     ctx.fill();
+  }
+
+  // Ammo packs (amber squares)
+  for (const ap of (frame && frame.ammo_packs) || []) {
+    const p = toR(ap.pos.x, ap.pos.y);
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(p.x - 2.6, p.y - 2.6, 5.2, 5.2);
   }
 
   // Airborne projectiles
@@ -4785,6 +4818,11 @@ function animate(now) {
   for (const mesh of packMeshes.values()) {
     if (mesh.visible) {
       battlefield.updateEnergyPackMesh(mesh, elapsedSec);
+    }
+  }
+  for (const mesh of ammoPackMeshes.values()) {
+    if (mesh.visible) {
+      battlefield.updateAmmoPackMesh(mesh, elapsedSec);
     }
   }
 

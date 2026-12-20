@@ -94,6 +94,14 @@ const (
 	EnergyPackRadius              float64 = 1.5
 )
 
+// Map ammo packs defaults (comparable density to energy packs)
+const (
+	DefaultAmmoPackCount        int     = 12
+	DefaultAmmoPackMax          int     = 16
+	DefaultAmmoPackRespawnTicks int     = 60
+	AmmoPackRadius              float64 = 1.5
+)
+
 // Terrain obstacle pools (lava & water)
 const (
 	DefaultLavaPoolCount  int     = 4

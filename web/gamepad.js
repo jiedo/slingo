@@ -1409,7 +1409,7 @@
         return { sx, sy, dist, bearing, relYaw, inFov: Math.abs(relYaw) <= HFOV * 0.5 + 3 };
       };
 
-      // 3. Energy packs in perspective
+      // 3. Energy packs & ammo packs in perspective
       if (Array.isArray(frame.energy_packs)) {
         for (const p of frame.energy_packs) {
           const pr = project3D(p.pos.x, p.pos.y, p.pos.z + 1.0);
@@ -1423,6 +1423,15 @@
           ctx.lineTo(pr.sx - r, pr.sy);
           ctx.closePath();
           ctx.fill();
+        }
+      }
+      if (Array.isArray(frame.ammo_packs)) {
+        for (const p of frame.ammo_packs) {
+          const pr = project3D(p.pos.x, p.pos.y, p.pos.z + 1.0);
+          if (!pr || !pr.inFov) continue;
+          const r = clamp(240 / pr.dist, 2.5, 7);
+          ctx.fillStyle = 'rgba(251, 191, 36, 0.9)';
+          ctx.fillRect(pr.sx - r * 0.85, pr.sy - r * 0.85, r * 1.7, r * 1.7);
         }
       }
 

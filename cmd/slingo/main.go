@@ -28,6 +28,8 @@ func main() {
 	energyPacks := flag.Bool("energy-packs", true, "spawn collectible energy packs on the map")
 	energyPackAmount := flag.Int("energy-pack-amount", core.DefaultEnergyPackAmount, "energy restored per collected energy pack")
 	energyPackRespawn := flag.Int("energy-pack-respawn", core.DefaultEnergyPackRespawnTicks, "ticks between respawning a map energy pack")
+	ammoPacks := flag.Bool("ammo-packs", true, "spawn collectible ammo packs on the map that refill ammo to full")
+	ammoPackRespawn := flag.Int("ammo-pack-respawn", core.DefaultAmmoPackRespawnTicks, "ticks between respawning a map ammo pack")
 	repairEnabled := flag.Bool("repair", true, "enable bot life repair command (false disables life recovery)")
 	repairCost := flag.Int("repair-cost", core.RepairEnergyPerLife, "energy cost per 1 life point repaired")
 	bunkerCount := flag.Int("bunkers", core.DefaultBunkerCount, "number of fortified bunkers on the map (0, 1, or 2)")
@@ -71,6 +73,8 @@ func main() {
 		EnergyPacks:       energyPacks,
 		EnergyPackAmount:  *energyPackAmount,
 		EnergyPackRespawn: *energyPackRespawn,
+		AmmoPacks:         ammoPacks,
+		AmmoPackRespawn:   *ammoPackRespawn,
 		RepairEnabled:     *repairEnabled,
 		RepairCost:        *repairCost,
 		Bunkers:           bunkerCount,

@@ -1254,6 +1254,8 @@
         s = isEn ? 'Two lead shells collided and bounced mid-air' : '两颗铅弹在空中猛烈弹飞';
       } else if (ev.type === 'pickup_energy' && ev.actor) {
         s = isEn ? `${ev.actor} grabbed an energy pack` : `${ev.actor} 抢到了能量包`;
+      } else if (ev.type === 'pickup_ammo' && ev.actor) {
+        s = isEn ? `${ev.actor} refilled full ammo from an ammo pack` : `${ev.actor} 拾取弹药包补满弹药`;
       } else if (ev.type === 'lava_damage' && ev.target) {
         s = isEn ? `${ev.target} took lava burn damage` : `${ev.target} 踩进岩浆烫伤`;
       }
