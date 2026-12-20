@@ -2711,6 +2711,9 @@ const TANK_GEO = (() => {
     muzzleBody: new THREE.BoxGeometry(0.62, 0.34, 0.42),
     muzzleBaffle: new THREE.BoxGeometry(0.14, 0.28, 0.46),
     muzzleBore: new THREE.CylinderGeometry(0.13, 0.13, 0.10, 10),
+    hpFrame: new THREE.BoxGeometry(0.18, 0.32, 1.88),
+    hpBackplate: new THREE.BoxGeometry(0.06, 0.21, 1.76),
+    hpSeg: new THREE.BoxGeometry(0.09, 0.17, 0.125),
   };
 })();
 
@@ -2786,6 +2789,13 @@ const TANK_SHARED_MAT = {
     emissive: 0x94a3b8,
     emissiveIntensity: 0.30,
     roughness: 0.68,
+  }),
+  hpOff: new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    emissive: 0x000000,
+    emissiveIntensity: 0.0,
+    roughness: 0.55,
+    metalness: 0.3,
   }),
 };
 
@@ -3030,6 +3040,31 @@ function getOrCreateCatapult(name) {
   chamberOrb.position.set(0.20, 1.24, 0);
   turretYaw.add(chamberOrb);
 
+  // Diegetic 10-segment armored LED HP bar built into upper-rear turret bustle (tilted up 24° for both over-the-shoulder & top-down readability, zero floating cards!)
+  const hpGroup = new THREE.Group();
+  hpGroup.position.set(-2.14, 0.80, 0);
+  hpGroup.rotation.z = -0.42;
+  addPart(hpGroup, new THREE.Mesh(TANK_GEO.hpFrame, darkSteelMat), false);
+  const hpBack = new THREE.Mesh(TANK_GEO.hpBackplate, TANK_SHARED_MAT.boreBlack);
+  hpBack.position.x = -0.07;
+  hpGroup.add(hpBack);
+  const hpActiveMat = new THREE.MeshStandardMaterial({
+    color: 0x4ade80,
+    emissive: 0x22c55e,
+    emissiveIntensity: 1.45,
+    roughness: 0.18,
+    metalness: 0.15,
+  });
+  const hpSegs = [];
+  for (let hi = 0; hi < 10; hi++) {
+    const seg = new THREE.Mesh(TANK_GEO.hpSeg, hpActiveMat);
+    // Left-to-right when viewed from behind (+X forward -> -Z left, +Z right)
+    seg.position.set(-0.095, 0, -0.7425 + hi * 0.165);
+    hpGroup.add(seg);
+    hpSegs.push(seg);
+  }
+  turretYaw.add(hpGroup);
+
   // Commander cupola hatch + pintle-mounted roof machine gun
   const cupola = addPart(turretYaw, new THREE.Mesh(TANK_GEO.cupola, darkMetalMat), false);
   cupola.position.set(-0.38, 1.24, -0.60);
@@ -3139,6 +3174,14 @@ function getOrCreateCatapult(name) {
     stoneSlots,
     chamberMat,
     ammoKey: '',
+    hpSegs,
+    hpActiveMat,
+    hpRatio: 1,
+    hpBaseColor: 0x4ade80,
+    hpBaseEmissive: 0x22c55e,
+    hpBaseIntensity: 1.45,
+    hpHitFlash: 0,
+    lastHp: -1,
     hasPose: false,
     recoilOffset: 0,
     recoilRock: 0,
@@ -4047,6 +4090,34 @@ function syncDiscreteState(frame) {
       drawLabelCanvas(obj.labelCanvas, c.name, obj.labelColor, c.life, c.max_life, c.alive);
       obj.labelTex.needsUpdate = true;
       obj.labelKey = labelKey;
+
+      // Update diegetic 10-segment armored LED HP bar on turret rear bustle
+      const hpRatio = Math.max(0, Math.min(1, c.life / Math.max(1, c.max_life)));
+      if (obj.lastHp >= 0 && c.life < obj.lastHp) {
+        obj.hpHitFlash = 1.0;
+      }
+      obj.lastHp = c.life;
+      obj.hpRatio = hpRatio;
+      const litCount = c.alive ? Math.max(1, Math.ceil(hpRatio * obj.hpSegs.length)) : 0;
+      for (let hi = 0; hi < obj.hpSegs.length; hi++) {
+        obj.hpSegs[hi].material = hi < litCount ? obj.hpActiveMat : TANK_SHARED_MAT.hpOff;
+      }
+      if (hpRatio > 0.6) {
+        obj.hpBaseColor = 0x4ade80;
+        obj.hpBaseEmissive = 0x22c55e;
+        obj.hpBaseIntensity = 1.45;
+      } else if (hpRatio > 0.3) {
+        obj.hpBaseColor = 0xfde047;
+        obj.hpBaseEmissive = 0xf59e0b;
+        obj.hpBaseIntensity = 1.55;
+      } else {
+        obj.hpBaseColor = 0xfca5a5;
+        obj.hpBaseEmissive = 0xef4444;
+        obj.hpBaseIntensity = 1.65;
+      }
+      obj.hpActiveMat.color.setHex(obj.hpBaseColor);
+      obj.hpActiveMat.emissive.setHex(obj.hpBaseEmissive);
+      obj.hpActiveMat.emissiveIntensity = obj.hpBaseIntensity;
     }
     const ammoKey = `${c.plumbum_count}|${c.stone_count}|${c.loaded ? (c.loaded_material || 'stone') : ''}|${c.alive}`;
     if (obj.ammoKey !== ammoKey) {
@@ -4457,6 +4528,26 @@ function interpolateTimeline(idxA, idxB, alpha, dt) {
     } else if (!cA.alive) {
       // Slightly droop cannon barrel on knocked-out wreck
       obj.barrelPitch.rotation.z = -0.14;
+    }
+
+    // Animate diegetic LED HP bar: damage hit flash & low-HP warning pulse
+    if (obj.hpActiveMat && cA.alive) {
+      if (obj.hpHitFlash > 0.01) {
+        obj.hpHitFlash *= Math.exp(-8.5 * dt);
+        obj.hpActiveMat.color.setHex(0xffffff);
+        obj.hpActiveMat.emissive.setHex(0xfef2f2);
+        obj.hpActiveMat.emissiveIntensity = 2.6 * obj.hpHitFlash + obj.hpBaseIntensity * (1 - obj.hpHitFlash);
+      } else {
+        obj.hpHitFlash = 0;
+        obj.hpActiveMat.color.setHex(obj.hpBaseColor);
+        obj.hpActiveMat.emissive.setHex(obj.hpBaseEmissive);
+        if (obj.hpRatio <= 0.3) {
+          const pulse = 0.55 + 0.45 * Math.sin(performance.now() * 0.011);
+          obj.hpActiveMat.emissiveIntensity = 0.75 + pulse * 1.45;
+        } else {
+          obj.hpActiveMat.emissiveIntensity = obj.hpBaseIntensity;
+        }
+      }
     }
     obj.hasPose = true;
   }
