@@ -1,0 +1,307 @@
+package comms
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+type TankBrief struct {
+	Name       string `json:"name"`
+	Archetype  string `json:"archetype"`
+	Controller string `json:"controller,omitempty"`
+	Alive      bool   `json:"alive"`
+	Life       int    `json:"life"`
+	MaxLife    int    `json:"maxLife"`
+	Energy     int    `json:"energy"`
+	MaxEnergy  int    `json:"maxEnergy"`
+	Stone      int    `json:"stone"`
+	Plumbum    int    `json:"plumbum"`
+	Speed      int    `json:"speed"`
+}
+
+type ChatTurn struct {
+	Speaker string `json:"speaker"`
+	Text    string `json:"text"`
+}
+
+type ChatRequest struct {
+	Message      string      `json:"message"`
+	Target       string      `json:"target"` // empty => open broadcast to all alive AI tanks
+	SenderName   string      `json:"senderName,omitempty"`
+	SenderIsTank bool        `json:"senderIsTank,omitempty"`
+	WindSpeed    float64     `json:"windSpeed,omitempty"`
+	Tick         int         `json:"tick,omitempty"`
+	GameOver     bool        `json:"gameOver,omitempty"`
+	Winner       string      `json:"winner,omitempty"`
+	Tanks        []TankBrief `json:"tanks"`
+	RecentEvents []string    `json:"recentEvents,omitempty"`
+	History      []ChatTurn  `json:"history,omitempty"`
+}
+
+type ChatReply struct {
+	Tank string `json:"tank"`
+	Text string `json:"text"`
+}
+
+type ChatResponse struct {
+	Replies []ChatReply `json:"replies"`
+}
+
+var archetypePersona = map[string]string{
+	"sniper":      "傲娇高冷的弹道数学家，满嘴风偏、抛物线、提前量；自信装逼，打偏就甩锅给风和地形。",
+	"brawler":     "热血贴脸莽夫，嗓门大、暴躁，瞧不起躲远处的老六，信仰铅弹贴脸输出。",
+	"dodger":      "嘴碎戏谑的走位怪，飘逸欠揍，倒车飙车一流，酷爱嘲讽对手描边打不中。",
+	"interceptor": "一丝不苟的强迫症防空保安，护短，视空中石弹拦弹为人生巅峰，痛恨乱扔炮弹。",
+	"scavenger":   "抠门精明的战场仓鼠，沉迷捡能量包和散落弹药，怕打架、精打细算、靠修车续航气死对手。",
+	"survivor":    "阴险老六/决赛圈哲学家，表面佛系看戏，实则算计一切，最爱等别人互殴再收割。",
+	"ibot":        "呆萌憨厚的初代基准测试实习生，老实社畜味，常自嘲自己是参照组、按说明书开炮、想早点下班。",
+	"remote":      "神秘外来黑盒AI，语气冰冷带一点降维打击的科幻感，偶尔冒出协议/延迟梗。",
+}
+
+func personaFor(archetype string) string {
+	if p, ok := archetypePersona[strings.ToLower(strings.TrimSpace(archetype))]; ok {
+		return p
+	}
+	return archetypePersona["ibot"]
+}
+
+func buildSystemPrompt(req ChatRequest) string {
+	var b strings.Builder
+	b.WriteString("你是3D投石车/坦克AI竞技场（Slingo）战场加密无线电频道的实时角色扮演引擎。\n")
+	b.WriteString("风格要求：无线电窃听 + 反差萌人设，口语化、有性格、短平快、带战地幽默感。绝不要像客服或AI助手，不要用Markdown或括号动作描写，不要输出表情符号，纯口语台词以便直接交给语音合成（TTS）朗读。\n\n")
+
+	if req.SenderIsTank && req.SenderName != "" {
+		b.WriteString(fmt.Sprintf("当前发言的人类玩家正在驾驶战车「%s」亲自参战。\n", req.SenderName))
+	} else {
+		b.WriteString("当前发言的玩家正在战场外围通过加密无线电旁观并切入公频。\n")
+	}
+	b.WriteString(fmt.Sprintf("战场状态：Tick=%d，风速=%.1f", req.Tick, req.WindSpeed))
+	if req.GameOver {
+		b.WriteString(fmt.Sprintf("，本局已结束（胜者：%s）", req.Winner))
+	}
+	b.WriteString("。\n\n参战战车列表：\n")
+	for _, t := range req.Tanks {
+		status := "存活"
+		if !t.Alive {
+			status = "已阵亡(残骸黑匣子)"
+		}
+		ctrl := ""
+		if t.Controller == "human" {
+			ctrl = " [人类车手]"
+		}
+		b.WriteString(fmt.Sprintf("- %s (流派:%s%s) [%s] HP:%d/%d 能量:%d/%d 石弹:%d 铅弹:%d 速度:%d | 人设:%s\n",
+			t.Name, t.Archetype, ctrl, status, t.Life, t.MaxLife, t.Energy, t.MaxEnergy, t.Stone, t.Plumbum, t.Speed, personaFor(t.Archetype)))
+	}
+
+	if len(req.RecentEvents) > 0 {
+		b.WriteString("\n刚刚发生的战场事件：\n")
+		for _, ev := range req.RecentEvents {
+			b.WriteString("- " + ev + "\n")
+		}
+	}
+
+	b.WriteString("\n输出格式要求（必须严格输出合法 JSON，不要任何多余文字）：\n")
+	b.WriteString(`{"replies":[{"tank":"战车名","text":"口语回复"}]}` + "\n")
+
+	if strings.TrimSpace(req.Target) != "" {
+		b.WriteString(fmt.Sprintf("\n当前模式：【锁定单聊频道】，玩家已锁定战车「%s」。\n", req.Target))
+		b.WriteString(fmt.Sprintf("规则：只能由「%s」回复 1 条台词（replies 长度必须为 1，tank 必须严格等于 %q）。每句控制在 10~35 个汉字以内。如果该战车已阵亡，请用不甘心的黑匣子遗言/幽灵电台口吻回复。\n", req.Target, req.Target))
+	} else {
+		b.WriteString("\n当前模式：【全频道开放广播】，所有敌方 AI 战车都能听到。\n")
+		b.WriteString("规则：从参战的 AI 战车（优先存活的，绝不要替人类车手发言）里，挑出 1 到 2 台此刻最有话想说、性格最容易接茬的战车来回复（谁爱回谁回；如果2台回复，第二台还可以顺嘴接第一台的梗或互怼！）。\n")
+		b.WriteString("每条回复控制在 8~32 个汉字以内，tank 字段必须严格使用上面列表里的战车名。\n")
+	}
+
+	return b.String()
+}
+
+type oaMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+type oaChatReq struct {
+	Model          string         `json:"model"`
+	Messages       []oaMessage    `json:"messages"`
+	Temperature    float64        `json:"temperature,omitempty"`
+	MaxTokens      int            `json:"max_tokens,omitempty"`
+	ResponseFormat map[string]any `json:"response_format,omitempty"`
+}
+
+type oaChatResp struct {
+	Choices []struct {
+		Message struct {
+			Content string `json:"content"`
+		} `json:"message"`
+	} `json:"choices"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error,omitempty"`
+}
+
+// Chat sends the battlefield context and player message to DeepSeek (or any OpenAI-compatible LLM).
+func Chat(ctx context.Context, cfg LLMConfig, req ChatRequest) (ChatResponse, error) {
+	if strings.TrimSpace(cfg.APIKey) == "" {
+		return ChatResponse{}, fmt.Errorf("未配置 DeepSeek API Key（请在 comms.config.json 或环境变量 DEEPSEEK_API_KEY 中配置）")
+	}
+	msg := strings.TrimSpace(req.Message)
+	if msg == "" {
+		return ChatResponse{}, fmt.Errorf("message is required")
+	}
+
+	messages := []oaMessage{
+		{Role: "system", Content: buildSystemPrompt(req)},
+	}
+	// Include last 8 turns of recent radio history for conversational continuity
+	hist := req.History
+	if len(hist) > 8 {
+		hist = hist[len(hist)-8:]
+	}
+	for _, h := range hist {
+		if strings.TrimSpace(h.Text) == "" {
+			continue
+		}
+		if h.Speaker == "player" || h.Speaker == req.SenderName {
+			messages = append(messages, oaMessage{Role: "user", Content: h.Text})
+		} else {
+			line, _ := json.Marshal(ChatResponse{Replies: []ChatReply{{Tank: h.Speaker, Text: h.Text}}})
+			messages = append(messages, oaMessage{Role: "assistant", Content: string(line)})
+		}
+	}
+	messages = append(messages, oaMessage{Role: "user", Content: msg})
+
+	payload := oaChatReq{
+		Model:          cfg.Model,
+		Messages:       messages,
+		Temperature:    cfg.Temperature,
+		MaxTokens:      cfg.MaxTokens,
+		ResponseFormat: map[string]any{"type": "json_object"},
+	}
+	bodyBytes, err := json.Marshal(payload)
+	if err != nil {
+		return ChatResponse{}, err
+	}
+
+	endpoint := strings.TrimRight(cfg.BaseURL, "/") + "/chat/completions"
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return ChatResponse{}, err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+
+	client := &http.Client{Timeout: 35 * time.Second}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return ChatResponse{}, err
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
+	if err != nil {
+		return ChatResponse{}, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		preview := string(raw)
+		if len(preview) > 300 {
+			preview = preview[:300]
+		}
+		return ChatResponse{}, fmt.Errorf("%s HTTP %d: %s", cfg.Provider, resp.StatusCode, preview)
+	}
+
+	var parsed oaChatResp
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return ChatResponse{}, fmt.Errorf("decode LLM response: %w", err)
+	}
+	if parsed.Error != nil {
+		return ChatResponse{}, fmt.Errorf("LLM error: %s", parsed.Error.Message)
+	}
+	if len(parsed.Choices) == 0 {
+		return ChatResponse{}, fmt.Errorf("LLM returned no choices")
+	}
+
+	content := strings.TrimSpace(parsed.Choices[0].Message.Content)
+	return parseReplies(content, req), nil
+}
+
+func parseReplies(content string, req ChatRequest) ChatResponse {
+	// Strip optional ```json ... ``` fences
+	clean := strings.TrimSpace(content)
+	if strings.HasPrefix(clean, "```") {
+		if idx := strings.Index(clean, "\n"); idx >= 0 {
+			clean = clean[idx+1:]
+		}
+		clean = strings.TrimSuffix(strings.TrimSpace(clean), "```")
+		clean = strings.TrimSpace(clean)
+	}
+	if start := strings.Index(clean, "{"); start >= 0 {
+		if end := strings.LastIndex(clean, "}"); end > start {
+			clean = clean[start : end+1]
+		}
+	}
+
+	validTanks := make(map[string]bool, len(req.Tanks))
+	var firstAliveAI, firstAI string
+	for _, t := range req.Tanks {
+		validTanks[t.Name] = true
+		if t.Controller != "human" {
+			if firstAI == "" {
+				firstAI = t.Name
+			}
+			if t.Alive && firstAliveAI == "" {
+				firstAliveAI = t.Name
+			}
+		}
+	}
+
+	var out ChatResponse
+	if err := json.Unmarshal([]byte(clean), &out); err == nil && len(out.Replies) > 0 {
+		filtered := make([]ChatReply, 0, 2)
+		for _, r := range out.Replies {
+			text := strings.TrimSpace(r.Text)
+			if text == "" {
+				continue
+			}
+			tank := strings.TrimSpace(r.Tank)
+			if req.Target != "" {
+				tank = req.Target
+			} else if !validTanks[tank] {
+				if firstAliveAI != "" {
+					tank = firstAliveAI
+				} else if firstAI != "" {
+					tank = firstAI
+				}
+			}
+			if tank == "" {
+				continue
+			}
+			filtered = append(filtered, ChatReply{Tank: tank, Text: text})
+			if req.Target != "" || len(filtered) >= 2 {
+				break
+			}
+		}
+		if len(filtered) > 0 {
+			return ChatResponse{Replies: filtered}
+		}
+	}
+
+	// Fallback if model returned plain text
+	fallbackTank := req.Target
+	if fallbackTank == "" {
+		if firstAliveAI != "" {
+			fallbackTank = firstAliveAI
+		} else {
+			fallbackTank = firstAI
+		}
+	}
+	if fallbackTank != "" && content != "" {
+		return ChatResponse{Replies: []ChatReply{{Tank: fallbackTank, Text: content}}}
+	}
+	return ChatResponse{}
+}

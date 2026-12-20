@@ -377,6 +377,8 @@
 </style>
 <script src="audio.js"></script>
 <script src="gamepad.js"></script>
+<script src="chatter_lines.js"></script>
+<script src="chatter.js"></script>
 </head>
 <body>
 <header>
@@ -392,6 +394,8 @@
     <span class="sfx-group">
       <button id="btnSfx" class="sfx-btn" title="音效开关 (M)">🔊 音效</button>
       <input type="range" id="volSfx" class="sfx-vol" min="0" max="100" value="75" title="音量" />
+      <button id="btnChatter" class="sfx-btn" title="切换战场电台模式：语音 / 仅字幕 / 关">📻 电台: 语音</button>
+      <button id="btnRadioPanel" class="sfx-btn" title="展开/收起战场加密电台面板 (T)">💬 喊话</button>
     </span>
     <input type="file" id="fileInput" accept=".jsonl,.ndjson,.json" style="display:none" />
     <span class="server-only" id="serverControls">
@@ -765,6 +769,7 @@
     botColorMap.clear();
     if (typeof resetSidebarCache === 'function') resetSidebarCache();
     if (sfx) sfx.resetState();
+    if (typeof chatter !== 'undefined' && chatter) chatter.resetState();
     if (playerCtrl) playerCtrl.onMatchReset();
     setStatus('LIVE', 'live');
     updateControls();
@@ -929,6 +934,7 @@
     lastAudioIdx = -1;
     if (typeof resetSidebarCache === 'function') resetSidebarCache();
     if (sfx) sfx.resetState();
+    if (typeof chatter !== 'undefined' && chatter) chatter.resetState();
     followLive = false;
     playing = true;
     setStatus(label || `REPLAY (${frames.length} frames)`, '');
@@ -1012,6 +1018,7 @@
     if (e.code === 'ArrowLeft') { e.preventDefault(); btnPrev.click(); }
     if (e.code === 'ArrowRight') { e.preventDefault(); btnNext.click(); }
     if (e.code === 'KeyM' && sfx) { e.preventDefault(); sfx.toggle(); }
+    if (e.code === 'KeyT' && typeof chatter !== 'undefined' && chatter) { e.preventDefault(); chatter.focusInput(); }
     if (e.code === 'KeyF' && !(playerCtrl && playerCtrl.playerId && playerCtrl.alive)) {
       e.preventDefault();
       toggleFullscreen();
@@ -1741,6 +1748,23 @@
   if (sfx) {
     sfx.bindUI(document.getElementById('btnSfx'), document.getElementById('volSfx'));
   }
+  const chatter = window.SlingoChatter ? new window.SlingoChatter({
+    sfx,
+    view: '2d',
+    getPlayerName: () => (playerCtrl && playerCtrl.playerName) ? playerCtrl.playerName : '',
+  }) : null;
+  if (chatter) {
+    chatter.bindUI(document.getElementById('btnChatter'), document.getElementById('btnRadioPanel'));
+  }
+  function project2DForChatter(pos) {
+    if (!pos || !canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: rect.left + camCx + (pos.x || 0) * camScale,
+      y: rect.top + camCy - (pos.y || 0) * camScale - 22,
+      behind: false,
+    };
+  }
   const playerCtrl = window.SlingoPlayerController ? new window.SlingoPlayerController() : null;
   if (playerCtrl) {
     playerCtrl.mountHUD(document.getElementById('dropZone'));
@@ -1806,18 +1830,28 @@
 
     renderArena(idxA, idxB, alpha, dt);
 
-    if (sfx) {
+    if (sfx || chatter) {
       const activePlay = playing || followLive;
+      const playSpeed = followLive ? 1 : (parseFloat(selSpeed.value) || 1);
       if (frame && idxA !== lastAudioIdx) {
-        sfx.processFrame(frame, {
-          playing: activePlay,
-          speed: followLive ? 1 : (parseFloat(selSpeed.value) || 1),
-        });
+        if (sfx) {
+          sfx.processFrame(frame, {
+            playing: activePlay,
+            speed: playSpeed,
+          });
+        }
+        if (chatter) {
+          chatter.processFrame(frame, {
+            playing: activePlay,
+            speed: playSpeed,
+          });
+        }
         lastAudioIdx = idxA;
-      } else if (!activePlay) {
+      } else if (!activePlay && sfx) {
         sfx.setWindSpeed(0);
       }
     }
+    if (chatter) chatter.update(dt, project2DForChatter);
     requestAnimationFrame(loop);
   }
 

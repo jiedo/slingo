@@ -638,6 +638,8 @@
 </style>
 <script src="audio.js"></script>
 <script src="gamepad.js"></script>
+<script src="chatter_lines.js"></script>
+<script src="chatter.js"></script>
 <script type="importmap">
 {
   "imports": {
@@ -680,6 +682,8 @@
     <span class="sfx-group">
       <button id="btnSfx" class="sfx-btn" title="音效开关 (M)">🔊 音效</button>
       <input type="range" id="volSfx" class="sfx-vol" min="0" max="100" value="75" title="音量" />
+      <button id="btnChatter" class="sfx-btn" title="切换战场电台模式：语音 / 仅字幕 / 关">📻 电台: 语音</button>
+      <button id="btnRadioPanel" class="sfx-btn" title="展开/收起战场加密电台面板 (T)">💬 喊话</button>
     </span>
     <input type="file" id="fileInput" accept=".jsonl,.ndjson,.json" style="display:none" />
     <span class="server-only" id="serverControls">
@@ -1089,6 +1093,7 @@ const camCtrl = (() => {
     state.followYaw = state.yaw;
     state.followPitch = -0.42;
     state.followDist = Math.max(28, Math.min(72, (currentArenaHalf || 160) * 0.28));
+    if (typeof chatter !== 'undefined' && chatter) chatter.setLockedTarget(name);
     syncUI();
     if (frames[curIdx]) renderSidebar(frames[curIdx], curIdx, true);
   }
@@ -1097,6 +1102,7 @@ const camCtrl = (() => {
     if (state.mode !== 'follow') return;
     state.mode = state.prevFreeMode || 'tactical';
     state.followBot = null;
+    if (typeof chatter !== 'undefined' && chatter) chatter.setLockedTarget('');
     clampTargets();
     syncUI();
     if (frames[curIdx]) renderSidebar(frames[curIdx], curIdx, true);
@@ -3254,6 +3260,7 @@ function resetMatchState() {
   lastFxEventIdx = -1;
   pendingTerrainFrame = null;
   if (sfx) sfx.resetState();
+  if (typeof chatter !== 'undefined' && chatter) chatter.resetState();
   if (playerCtrl) playerCtrl.onMatchReset();
   playing = true;
   followLive = true;
@@ -3445,6 +3452,7 @@ function loadJSONLText(text, label) {
   if (typeof fxSystem !== 'undefined') fxSystem.clear();
   if (typeof resetSidebarCache === 'function') resetSidebarCache();
   if (sfx) sfx.resetState();
+  if (typeof chatter !== 'undefined' && chatter) chatter.resetState();
   followLive = false;
   playing = true;
   setStatus(label || `REPLAY (${frames.length} frames)`, '');
@@ -3500,6 +3508,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'ArrowLeft') { e.preventDefault(); btnPrev.click(); return; }
   if (e.code === 'ArrowRight') { e.preventDefault(); btnNext.click(); return; }
   if (e.code === 'KeyM' && sfx) { e.preventDefault(); sfx.toggle(); return; }
+  if (e.code === 'KeyT' && typeof chatter !== 'undefined' && chatter) { e.preventDefault(); chatter.focusInput(); return; }
   if (e.code === 'Digit1') {
     e.preventDefault();
     if (viewMode === 'combat') {
@@ -4106,6 +4115,31 @@ const playerCtrl = window.SlingoPlayerController ? new window.SlingoPlayerContro
 if (playerCtrl) {
   playerCtrl.mountHUD(document.getElementById('dropZone'));
 }
+const chatter = window.SlingoChatter ? new window.SlingoChatter({
+  sfx,
+  view: '3d',
+  getPlayerName: () => (playerCtrl && playerCtrl.playerName) ? playerCtrl.playerName : '',
+  onLockChange: (name) => {
+    if (viewMode === 'spectator') {
+      if (name && camCtrl.followBotName !== name) camCtrl.followBot(name);
+      else if (!name && camCtrl.mode === 'follow') camCtrl.exitFollow();
+    }
+  },
+}) : null;
+if (chatter) {
+  chatter.bindUI(document.getElementById('btnChatter'), document.getElementById('btnRadioPanel'));
+}
+const _chatterProj = new THREE.Vector3();
+function project3DForChatter(pos) {
+  if (!pos) return null;
+  _chatterProj.set(pos.x || 0, (pos.z || 0) + 6.5, -(pos.y || 0)).project(camera);
+  const rect = renderer.domElement.getBoundingClientRect();
+  return {
+    x: rect.left + (_chatterProj.x * 0.5 + 0.5) * rect.width,
+    y: rect.top + (-_chatterProj.y * 0.5 + 0.5) * rect.height,
+    behind: _chatterProj.z > 1,
+  };
+}
 resize();
 
 const _chaseCamPos = new THREE.Vector3();
@@ -4687,16 +4721,26 @@ function animate(now) {
     lastRenderedIdx = idxA;
   }
 
-  if (sfx) {
+  if (sfx || chatter) {
     const activePlay = playing || followLive;
+    const playSpeed = followLive ? 1 : (parseFloat(selSpeed.value) || 1);
     if (frame && idxA !== lastAudioIdx) {
-      sfx.processFrame(frame, {
-        playing: activePlay,
-        speed: followLive ? 1 : (parseFloat(selSpeed.value) || 1),
-        spatialFn: compute3DSpatial,
-      });
+      if (sfx) {
+        sfx.processFrame(frame, {
+          playing: activePlay,
+          speed: playSpeed,
+          spatialFn: compute3DSpatial,
+        });
+      }
+      if (chatter) {
+        chatter.processFrame(frame, {
+          playing: activePlay,
+          speed: playSpeed,
+          spatialFn: compute3DSpatial,
+        });
+      }
       lastAudioIdx = idxA;
-    } else if (!activePlay) {
+    } else if (!activePlay && sfx) {
       sfx.setWindSpeed(0);
     }
   }
@@ -4743,6 +4787,7 @@ function animate(now) {
   }
 
   renderer.render(scene, camera);
+  if (chatter) chatter.update(dt, project3DForChatter);
   renderCombatOverlay(latestFrame || frame, playerCtrl && (latestFrame || frame) ? playerCtrl.getMyCatapult(latestFrame || frame) : null);
 }
 
