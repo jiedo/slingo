@@ -99,11 +99,11 @@
         "enLabel": "Citadel PA",
         "tag": "BUNKER",
         "color": "#ef4444",
-        "pitch": 0.92,
+        "pitch": 1.04,
         "speaker": "zh_male_m191_uranus_bigtts",
         "enSpeaker": "en_male_tim_uranus_bigtts",
-        "speechRate": -12,
-        "enSpeechRate": -14
+        "speechRate": 12,
+        "enSpeechRate": 10
       }
     },
     "lines": {
@@ -481,66 +481,92 @@
       },
       "bunker": {
         "online": [
-          "地堡防御系统已上线。",
-          "要塞防卫电网启动，请保持安全距离。",
-          "全部炮塔就绪，进入警戒状态。"
+          "各位好呀！地堡防卫系统上线了，麦克风测试一二三，今天谁先来挨炮？",
+          "要塞电网全功率启动！顺便提醒一下，离我城墙远点，我可是一刻也闲不住！",
+          "全部炮塔就绪，广播喇叭开到最大，欢迎收看今天的地堡防卫实况转播！",
+          "开机完毕！装甲擦得锃亮，炮管热好了，外面那几位战车兄弟准备好了吗？"
         ],
         "mortar": [
-          "重型迫击炮发射，注意头顶。",
-          "远程炮击已锁定目标，正在开火。",
-          "高爆弹升空，请撤离落点区域。"
+          "重型迫击炮发射！抬头看天，高爆快递三秒钟后准时送达！",
+          "远程炮击锁定完毕，这一发抛物线绝了，建议你现在就开始跑！",
+          "高爆弹升空啦！别怪没提醒你，落点红圈亮起来的时候就该挪窝了！",
+          "大口径迫击炮再补一发！站在原地发呆的话我可就不客气了！",
+          "来咯来咯，重型迫击炮热乎出炉，接稳了别手滑！"
         ],
         "fire": [
-          "发现目标，机炮开火。",
-          "外围防线启动压制射击。",
-          "敌方战车进入射程，自动炮塔正在拦截。"
+          "抓到你了！机炮全速扫射，别老在城墙外面鬼鬼祟祟的！",
+          "外围防线开火！这射速听着爽不爽？还敢再往前凑半步吗？",
+          "自动炮塔锁定目标，哒哒哒给你来一套热情的欢迎礼炮！",
+          "哎呀有人进射程了！炮塔转起来，别想从我眼皮子底下溜过去！",
+          "压制射击启动！你就乖乖退回去吧，我子弹多得打不完！"
         ],
         "intercept": [
-          "侦测到来袭炮弹，正在拦截。",
-          "防空炮塔启动，天空已封锁。"
+          "想偷袭我？门都没有！防空炮塔直接给你空中拆了！",
+          "侦测到来袭炮弹，顺手拦截！麻烦别往我地盘上乱扔石头好不好？",
+          "防空系统全开，天空已经封锁，你扔多少颗我拦多少颗！",
+          "漂亮！又拦下来一发，我这防空炮塔的反应速度简直无敌！"
         ],
         "laser": [
-          "内防激光启动！",
-          "近距离威胁锁定，激光炮塔开火。"
+          "内防激光启动！靠这么近干嘛，想免费体验一下激光烧烤吗？",
+          "近距离威胁锁定！激光炮塔全功率照射，赶紧给我退后！",
+          "滋滋滋！内防激光招呼上，谁让你不敲门就往院子里钻的？",
+          "离我反应堆远点！激光已经对准你车顶了，再凑近就给你抛个光！"
         ],
         "under_attack": [
-          "装甲受击。",
-          "外墙遭到炮火攻击，结构依然稳固。",
-          "防线受到火力袭击，正在反击。"
+          "喂喂喂！别打我外墙，刚刷的漆都被你们蹭花了！",
+          "装甲受击！就这点挠痒痒的力道也想拆我？炮塔们给我还击！",
+          "外墙中弹了，不过结构稳得很！有本事站着别动跟我对轰啊！",
+          "哎哟谁在敲我大门？没预约不接待，自动炮塔给我赶出去！",
+          "又挨了一炮！你们这么针对我一个固定建筑，讲不讲武德啊？"
         ],
         "breach": [
-          "警告，外墙已被击穿！",
-          "大门失守，切换至内部防御模式。",
-          "防线出现缺口，所有剩余炮塔集中护卫核心。"
+          "警告警告！外墙被击穿了！好家伙你们真拆家啊，内部防御全开！",
+          "大门失守了！保安呢？哦我就是保安！剩余炮塔全都给我顶上！",
+          "防线破了个口子！别得意太早，里面还有激光在等着招待你们呢！",
+          "城墙塌了一块，通风倒是变好了，但谁敢钻进来我照打不误！"
         ],
         "turret_lost": [
-          "一座炮塔已被摧毁。",
-          "防卫武器离线，正在重新分配火力。"
+          "哎呀我一座炮塔报销了！那可是刚保养过的，赔钱！",
+          "一座防卫炮塔离线！别高兴太早，我还有别的炮塔盯着你呢！",
+          "炮塔少了一个，火力重新分配，剩下的兄弟们加把劲给我打回来！",
+          "喂，拆我炮塔干嘛？我这就把账记在小本本上！"
         ],
         "intruder": [
-          "红色警报，有敌军闯入地堡内部！",
-          "警告，敌方战车正在逼近反应堆核心。"
+          "红色警报！有人闯进地堡院子里了！保安系统全面炸锅，快把他轰出去！",
+          "喂！外面那台战车，谁允许你开进反应堆大厅的？赶紧给我倒车出去！",
+          "入侵者入侵者！你离我核心太近了，激光和炮塔马上联合招待你！",
+          "警报拉响！不速之客溜进来了，今天不让你掉层皮我就不叫要塞！"
         ],
         "core_warn": [
-          "核心受损，完整度低于一半！",
-          "警告，中央反应堆正在承受猛烈攻击。"
+          "核心血量掉到一半以下了！各位炮塔别摸鱼了，赶紧把火力拉满啊！",
+          "警告！中央反应堆被打得直冒火花，你们下手能不能轻点？",
+          "核心受损过半！警报灯都快闪坏了，赶紧把这帮拆迁队赶出去！"
         ],
         "core_critical": [
-          "核心危急！能量电网即将崩溃！",
-          "紧急警报，反应堆即将失守！"
+          "核心危急！能量电网马上撑不住了，所有炮塔给我拼命开火别停！",
+          "紧急警报！反应堆快要炸啦！我话还没说完呢，你们别真把我拆了啊！",
+          "红灯狂闪！核心见底了！就算要关机我也要拉一台战车垫背！"
         ],
         "kill": [
-          "目标已清除。",
-          "敌方战车已被地堡火力击毁。"
+          "目标已清除！早就跟你说过别惹地堡，非不听劝吧！",
+          "漂亮，击毁一台！要塞防卫战绩加一，还有谁想来排队领盒饭？",
+          "敌方战车已被轰成废铁！顺便播报一下，我的火力今天状态极佳！",
+          "又送走一位！这就是擅闯军事禁区的标准下场！"
         ],
         "bunker_destroyed": [
-          "核心被毁，系统正在关闭。",
-          "能源中断，要塞防卫全面离线。"
+          "核心被毁……电网断了……行吧你们赢了，我先关机睡一觉，下局接着聊……",
+          "能源彻底中断，要塞离线……等等我最后再说一句，刚才那炮真不讲武德……",
+          "系统全面关闭……广播站暂时停播，咱们下一局战场不见不散……"
         ],
         "ambient": [
-          "所有系统运行正常。",
-          "正在扫描战场外围。",
-          "此处为军事禁区，靠近城墙的战车将遭到攻击。"
+          "雷达全速扫描中，外面各位打得挺热闹嘛，怎么不来找我玩？",
+          "所有系统运行正常，顺便播报今日战况：我依然稳如泰山！",
+          "此处为军事禁区，靠近城墙免费赠送炮弹套餐，先到先得！",
+          "喂喂，外面那几台战车别光顾着互殴啊，记得给地堡留点戏份！",
+          "炮塔校准完毕，弹药管够，话说这风速吹得我天线直晃悠。",
+          "核心能量满格，防御电网嗡嗡作响，今天也是元气满满的守家一天！",
+          "实时扫描报告：有人在偷偷绕后，别以为我雷达看不见你哦！",
+          "广播频道有点安静啊，我来给大家暖个场，顺便检查一下激光预热！"
         ]
       }
     },
@@ -924,89 +950,92 @@
       },
       "bunker": {
         "online": [
-          "Bunker defenses are online.",
-          "Defense grid active. Stay clear.",
-          "Citadel security is online. All turrets are ready.",
-          "Warning. Fortress defense systems are active. Keep your distance."
+          "Mic check one two! Citadel defenses are online and I have plenty to say today!",
+          "Defense grid powered up, speakers at max volume! Who wants to test my walls first?",
+          "All turrets ready, radar spinning, coffee brewing! Welcome to the Citadel live show!",
+          "Fortress PA is live! Keep back from the walls unless you want a very loud welcome!"
         ],
         "mortar": [
-          "Mortar firing! Watch the sky!",
-          "Heavy shell away.",
-          "Mortar locked on target. Firing heavy round now.",
-          "Long-range bombardment launched. Clear the impact zone immediately."
+          "Mortar away! Heads up out there, special high-explosive delivery coming right down!",
+          "Heavy shell launched! That arc looks gorgeous, you might want to start moving!",
+          "Long-range mortar locked and fired! Don't say I didn't warn you about the red ring!",
+          "Another heavy mortar round in the air! Standing still is really not a great idea!",
+          "Boom tube firing! Catch this express package from the Citadel roof!"
         ],
         "fire": [
-          "Target spotted. Opening fire.",
-          "Autocannon active.",
-          "Hostile tank in range. Firing suppression burst.",
-          "Perimeter guns engaging target. Fall back from the gate."
+          "Spotted you! Autocannons spinning up, stop sneaking around my walls!",
+          "Hostile tank in range! Have a complimentary burst of suppression fire!",
+          "Perimeter guns opening up! Come on, step a little closer, I dare you!",
+          "Target locked! Firing a quick hello from my outer turrets, hope you like sparks!",
+          "Hey, no loitering by the gate! Autocannons are on the case!"
         ],
         "intercept": [
-          "Incoming shell! Intercepting!",
-          "Air defense active.",
-          "Enemy shell detected. Launching point-defense interceptor.",
-          "Airspace is locked down. Incoming artillery will be shot down."
+          "Nice try! Incoming shell intercepted right out of the sky!",
+          "Air defense active! Please stop throwing rocks at my fortress, thank you!",
+          "Point-defense turret locked and smashed that shell! My airspace stays spotless!",
+          "Denied! You can keep lobbing shells and I will keep knocking them down!"
         ],
         "laser": [
-          "Laser defense active!",
-          "Inner defense firing!",
-          "Close-range threat detected. Inner laser is engaging.",
-          "You are too close to the reactor. Laser grid is live."
+          "Inner laser firing! Getting way too cozy in my courtyard, buddy!",
+          "Close-range threat locked! Enjoy a quick beam from the interior laser grid!",
+          "Zzzap! Nobody walks into my lobby without an invitation!",
+          "Too close to the reactor! The laser turret says back up right now!"
         ],
         "under_attack": [
-          "Armor hit!",
-          "We are under attack.",
-          "Outer wall took a hit. Armor is still holding.",
-          "Enemy fire detected on the perimeter. Returning fire now."
+          "Hey! Watch the paint! I just had those outer walls polished!",
+          "Armor hit! Is that really the best you've got? Turrets, return the favor!",
+          "Ouch, rude! Knocking on the fortress wall without an appointment? Firing back!",
+          "Outer wall took a hit, still solid as a rock! Come on, try harder!",
+          "Stop poking my armor! Picking on a stationary building is totally unfair!"
         ],
         "breach": [
-          "Warning! Wall breached!",
-          "Gate down! Stay alert!",
-          "Alert! Outer defense breached. Switching to inner security.",
-          "Perimeter armor has failed. All remaining turrets, protect the core."
+          "Alert! Wall breached! Oh great, now there is a draft in here! Inner defenses, wake up!",
+          "Gate is down! Security! Wait, I am security! All remaining turrets, cover the core!",
+          "Perimeter breached! Don't celebrate yet, the inner lasers are dying to meet you!",
+          "Hey, you broke my wall! That is coming out of your repair budget!"
         ],
         "turret_lost": [
-          "Turret down!",
-          "Weapon offline.",
-          "Defense turret destroyed. Adjusting firing coverage.",
-          "One weapon emplacement is offline. Other turrets are still active."
+          "Hey, one of my turrets just blew up! That was my favorite one!",
+          "Weapon emplacement offline! No worries, I still have plenty of barrels pointed at you!",
+          "Turret down! Rebalancing firepower, everybody else pick up the slack!",
+          "Seriously, you trashed my turret? Oh, now it is personal!"
         ],
         "intruder": [
-          "Intruder inside! Red alert!",
-          "Enemy inside the bunker!",
-          "Warning! Hostile vehicle has entered the inner courtyard.",
-          "Security breach detected. An enemy tank is approaching the reactor core."
+          "Red alert! Intruder inside the courtyard! Somebody escort this tank out with lasers!",
+          "Hey! Who let you drive into the reactor hall? Put it in reverse right now!",
+          "Security breach! Hostile tank approaching the core! All interior weapons, light them up!",
+          "Intruder alert! Uninvited guest on the floor, prepare for maximum hospitality!"
         ],
         "core_warn": [
-          "Core damaged! Fifty percent left!",
-          "Reactor under fire!",
-          "Warning. Central reactor integrity has dropped below half.",
-          "Alert. The main core is taking heavy damage. Defend the chamber."
+          "Core integrity below fifty percent! Turrets, stop slacking and push them back!",
+          "Warning! Central reactor is throwing sparks here, could you guys aim somewhere else?",
+          "Half my core health is gone! All defense systems, overdrive right now!"
         ],
         "core_critical": [
-          "Core critical! Danger!",
-          "Reactor failing!",
-          "Critical alert! Reactor core is about to collapse.",
-          "Emergency. Power grid unstable. Core meltdown is imminent."
+          "Core critical! Power grid shaking! Keep firing everyone, I am not done talking yet!",
+          "Emergency alert! Reactor meltdown imminent! Hold the line, don't pull my plug!",
+          "Red lights flashing everywhere! Core is nearly gone, somebody take one down with me!"
         ],
         "kill": [
-          "Target destroyed.",
-          "Threat removed.",
-          "Hostile tank neutralized by bunker defenses.",
-          "One intruder down. Perimeter defense remains in control."
+          "Target neutralized! Told you not to mess with the Citadel!",
+          "Boom, one intruder down! Score one for fortress engineering!",
+          "Hostile tank eliminated! Who else wants to line up for a free tour?",
+          "Threat removed! That is what happens when you ignore the warning signs!"
         ],
         "bunker_destroyed": [
-          "Core destroyed. Shutting down.",
-          "Power lost. Defenses offline.",
-          "Reactor offline. All fortress weapons are powering down.",
-          "Critical failure. The citadel has fallen. Emergency shutdown complete."
+          "Core destroyed... power failing... okay fine, you win this round, shutting down...",
+          "Reactor offline... wait, let me say one last thing... alright, see you next match...",
+          "Critical failure... Citadel PA signing off... catch you all on the next broadcast..."
         ],
         "ambient": [
-          "All systems normal.",
-          "Scanning the battlefield.",
-          "Perimeter scan complete. All defense turrets are standing by.",
-          "This is a restricted zone. Any tank approaching the walls will be fired upon.",
-          "Citadel power grid is stable. Radar is tracking all nearby vehicles."
+          "Radar spinning, all systems green! Looks busy out there, don't forget to visit!",
+          "Perimeter scan complete! Still standing tall, still watching every move you make!",
+          "Reminder: this is a restricted zone, and my turrets are super eager to say hi!",
+          "Hey tanks, quit fighting each other for a second and give the fortress some airtime!",
+          "Ammo stocked, lasers warm, wind blowing right across my antenna array!",
+          "Citadel power grid at one hundred percent! Another lively day on guard duty!",
+          "Live radar update: I see somebody trying to flank around the back, nice try!",
+          "Channel feels way too quiet, so here is your friendly fortress status update!"
         ]
       }
     }

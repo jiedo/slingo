@@ -59,7 +59,7 @@ var DefaultVoices = map[string]VoiceOverride{
 	"survivor":    {Speaker: "zh_female_cancan_uranus_bigtts", SpeechRate: intPtr(-12)},
 	"ibot":        {Speaker: "zh_male_m191_uranus_bigtts", SpeechRate: intPtr(-15)},
 	"remote":      {Speaker: "zh_female_vv_uranus_bigtts", SpeechRate: intPtr(-5)},
-	"bunker":      {Speaker: "zh_male_m191_uranus_bigtts", SpeechRate: intPtr(-12)},
+	"bunker":      {Speaker: "zh_male_m191_uranus_bigtts", SpeechRate: intPtr(12), Context: "用语速偏快、精力充沛、碎碎念爱接话的话痨军事要塞广播语气清晰播报"},
 }
 
 // DefaultVoicesEn maps each tank archetype to a verified Doubao TTS 2.0 English/bilingual speaker (clear, comfortable pace).
@@ -72,7 +72,7 @@ var DefaultVoicesEn = map[string]VoiceOverride{
 	"survivor":    {Speaker: "zh_female_cancan_uranus_bigtts", SpeechRate: intPtr(-16)},
 	"ibot":        {Speaker: "zh_male_m191_uranus_bigtts", SpeechRate: intPtr(-18)},
 	"remote":      {Speaker: "zh_female_vv_uranus_bigtts", SpeechRate: intPtr(-12)},
-	"bunker":      {Speaker: "en_male_tim_uranus_bigtts", SpeechRate: intPtr(-14)},
+	"bunker":      {Speaker: "en_male_tim_uranus_bigtts", SpeechRate: intPtr(10), Context: "Speak at a brisk, lively, talkative pace like an overly chatty fortress PA announcer"},
 }
 
 func intPtr(v int) *int { return &v }

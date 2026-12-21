@@ -439,7 +439,7 @@
       this.currentChatter = null;
       this.globalGap = 0;
       this.ambientTimer = 6;
-      this.bunkerAmbientTimer = 18;
+      this.bunkerAmbientTimer = 5;
       this.bunkerGlobalUntil = 0;
       this.bunkerAnnouncedOnline = false;
       this.bunkerCooldown = new Map();
@@ -1230,7 +1230,7 @@
       this.bunkerIntruderUntil.clear();
       this.bunkerGlobalUntil = 0;
       this.bunkerAnnouncedOnline = false;
-      this.bunkerAmbientTimer = 18;
+      this.bunkerAmbientTimer = 5;
       this.recentEvents.length = 0;
       this.chatHistory.length = 0;
       this.knownTankKey = '';
@@ -1280,7 +1280,7 @@
             const killerBunker = bunkersByName.get(ev.actor)
               || this._nearestActiveBunker(frame, ev.pos);
             if (killerBunker && !killerBunker.destroyed) {
-              this.sayBunkerEvent(killerBunker, 'kill', 0.85);
+              this.sayBunkerEvent(killerBunker, 'kill', 0.95);
             }
           }
         } else if (ev.type === 'bunker_destroyed' && ev.target) {
@@ -1288,29 +1288,29 @@
           if (b) this.sayBunkerEvent(b, 'bunker_destroyed', 1.0);
         } else if (ev.type === 'bunker_breach' && ev.target) {
           const b = bunkersByName.get(ev.target);
-          if (b && !b.destroyed) this.sayBunkerEvent(b, 'breach', 0.8);
+          if (b && !b.destroyed) this.sayBunkerEvent(b, 'breach', 1.0);
         } else if (ev.type === 'bunker_turret_destroy' && ev.target) {
           const bName = String(ev.target).split(':')[0];
           const b = bunkersByName.get(bName);
-          if (b && !b.destroyed) this.sayBunkerEvent(b, 'turret_lost', 0.7);
+          if (b && !b.destroyed) this.sayBunkerEvent(b, 'turret_lost', 0.95);
         } else if (ev.type === 'bunker_laser' && ev.actor) {
           const b = bunkersByName.get(ev.actor);
-          if (b && !b.destroyed) this.sayBunkerEvent(b, 'laser', 0.35);
+          if (b && !b.destroyed) this.sayBunkerEvent(b, 'laser', 0.75);
         } else if (ev.type === 'bunker_fire' && ev.actor) {
           const b = bunkersByName.get(ev.actor);
           if (b && !b.destroyed) {
             if (ev.detail === 'mortar') {
-              this.sayBunkerEvent(b, 'mortar', 0.28);
+              this.sayBunkerEvent(b, 'mortar', 0.65);
             } else if (ev.detail === 'interceptor') {
-              this.sayBunkerEvent(b, 'intercept', 0.32);
+              this.sayBunkerEvent(b, 'intercept', 0.7);
             } else {
-              this.sayBunkerEvent(b, 'fire', 0.16);
+              this.sayBunkerEvent(b, 'fire', 0.48);
             }
           }
         } else if (ev.type === 'bunker_hit' && ev.target) {
           const bName = String(ev.target).split(':')[0];
           const b = bunkersByName.get(bName);
-          if (b && !b.destroyed) this.sayBunkerEvent(b, 'under_attack', 0.16);
+          if (b && !b.destroyed) this.sayBunkerEvent(b, 'under_attack', 0.5);
         } else if (ev.type === 'lava_damage' && ev.target) {
           const victim = byName.get(ev.target);
           if (victim && victim.alive && victim.controller !== 'human') {
@@ -1378,7 +1378,7 @@
         // Bunker derived alerts: startup online PA, core HP thresholds, and perimeter intrusion
         const activeBunkers = (frame.bunkers || []).filter((b) => b && !b.destroyed);
         if (activeBunkers.length && !frame.game_over) {
-          if (!this.bunkerAnnouncedOnline && frame.tick >= 12) {
+          if (!this.bunkerAnnouncedOnline && frame.tick >= 6) {
             this.bunkerAnnouncedOnline = true;
             this.sayBunkerEvent(activeBunkers[0], 'online', 1.0);
           }
@@ -1410,8 +1410,8 @@
                 && Math.abs(c.pos.y - b.center.y) < innerLimit
               ));
               if (intruder) {
-                this.bunkerIntruderUntil.set(b.name, this.simTime + 20.0);
-                this.sayBunkerEvent(b, 'intruder', 0.85);
+                this.bunkerIntruderUntil.set(b.name, this.simTime + 8.0);
+                this.sayBunkerEvent(b, 'intruder', 0.95);
               }
             }
           }
@@ -1517,22 +1517,22 @@
       if (this.currentChatter) {
         if (prio <= this.currentChatter.prio) return false;
         this._stopChatterAudio();
-      } else if (prio < 2 && this.globalGap > 0) {
+      } else if (prio < 2 && this.globalGap > 0.8) {
         return false;
       }
 
       const text = this._pickLine('bunker', event);
       if (!text) return false;
 
-      const meta = this.voices.bunker || { label: '地堡防卫系统', enLabel: 'Citadel PA', color: '#ef4444', pitch: 0.92 };
-      const perCd = prio >= 3 ? 4.0 : (prio === 2 ? 8.5 : 14.0);
-      const globalCd = prio >= 3 ? 4.5 : (prio === 2 ? 7.5 : 11.0);
+      const meta = this.voices.bunker || { label: '地堡防卫系统', enLabel: 'Citadel PA', color: '#ef4444', pitch: 1.04 };
+      const perCd = prio >= 3 ? 1.8 : (prio === 2 ? 3.0 : 4.2);
+      const globalCd = prio >= 3 ? 1.5 : (prio === 2 ? 2.5 : 3.5);
       this.bunkerCooldown.set(bunker.name, now + perCd);
       this.bunkerGlobalUntil = now + globalCd;
 
       const duration = this.lang === 'en'
-        ? Math.max(2.6, text.split(/\s+/).length * 0.44 + 1.2)
-        : Math.max(2.4, text.length * 0.24 + 1.0);
+        ? Math.max(2.2, text.split(/\s+/).length * 0.34 + 0.9)
+        : Math.max(2.0, text.length * 0.19 + 0.8);
       const pos = bunker.center
         ? { x: bunker.center.x, y: bunker.center.y, z: (bunker.center.z || 0) + 10 }
         : { x: 0, y: 0, z: 10 };
@@ -1613,7 +1613,7 @@
           if (this.currentChatter !== u || this.mode !== 'voice' || this.simTime - asked > 4.0) return;
           const src = ctx.createBufferSource();
           src.buffer = buf;
-          const rate = meta.pitch || 0.92;
+          const rate = meta.pitch || 1.04;
           src.playbackRate.value = rate;
           const gain = ctx.createGain();
           const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
@@ -1644,8 +1644,8 @@
         synth.cancel();
         const utter = new global.SpeechSynthesisUtterance(u.text);
         utter.lang = this.lang === 'en' ? 'en-US' : 'zh-CN';
-        utter.rate = this.lang === 'en' ? 0.94 : 0.98;
-        utter.pitch = 0.9;
+        utter.rate = this.lang === 'en' ? 1.18 : 1.2;
+        utter.pitch = 1.0;
         utter.volume = 0.85;
         const voices = synth.getVoices ? synth.getVoices() : [];
         if (voices.length) {
@@ -1901,7 +1901,7 @@
         if (this.simTime > u.until && !u.audio) {
           if (u.bubble) u.bubble.fade = u.bubble.fade || 0.35;
           this.currentChatter = null;
-          this.globalGap = 2.8 + Math.random() * 2.5;
+          this.globalGap = u.isBunker ? (0.7 + Math.random() * 0.8) : (2.8 + Math.random() * 2.5);
         }
       } else if (this.globalGap > 0) {
         this.globalGap -= safeDt;
@@ -1924,14 +1924,14 @@
           }
         }
 
-        // Moderate-frequency bunker PA status broadcast when bunkers are active
+        // High-frequency chatty bunker PA broadcast when bunkers are active
         const activeBunkers = (this.lastFrame.bunkers || []).filter((b) => b && !b.destroyed);
         if (activeBunkers.length) {
           this.bunkerAmbientTimer -= safeDt;
           if (this.bunkerAmbientTimer <= 0) {
-            this.bunkerAmbientTimer = 22 + Math.random() * 12;
+            this.bunkerAmbientTimer = 5.5 + Math.random() * 4.5;
             const pickB = activeBunkers[(Math.random() * activeBunkers.length) | 0];
-            this.sayBunkerEvent(pickB, 'ambient', 0.65);
+            this.sayBunkerEvent(pickB, 'ambient', 0.92);
           }
         }
       }
