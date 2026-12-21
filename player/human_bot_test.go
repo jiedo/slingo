@@ -182,7 +182,7 @@ func TestPlayerTurretLockAndToggle(t *testing.T) {
 
 	time.Sleep(50 * time.Millisecond)
 
-	// Spawn a human player; turret should be locked to driving direction by default
+	// Spawn a human player; turret should be unlocked by default
 	spawnBody := []byte(`{"name":"LockTester","pos":{"x":0,"y":0}}`)
 	spawnRec := httptest.NewRecorder()
 	handler.ServeHTTP(spawnRec, httptest.NewRequest(http.MethodPost, "/api/player/spawn", bytes.NewReader(spawnBody)))
@@ -195,22 +195,6 @@ func TestPlayerTurretLockAndToggle(t *testing.T) {
 	if err := json.Unmarshal(spawnRec.Body.Bytes(), &spawnResp); err != nil {
 		t.Fatalf("unmarshal spawn resp: %v", err)
 	}
-
-	// Turn in place with differential wheel forces while turret is locked (no aim commands needed)
-	lf := 180.0
-	rf := -180.0
-	rawTurn, _ := json.Marshal(player.InputPayload{
-		PlayerID:        spawnResp.PlayerID,
-		LeftWheelForce:  &lf,
-		RightWheelForce: &rf,
-	})
-	turnRec := httptest.NewRecorder()
-	handler.ServeHTTP(turnRec, httptest.NewRequest(http.MethodPost, "/api/player/input", bytes.NewReader(rawTurn)))
-	if turnRec.Code != http.StatusOK {
-		t.Fatalf("turn input status=%d", turnRec.Code)
-	}
-
-	time.Sleep(220 * time.Millisecond)
 
 	getLatestPlayer := func() (core.CatapultSnapshot, bool) {
 		repRec := httptest.NewRecorder()
@@ -230,12 +214,79 @@ func TestPlayerTurretLockAndToggle(t *testing.T) {
 		return core.CatapultSnapshot{}, false
 	}
 
-	cLocked, ok := getLatestPlayer()
+	time.Sleep(120 * time.Millisecond)
+
+	cDefault, ok := getLatestPlayer()
 	if !ok {
 		t.Fatalf("LockTester not found in snapshots")
 	}
+	if cDefault.TurretLocked {
+		t.Fatalf("expected human player to have turret_locked=false by default")
+	}
+
+	// Point turret 120 degrees away from current heading without unlocking first
+	zero := 0.0
+	customDir := cDefault.Direction + 120.0
+	if customDir >= 360.0 {
+		customDir -= 360.0
+	}
+	elev := 35.0
+	rawAim, _ := json.Marshal(player.InputPayload{
+		PlayerID:        spawnResp.PlayerID,
+		LeftWheelForce:  &zero,
+		RightWheelForce: &zero,
+		AimDirection:    &customDir,
+		AimElevation:    &elev,
+	})
+	aimRec := httptest.NewRecorder()
+	handler.ServeHTTP(aimRec, httptest.NewRequest(http.MethodPost, "/api/player/input", bytes.NewReader(rawAim)))
+	if aimRec.Code != http.StatusOK {
+		t.Fatalf("aim input status=%d", aimRec.Code)
+	}
+
+	time.Sleep(220 * time.Millisecond)
+
+	cAimed, ok := getLatestPlayer()
+	if !ok {
+		t.Fatalf("LockTester not found after free aim")
+	}
+	if cAimed.TurretLocked {
+		t.Fatalf("expected turret_locked=false during default free aim")
+	}
+	diffUnlocked := cAimed.AimDirection - customDir
+	if diffUnlocked < -180 {
+		diffUnlocked += 360
+	} else if diffUnlocked > 180 {
+		diffUnlocked -= 360
+	}
+	if diffUnlocked > 2.0 || diffUnlocked < -2.0 {
+		t.Fatalf("expected default unlocked aim_direction near %.2f, got %.2f (hull %.2f)", customDir, cAimed.AimDirection, cAimed.Direction)
+	}
+
+	// Lock turret and turn in place with differential wheel forces; aim_direction should track heading
+	locked := true
+	lf := 180.0
+	rf := -180.0
+	rawLock, _ := json.Marshal(player.InputPayload{
+		PlayerID:        spawnResp.PlayerID,
+		LeftWheelForce:  &lf,
+		RightWheelForce: &rf,
+		TurretLocked:    &locked,
+	})
+	lockRec := httptest.NewRecorder()
+	handler.ServeHTTP(lockRec, httptest.NewRequest(http.MethodPost, "/api/player/input", bytes.NewReader(rawLock)))
+	if lockRec.Code != http.StatusOK {
+		t.Fatalf("lock input status=%d", lockRec.Code)
+	}
+
+	time.Sleep(220 * time.Millisecond)
+
+	cLocked, ok := getLatestPlayer()
+	if !ok {
+		t.Fatalf("LockTester not found after lock")
+	}
 	if !cLocked.TurretLocked {
-		t.Fatalf("expected human player to have turret_locked=true by default")
+		t.Fatalf("expected turret_locked=true after lock")
 	}
 	diffLocked := cLocked.AimDirection - cLocked.Direction
 	if diffLocked < -180 {
@@ -247,21 +298,13 @@ func TestPlayerTurretLockAndToggle(t *testing.T) {
 		t.Fatalf("expected locked turret aim_direction (%.2f) to match direction (%.2f)", cLocked.AimDirection, cLocked.Direction)
 	}
 
-	// Unlock turret and point it 120 degrees away from current heading
+	// Unlock turret again and verify turret_locked returns to false
 	unlocked := false
-	zero := 0.0
-	customDir := cLocked.Direction + 120.0
-	if customDir >= 360.0 {
-		customDir -= 360.0
-	}
-	elev := 35.0
 	rawUnlock, _ := json.Marshal(player.InputPayload{
 		PlayerID:        spawnResp.PlayerID,
 		LeftWheelForce:  &zero,
 		RightWheelForce: &zero,
 		TurretLocked:    &unlocked,
-		AimDirection:    &customDir,
-		AimElevation:    &elev,
 	})
 	unlockRec := httptest.NewRecorder()
 	handler.ServeHTTP(unlockRec, httptest.NewRequest(http.MethodPost, "/api/player/input", bytes.NewReader(rawUnlock)))
@@ -269,7 +312,7 @@ func TestPlayerTurretLockAndToggle(t *testing.T) {
 		t.Fatalf("unlock input status=%d", unlockRec.Code)
 	}
 
-	time.Sleep(220 * time.Millisecond)
+	time.Sleep(120 * time.Millisecond)
 
 	cUnlocked, ok := getLatestPlayer()
 	if !ok {
@@ -277,45 +320,5 @@ func TestPlayerTurretLockAndToggle(t *testing.T) {
 	}
 	if cUnlocked.TurretLocked {
 		t.Fatalf("expected turret_locked=false after unlock")
-	}
-	diffUnlocked := cUnlocked.AimDirection - customDir
-	if diffUnlocked < -180 {
-		diffUnlocked += 360
-	} else if diffUnlocked > 180 {
-		diffUnlocked -= 360
-	}
-	if diffUnlocked > 2.0 || diffUnlocked < -2.0 {
-		t.Fatalf("expected unlocked aim_direction near %.2f, got %.2f (hull %.2f)", customDir, cUnlocked.AimDirection, cUnlocked.Direction)
-	}
-
-	// Re-lock turret; aim_direction should snap back to chassis direction
-	relocked := true
-	rawRelock, _ := json.Marshal(player.InputPayload{
-		PlayerID:     spawnResp.PlayerID,
-		TurretLocked: &relocked,
-	})
-	relockRec := httptest.NewRecorder()
-	handler.ServeHTTP(relockRec, httptest.NewRequest(http.MethodPost, "/api/player/input", bytes.NewReader(rawRelock)))
-	if relockRec.Code != http.StatusOK {
-		t.Fatalf("relock input status=%d", relockRec.Code)
-	}
-
-	time.Sleep(120 * time.Millisecond)
-
-	cRelocked, ok := getLatestPlayer()
-	if !ok {
-		t.Fatalf("LockTester not found after relock")
-	}
-	if !cRelocked.TurretLocked {
-		t.Fatalf("expected turret_locked=true after relock")
-	}
-	diffRelocked := cRelocked.AimDirection - cRelocked.Direction
-	if diffRelocked < -180 {
-		diffRelocked += 360
-	} else if diffRelocked > 180 {
-		diffRelocked -= 360
-	}
-	if diffRelocked > 0.5 || diffRelocked < -0.5 {
-		t.Fatalf("expected relocked aim_direction (%.2f) to match direction (%.2f)", cRelocked.AimDirection, cRelocked.Direction)
 	}
 }

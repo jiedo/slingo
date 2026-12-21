@@ -122,8 +122,7 @@ func (self *Catapult) SetController(controller, playerID string) {
 	self.controller = controller
 	self.playerID = playerID
 	if controller == "human" {
-		self.turretLocked = true
-		self.aim_direction = self.direction
+		self.turretLocked = false
 		self.aimOverrideTicks = 0
 	}
 	self.mu.Unlock()

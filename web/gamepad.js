@@ -355,7 +355,7 @@
       this.driveMode = 'arcade'; // 'arcade' | 'tank'
       this.cameraMode = 'free';  // 'free' | 'follow'
       this.scopeEnabled = true;  // First-person gunner auto-aim scope (optional / toggleable)
-      this.turretLocked = true;  // Lock turret yaw to vehicle driving direction (toggleable)
+      this.turretLocked = false; // Lock turret yaw to vehicle driving direction (toggleable)
       this.preferredAmmo = 'stone';
 
       this.terrain = null;

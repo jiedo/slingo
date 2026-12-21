@@ -82,7 +82,7 @@ func NewHumanBot(id, name string) *HumanBot {
 	return &HumanBot{
 		id:           id,
 		name:         name,
-		turretLocked: true,
+		turretLocked: false,
 		preferredMat: ui.Stone,
 		notifyCh:     make(chan struct{}, 1),
 		stopCh:       make(chan struct{}),
