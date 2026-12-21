@@ -25,7 +25,7 @@
     "survivor": { "speaker": "zh_female_cancan_uranus_bigtts", "speechRate": -12, "context": "用冷静知性、从容淡定、暗藏算计的语气慢慢说" },
     "ibot": { "speaker": "zh_male_m191_uranus_bigtts", "speechRate": -15, "context": "用老实憨厚、略带无奈和社畜自嘲的语气慢慢说" },
     "remote": { "speaker": "zh_female_vv_uranus_bigtts", "speechRate": -5, "context": "用冷静克制、略带科幻感的语气清晰地说" },
-    "bunker": { "speaker": "zh_male_m191_uranus_bigtts", "speechRate": -12, "context": "用沉稳威严、清晰有力的军事要塞自动广播语气播报" }
+    "bunker": { "speaker": "zh_male_m191_uranus_bigtts", "speechRate": 12, "context": "用语速偏快、精力充沛、碎碎念爱接话的话痨军事要塞广播语气清晰播报" }
   },
   "voicesEn": {
     "sniper": { "speaker": "en_male_tim_uranus_bigtts", "speechRate": -15, "context": "Speak clearly at a calm, unhurried, confident pace" },
@@ -36,6 +36,6 @@
     "survivor": { "speaker": "zh_female_cancan_uranus_bigtts", "speechRate": -16, "context": "Speak slowly and calmly in a cool, calculating tone" },
     "ibot": { "speaker": "zh_male_m191_uranus_bigtts", "speechRate": -18, "context": "Speak slowly and clearly in an honest, slightly tired intern tone" },
     "remote": { "speaker": "zh_female_vv_uranus_bigtts", "speechRate": -12, "context": "Speak clearly at a steady, composed, slightly futuristic pace" },
-    "bunker": { "speaker": "en_male_tim_uranus_bigtts", "speechRate": -14, "context": "Speak clearly, steadily, and authoritatively like a fortress PA announcement system" }
+    "bunker": { "speaker": "en_male_tim_uranus_bigtts", "speechRate": 10, "context": "Speak at a brisk, lively, talkative pace like an overly chatty fortress PA announcer" }
   }
 }

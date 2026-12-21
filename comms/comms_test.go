@@ -94,6 +94,13 @@ func TestEnglishPromptAndVoiceResolution(t *testing.T) {
 	if bunkerEn.Speaker != "en_male_tim_uranus_bigtts" {
 		t.Fatalf("expected en_male_tim_uranus_bigtts for EN bunker, got %s", bunkerEn.Speaker)
 	}
+	if bunkerEn.SpeechRate <= 0 {
+		t.Fatalf("expected faster positive speech rate for EN bunker, got %d", bunkerEn.SpeechRate)
+	}
+	bunkerZh := cfg.ResolveVoiceForLang("zh", "bunker", "", nil)
+	if bunkerZh.SpeechRate <= 0 {
+		t.Fatalf("expected faster positive speech rate for ZH bunker, got %d", bunkerZh.SpeechRate)
+	}
 }
 
 func TestBunkerPromptAndReplyParsing(t *testing.T) {

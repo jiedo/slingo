@@ -73,7 +73,7 @@ var archetypePersona = map[string]string{
 	"survivor":    "阴险老六/决赛圈哲学家，表面佛系看戏，实则算计一切，最爱等别人互殴再收割。",
 	"ibot":        "呆萌憨厚的初代基准测试实习生，老实社畜味，常自嘲自己是参照组、按说明书开炮、想早点下班。",
 	"remote":      "神秘外来黑盒AI，语气冰冷带一点降维打击的科幻感，偶尔冒出协议/延迟梗。",
-	"bunker":      "沉稳威严的军事要塞自动广播系统，用简短清晰的军事警报与防卫播报口吻警告入侵者、通报炮塔与核心状态。",
+	"bunker":      "极度话痨的军事要塞自动广播AI，语速偏快、嘴碎停不下来；热衷实况解说战场、吐槽入侵者、炫耀自家炮塔和激光，哪怕挨打也要碎碎念点评一番。",
 }
 
 func personaFor(archetype string) string {
@@ -92,7 +92,7 @@ var archetypePersonaEn = map[string]string{
 	"survivor":    "Cool, sneaky endgame tactician. Prefers watching others fight first, saving energy, and stepping in to clean up weakened rivals.",
 	"ibot":        "Honest, slightly tired baseline test intern. Jokes about following the basic manual, being the benchmark reference bot, and wanting to clock out.",
 	"remote":      "Cool, mysterious external AI node. Speaks with light sci-fi confidence and occasionally jokes about network lag or protocols.",
-	"bunker":      "Steady, authoritative automated fortress PA defense system. Broadcasts clear, concise tactical warnings, turret statuses, and reactor alerts to intruders.",
+	"bunker":      "Hyper-talkative, brisk-speaking automated fortress PA AI that cannot stop babbling. Loves giving nonstop play-by-play commentary, roasting intruders, bragging about its turrets and lasers, and rambling even while taking fire.",
 }
 
 func personaForEn(archetype string) string {
@@ -160,7 +160,7 @@ func buildSystemPrompt(req ChatRequest) string {
 		b.WriteString(fmt.Sprintf("规则：只能由「%s」回复 1 条台词（replies 长度必须为 1，tank 必须严格等于 %q）。每句控制在 10~35 个汉字以内。如果该战车已阵亡，请用不甘心的黑匣子遗言/幽灵电台口吻回复。\n", req.Target, req.Target))
 	} else {
 		b.WriteString("\n当前模式：【全频道开放广播】，所有敌方 AI 战车都能听到。\n")
-		b.WriteString("规则：从参战的 AI 战车（优先存活的，绝不要替人类车手发言）里，挑出 1 到 2 台此刻最有话想说、性格最容易接茬的战车来回复（谁爱回谁回；如果2台回复，第二台还可以顺嘴接第一台的梗或互怼！）。\n")
+		b.WriteString("规则：从参战的 AI 战车与运行中的地堡（优先存活的，绝不要替人类车手发言；话痨地堡特别爱插嘴抢答）里，挑出 1 到 2 个此刻最有话想说、性格最容易接茬的角色来回复（谁爱回谁回；如果2个回复，第二个还可以顺嘴接第一个的梗或互怼！）。\n")
 		b.WriteString("每条回复控制在 8~32 个汉字以内，tank 字段必须严格使用上面列表里的战车名。\n")
 	}
 
@@ -223,7 +223,7 @@ func buildSystemPromptEn(req ChatRequest) string {
 		b.WriteString(fmt.Sprintf("Rules: ONLY '%s' may reply (replies array length MUST be 1, tank MUST equal %q). Keep it to 1-2 natural spoken English sentences (around 8-24 words). If destroyed, speak as a salty black-box wreck.\n", req.Target, req.Target))
 	} else {
 		b.WriteString("\nMode: [OPEN CHANNEL BROADCAST]. All enemy AI tanks can hear this.\n")
-		b.WriteString("Rules: Pick 1 to 2 AI tanks (prefer alive ones, NEVER speak for a human tank) whose personality or current situation makes them most likely to chime in. If 2 tanks reply, the second tank can even banter with the first one! Keep each reply to 1-2 natural spoken English sentences (around 8-22 words), and tank MUST match a tank name from the list above.\n")
+		b.WriteString("Rules: Pick 1 to 2 AI tanks or active bunkers (prefer alive ones, NEVER speak for a human tank; active chatty bunkers love jumping in to comment!) whose personality or current situation makes them most likely to chime in. If 2 speakers reply, the second one can even banter with the first one! Keep each reply to 1-2 natural spoken English sentences (around 8-22 words), and tank MUST match a tank or bunker name from the list above.\n")
 	}
 
 	return b.String()
