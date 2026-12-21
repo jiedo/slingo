@@ -4,7 +4,11 @@
   const MAX_WHEEL_FORCE = 200;
   const MIN_FIRE_SPEED = 18;
   const MAX_FIRE_SPEED = 75;
-  const CHARGE_RATE = 46; // m/s per second while holding fire
+  const CHARGE_RATE = 46; // m/s per second while holding Space
+  const RT_DEADZONE = 0.08;
+  const RT_SWEEP_RATE = 46; // m/s per second for digital RT triggers
+  const RT_RELEASE_LOOKBACK_MS = 105;
+  const RT_MANUAL_OVERRIDE_MS = 2500;
   const AIM_DIR_SPEED = 125; // deg/s
   const AIM_ELEV_SPEED = 55; // deg/s
   const SEND_INTERVAL_MS = 50;
@@ -374,7 +378,12 @@
       this.chargeStartTs = 0;
       this.chargeSpeed = 42;
       this.lastFireSpeed = 45;
-      this.prevFireTrigger = false;
+      this.adjustingRange = false;
+      this._rtIsAnalog = false;
+      this._rtPressStartTs = 0;
+      this._rtSweepDir = 1;
+      this._rtHistory = [];
+      this.manualRangeOverrideUntil = 0;
       this.lastButtonText = '';
 
       this.gamepadIndex = null;
@@ -431,6 +440,10 @@
           this.gamepadIndex = null;
           this.gamepadName = '';
           this.prevButtons = [];
+          this.adjustingRange = false;
+          this._rtIsAnalog = false;
+          this._rtHistory = [];
+          this.manualRangeOverrideUntil = 0;
           this.leftForce = 0;
           this.rightForce = 0;
           this._sendInput(true);
@@ -555,6 +568,100 @@
       this._renderHUD(true);
     }
 
+    _fireFromRB(now = performance.now()) {
+      if (!this.playerId || !this.alive) return;
+      const useManualRange = this.adjustingRange || now < this.manualRangeOverrideUntil;
+      if (!useManualRange && this.scopeEnabled && this.lockedSolution) {
+        this._fireLockedOrManual(true);
+      } else {
+        this._fireAtCurrentSpeed();
+      }
+    }
+
+    _fireAtCurrentSpeed() {
+      const mine = this.getMyCatapult(this.lastSnap);
+      if (mine && !mine.loaded && mine.stone_count === 0 && mine.plumbum_count === 0) {
+        this.flashStatus('弹药耗尽！靠近地面炮弹按 A / F 拾取', 2600);
+        return;
+      }
+      if (mine && mine.energy < 5) {
+        this.flashStatus('能量不足，无法发射！请拾取绿色能量包', 2600);
+        return;
+      }
+      const spd = clamp(this.lastFireSpeed, MIN_FIRE_SPEED, MAX_FIRE_SPEED);
+      this.lastFireSpeed = spd;
+      this.enqueueAction({
+        name: 'fire',
+        speed: Number(spd.toFixed(1)),
+        material: this.preferredAmmo,
+        auto_reload: true,
+      });
+      this.flashStatus(`发射! 初速 ${spd.toFixed(0)} m/s`);
+    }
+
+    _updateRangeFromRT(rtVal, dt, now) {
+      const val = clamp(Number(rtVal) || 0, 0, 1);
+      if (val > RT_DEADZONE) {
+        if (!this.adjustingRange) {
+          this.adjustingRange = true;
+          this._rtPressStartTs = now;
+          this._rtHistory = [];
+          if (this.lastFireSpeed >= MAX_FIRE_SPEED - 0.5) this._rtSweepDir = -1;
+          else if (this.lastFireSpeed <= MIN_FIRE_SPEED + 0.5) this._rtSweepDir = 1;
+        }
+        if (val > 0.02 && val < 0.98) {
+          this._rtIsAnalog = true;
+        }
+        if (this._rtIsAnalog || val < 0.98) {
+          const t = clamp((val - RT_DEADZONE) / (1 - RT_DEADZONE), 0, 1);
+          const spd = MIN_FIRE_SPEED + t * (MAX_FIRE_SPEED - MIN_FIRE_SPEED);
+          this.lastFireSpeed = spd;
+          this._rtHistory.push({ ts: now, val, speed: spd });
+          const cutoff = now - 240;
+          while (this._rtHistory.length > 1 && this._rtHistory[0].ts < cutoff) {
+            this._rtHistory.shift();
+          }
+        } else if (now - this._rtPressStartTs >= 180) {
+          // Digital trigger fallback (0/1 only): smoothly oscillate near <-> far while held
+          let next = this.lastFireSpeed + this._rtSweepDir * RT_SWEEP_RATE * dt;
+          if (next >= MAX_FIRE_SPEED) {
+            next = MAX_FIRE_SPEED;
+            this._rtSweepDir = -1;
+          } else if (next <= MIN_FIRE_SPEED) {
+            next = MIN_FIRE_SPEED;
+            this._rtSweepDir = 1;
+          }
+          this.lastFireSpeed = next;
+        } else {
+          this.lastFireSpeed = MAX_FIRE_SPEED;
+        }
+        this.manualRangeOverrideUntil = now + RT_MANUAL_OVERRIDE_MS;
+      } else if (this.adjustingRange) {
+        // Trigger released: never fire; preserve chosen range before release drop
+        this.adjustingRange = false;
+        if (this._rtIsAnalog && this._rtHistory.length > 0) {
+          const heldMs = now - this._rtPressStartTs;
+          let restored = this._rtHistory[0];
+          if (heldMs < 140) {
+            for (const s of this._rtHistory) {
+              if (s.val >= restored.val) restored = s;
+            }
+          } else {
+            const targetTs = now - RT_RELEASE_LOOKBACK_MS;
+            for (const s of this._rtHistory) {
+              if (s.ts <= targetTs) restored = s;
+              else break;
+            }
+          }
+          this.lastFireSpeed = clamp(restored.speed, MIN_FIRE_SPEED, MAX_FIRE_SPEED);
+        }
+        this._rtHistory = [];
+        this.manualRangeOverrideUntil = now + RT_MANUAL_OVERRIDE_MS;
+        this._updateChargeBarOnly();
+        this._renderHUD(true);
+      }
+    }
+
     _beginCharge() {
       if (!this.playerId || !this.alive) return;
       // In Auto-Aim Scope mode with a locked enemy, fire immediately on trigger press!
@@ -658,6 +765,9 @@
       this.leftForce = 0;
       this.rightForce = 0;
       this.charging = false;
+      this.adjustingRange = false;
+      this._rtHistory = [];
+      this.manualRangeOverrideUntil = 0;
       this.onPlayerChange(null);
       this._renderHUD();
       try {
@@ -678,6 +788,9 @@
       this.leftForce = 0;
       this.rightForce = 0;
       this.charging = false;
+      this.adjustingRange = false;
+      this._rtHistory = [];
+      this.manualRangeOverrideUntil = 0;
       this.lastProcessedTick = -1;
       this.onPlayerChange(this.playerId ? { playerId: this.playerId, name: this.playerName } : null);
       this._renderHUD();
@@ -687,6 +800,9 @@
       this.syncedAimFromServer = false;
       this.lastProcessedTick = -1;
       this.charging = false;
+      this.adjustingRange = false;
+      this._rtHistory = [];
+      this.manualRangeOverrideUntil = 0;
       this.leftForce = 0;
       this.rightForce = 0;
       this.terrain = null;
@@ -814,8 +930,11 @@
         sol.lockKey = bestTarget.lockKey || bestTarget.name;
         this.lockedSolution = sol;
         // Keep HUD/trajectory preview synced with the auto-solved elevation & speed
-        this.aimElev = clamp(sol.elev, 0, 85);
-        this.lastFireSpeed = sol.speed;
+        // unless the player is adjusting range manually with RT
+        if (!this.adjustingRange && performance.now() >= this.manualRangeOverrideUntil) {
+          this.aimElev = clamp(sol.elev, 0, 85);
+          this.lastFireSpeed = sol.speed;
+        }
       } else {
         this.lockedSolution = null;
       }
@@ -952,11 +1071,13 @@
           if (btn(12)) aimElevDelta += 25 * dt; // Up
           if (btn(13)) aimElevDelta -= 25 * dt; // Down
 
-          // RT/R2 (7) OR RB/R1 (5): tap to quick-fire, hold to charge & release to fire
-          const fireDown = btn(7) || btn(5);
-          if (fireDown && !this.prevFireTrigger) this._beginCharge();
-          if (!fireDown && this.prevFireTrigger && this.charging) this._releaseChargeFire();
-          this.prevFireTrigger = fireDown;
+          // RT/R2 (7): adjust firing range / speed only (never fires on release)
+          this._updateRangeFromRT(btnVal(7), dt, now);
+
+          // RB/R1 (5): dedicated fire button (fires immediately on press)
+          if (justPressed(5)) {
+            this._fireFromRB(now);
+          }
 
           // LB/L1 (4): toggle ammo & reload
           if (justPressed(4)) this.toggleAmmoAndReload();
@@ -981,7 +1102,8 @@
             this.flashStatus('修复生命 +10');
           }
         } else {
-          this.prevFireTrigger = false;
+          this.adjustingRange = false;
+          this._rtHistory = [];
         }
 
         this.prevButtons = gp.buttons.map((b) => !!b.pressed || Number(b.value || 0) > 0.35);
@@ -1035,7 +1157,7 @@
         }
       }
 
-      if (this.charging && this._hudRoot) {
+      if ((this.charging || this.adjustingRange) && this._hudRoot) {
         this._updateChargeBarOnly();
       }
       if (this.scopeEnabled && this.playerId && this.lastSnap) {
@@ -1088,12 +1210,14 @@
       const mine = this.getMyCatapult(frame);
       if (!mine || !mine.alive) return null;
 
+      const manualRange = this.adjustingRange || performance.now() < this.manualRangeOverrideUntil;
+      const useAutoLock = !this.charging && !manualRange && this.scopeEnabled && this.lockedSolution;
       const speed = this.charging
         ? this.chargeSpeed
-        : (this.scopeEnabled && this.lockedSolution ? this.lockedSolution.speed : this.lastFireSpeed);
+        : (useAutoLock ? this.lockedSolution.speed : this.lastFireSpeed);
       const baseAimDir = Number.isFinite(overrideDir) ? overrideDir : this.aimDir;
-      const useDir = (this.scopeEnabled && this.lockedSolution) ? this.lockedSolution.dir : baseAimDir;
-      const useElev = (this.scopeEnabled && this.lockedSolution) ? this.lockedSolution.elev : this.aimElev;
+      const useDir = useAutoLock ? this.lockedSolution.dir : baseAimDir;
+      const useElev = useAutoLock ? this.lockedSolution.elev : this.aimElev;
       const dirRad = (useDir * Math.PI) / 180;
       const elevRad = (useElev * Math.PI) / 180;
       const cosE = Math.cos(elevRad);
@@ -1127,11 +1251,11 @@
           : sampleTerrainHeight(this.terrain, this.arenaHalf, x, y);
         if (z <= groundZ) {
           pts.push({ x, y, z: groundZ });
-          return { points: pts, landing: { x, y, z: groundZ }, speed, charging: this.charging };
+          return { points: pts, landing: { x, y, z: groundZ }, speed, charging: this.charging || this.adjustingRange };
         }
         pts.push({ x, y, z });
       }
-      return { points: pts, landing: pts[pts.length - 1], speed, charging: this.charging };
+      return { points: pts, landing: pts[pts.length - 1], speed, charging: this.charging || this.adjustingRange };
     }
 
     mountHUD(parentEl) {
@@ -1227,7 +1351,7 @@
         </div>
         <div class="gs-foot">
           <span>右摇杆/方向键/点击搜敌 · 准心对准自动锁定</span>
-          <span style="color:#4ade80">RT/RB 一键击中</span>
+          <span style="color:#4ade80">RB 发射 · RT 调远近</span>
         </div>
       `;
       scope.querySelector('[data-scope-close]').onclick = () => this.toggleScope();
@@ -1667,9 +1791,10 @@
       if (!this._hudRoot) return;
       const bar = this._hudRoot.querySelector('.ph-charge-fill');
       const lbl = this._hudRoot.querySelector('.ph-charge-lbl');
-      const pct = ((this.chargeSpeed - MIN_FIRE_SPEED) / (MAX_FIRE_SPEED - MIN_FIRE_SPEED)) * 100;
+      const curSpd = this.charging ? this.chargeSpeed : this.lastFireSpeed;
+      const pct = ((curSpd - MIN_FIRE_SPEED) / (MAX_FIRE_SPEED - MIN_FIRE_SPEED)) * 100;
       if (bar) bar.style.width = `${clamp(pct, 0, 100).toFixed(0)}%`;
-      if (lbl) lbl.textContent = `${this.chargeSpeed.toFixed(0)} m/s`;
+      if (lbl) lbl.textContent = `${curSpd.toFixed(0)} m/s`;
     }
 
     _renderHUD(force = false) {
@@ -1715,7 +1840,7 @@
               <span style="width:64px;text-align:right;">${mine.energy}/${mine.capacity_energy}</span>
             </div>
             <div class="ph-row">
-              <span style="width:44px;">${this.charging ? '蓄力' : '初速'}</span>
+              <span style="width:44px;">${this.charging ? '蓄力' : (this.adjustingRange ? '调距' : '初速')}</span>
               <div class="ph-bar"><div class="ph-fill charge ph-charge-fill" style="width:${clamp(chargePct, 0, 100).toFixed(0)}%"></div></div>
               <span class="ph-charge-lbl" style="width:64px;text-align:right;">${(this.charging ? this.chargeSpeed : this.lastFireSpeed).toFixed(0)} m/s</span>
             </div>
@@ -1738,7 +1863,7 @@
           `}
           ${showToast ? `<div class="ph-toast">${showToast}</div>` : ''}
           <div class="ph-help">
-            <b>手柄</b>: 左摇杆驾驶 · 右摇杆瞄准 · <b>RT/RB</b> 发射 · <b>L3</b> 锁炮台 · <b>LT/R3</b> 开关瞄准镜 · LB切弹 · A拾取 · Y修复 · Select切视角 · <b>Start</b> 加入/全屏终局重开<br>
+            <b>手柄</b>: 左摇杆驾驶 · 右摇杆瞄准 · <b>RT</b> 调远近 · <b>RB</b> 发射 · <b>L3</b> 锁炮台 · <b>LT/R3</b> 开关瞄准镜 · LB切弹 · A拾取 · Y修复 · Select切视角 · <b>Start</b> 加入/全屏终局重开<br>
             <b>键盘</b>: WASD驾驶 · 方向键瞄准 · <b>空格</b> 发射 · <b>L</b> 锁炮台 · <b>V</b> 开关瞄准镜 · Q切弹 · F拾取 · R修复 · C切视角
           </div>
         </div>

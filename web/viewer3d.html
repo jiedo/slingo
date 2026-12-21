@@ -2349,7 +2349,7 @@ function setViewMode(nextMode, opts = {}) {
       playerCtrl.cameraMode = 'follow';
       playerCtrl._renderHUD(true);
     }
-    hudHelp.textContent = '试玩作战: WASD驾驶 · 方向键/右摇杆瞄准 · 左键/空格/RT开火 · 拖拽环视 · 滚轮调视距 · C切观战 · Tab展开侧栏';
+    hudHelp.textContent = '试玩作战: WASD驾驶 · 方向键/右摇杆瞄准 · RT调远近 · 左键/空格/RB发射 · 拖拽环视 · 滚轮调视距 · C切观战 · Tab展开侧栏';
   } else {
     toggleSidebar(false);
     if (playerCtrl && !opts.fromPlayerCtrl && playerCtrl.cameraMode !== 'free') {
