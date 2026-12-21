@@ -346,6 +346,8 @@
     constructor(opts = {}) {
       this.onCameraModeChange = opts.onCameraModeChange || (() => {});
       this.onPlayerChange = opts.onPlayerChange || (() => {});
+      this.canRematch = typeof opts.canRematch === 'function' ? opts.canRematch : (() => false);
+      this.onRematch = typeof opts.onRematch === 'function' ? opts.onRematch : (() => {});
 
       this.playerId = '';
       this.playerName = '';
@@ -898,10 +900,17 @@
           }
         }
 
-        // Start button (9): quick spawn / respawn
+        // Start button (9):
+        // - Fullscreen + match completely over: trigger "再来一局" (rematch)
+        // - While match is active: quick spawn / respawn
         if (justPressed(9)) {
-          if (!this.playerId || !this.alive) {
-            this.spawnPlayer();
+          if (this.canRematch()) {
+            this.flashStatus('手柄 Start → 再来一局！');
+            this.onRematch();
+          } else if (!(this.lastSnap && this.lastSnap.game_over)) {
+            if (!this.playerId || !this.alive) {
+              this.spawnPlayer();
+            }
           }
         }
 
@@ -1729,7 +1738,7 @@
           `}
           ${showToast ? `<div class="ph-toast">${showToast}</div>` : ''}
           <div class="ph-help">
-            <b>手柄</b>: 左摇杆驾驶 · 右摇杆瞄准 · <b>RT/RB</b> 发射 · <b>L3</b> 锁炮台 · <b>LT/R3</b> 开关瞄准镜 · LB切弹 · A拾取 · Y修复 · Select切视角<br>
+            <b>手柄</b>: 左摇杆驾驶 · 右摇杆瞄准 · <b>RT/RB</b> 发射 · <b>L3</b> 锁炮台 · <b>LT/R3</b> 开关瞄准镜 · LB切弹 · A拾取 · Y修复 · Select切视角 · <b>Start</b> 加入/全屏终局重开<br>
             <b>键盘</b>: WASD驾驶 · 方向键瞄准 · <b>空格</b> 发射 · <b>L</b> 锁炮台 · <b>V</b> 开关瞄准镜 · Q切弹 · F拾取 · R修复 · C切视角
           </div>
         </div>

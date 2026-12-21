@@ -499,6 +499,20 @@
     box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.45), 0 0 18px rgba(16, 185, 129, 0.65);
     animation: fsRematchPulse 1.6s ease-in-out infinite;
   }
+  .hud-rematch-fs .fs-kbd-hint {
+    display: none;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: rgba(15, 23, 42, 0.55);
+    border: 1px solid rgba(167, 243, 208, 0.65);
+    color: #d1fae5;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+  }
+  .hud-rematch-fs.is-over .fs-kbd-hint {
+    display: inline-block;
+  }
   @keyframes fsRematchPulse {
     0%, 100% { box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.35), 0 0 12px rgba(16, 185, 129, 0.45); }
     50% { box-shadow: 0 0 0 4px rgba(52, 211, 153, 0.65), 0 0 22px rgba(16, 185, 129, 0.85); }
@@ -966,7 +980,7 @@
     </div>
     <div class="hud-help" id="hudHelp">左键平移地图 · 滚轮缩放 · 右键原地环视 · WASD飞行 · E/Q升降 · 点击战车跟随</div>
     <div class="hud-fs-actions">
-      <button class="hud-rematch-fs" id="btnFsRematch" title="使用当前阵容与随机新种子立即重开">↻ 再来一局</button>
+      <button class="hud-rematch-fs" id="btnFsRematch" title="使用当前阵容与随机新种子立即重开（对局全部结束后全屏可按手柄 Start 触发）">↻ 再来一局 <span class="fs-kbd-hint">Start</span></button>
       <button class="hud-exit-fs" id="btnExitFs" title="退出全屏 (Esc / F)">✕ 退出全屏</button>
     </div>
     <div class="fallback-msg" id="fallbackMsg">
@@ -3906,6 +3920,7 @@ function loadJSONLText(text, label) {
   if (typeof resetSidebarCache === 'function') resetSidebarCache();
   if (sfx) sfx.resetState();
   if (typeof chatter !== 'undefined' && chatter) chatter.resetState();
+  if (btnFsRematch) btnFsRematch.classList.remove('is-over');
   followLive = false;
   playing = true;
   setStatus(label || `REPLAY (${frames.length} frames)`, '');
@@ -4653,6 +4668,18 @@ const sfx = window.SlingoAudio ? new window.SlingoAudio() : null;
 if (sfx) {
   sfx.bindUI(document.getElementById('btnSfx'), document.getElementById('volSfx'));
 }
+function canGamepadRematch() {
+  return !!(
+    isFullscreenActive()
+    && btnFsRematch
+    && !btnFsRematch.classList.contains('hidden')
+    && !btnFsRematch.disabled
+    && btnFsRematch.classList.contains('is-over')
+    && (!matchModal || !matchModal.classList.contains('open'))
+    && frames.length > 0
+    && frames[frames.length - 1].game_over
+  );
+}
 const playerCtrl = window.SlingoPlayerController ? new window.SlingoPlayerController({
   onCameraModeChange(cm) {
     setViewMode(cm === 'follow' ? 'combat' : 'spectator', { fromPlayerCtrl: true, skipAutoSpawn: true });
@@ -4663,6 +4690,12 @@ const playerCtrl = window.SlingoPlayerController ? new window.SlingoPlayerContro
     } else if (viewMode === 'combat') {
       setViewMode('spectator', { skipAutoSpawn: true });
     }
+  },
+  canRematch: canGamepadRematch,
+  onRematch() {
+    if (!canGamepadRematch()) return;
+    if (btnFsRematch) btnFsRematch.blur();
+    triggerStartMatch({});
   },
 }) : null;
 if (playerCtrl) {
