@@ -536,7 +536,14 @@
       this.scopeEnabled = !this.scopeEnabled;
       this._lastLockScope = null;
       this._lastScopeTick = -1;
-      this.flashStatus(this.scopeEnabled ? '第一人称自动瞄准镜: 开启' : '第一人称自动瞄准镜: 关闭（手动瞄准）');
+      if (this.scopeEnabled) {
+        this.adjustingRange = false;
+        this._rtHistory = [];
+        this.manualRangeOverrideUntil = 0;
+      }
+      this.flashStatus(this.scopeEnabled
+        ? '第一人称自动瞄准镜: 开启（RT 扳机射击）'
+        : '第一人称自动瞄准镜: 关闭（手动瞄准：RT 调远近 / RB 发射）');
       this._renderHUD(true);
       this._renderGunnerScope(this.lastSnap, this.getMyCatapult(this.lastSnap), true);
     }
@@ -568,14 +575,19 @@
       this._renderHUD(true);
     }
 
-    _fireFromRB(now = performance.now()) {
+    _fireAutoAim() {
       if (!this.playerId || !this.alive) return;
-      const useManualRange = this.adjustingRange || now < this.manualRangeOverrideUntil;
-      if (!useManualRange && this.scopeEnabled && this.lockedSolution) {
+      if (this.scopeEnabled && this.lockedSolution) {
         this._fireLockedOrManual(true);
       } else {
         this._fireAtCurrentSpeed();
       }
+    }
+
+    _fireFromRB() {
+      if (!this.playerId || !this.alive) return;
+      if (this.scopeEnabled) return;
+      this._fireAtCurrentSpeed();
     }
 
     _fireAtCurrentSpeed() {
@@ -1071,12 +1083,22 @@
           if (btn(12)) aimElevDelta += 25 * dt; // Up
           if (btn(13)) aimElevDelta -= 25 * dt; // Down
 
-          // RT/R2 (7): adjust firing range / speed only (never fires on release)
-          this._updateRangeFromRT(btnVal(7), dt, now);
-
-          // RB/R1 (5): dedicated fire button (fires immediately on press)
-          if (justPressed(5)) {
-            this._fireFromRB(now);
+          if (this.scopeEnabled) {
+            // Auto-aim mode: RT/R2 (7) fires directly; RB/R1 (5) is only for manual aim
+            if (this.adjustingRange) {
+              this.adjustingRange = false;
+              this._rtHistory = [];
+            }
+            this.manualRangeOverrideUntil = 0;
+            if (justPressed(7)) {
+              this._fireAutoAim();
+            }
+          } else {
+            // Manual-aim mode: RT/R2 (7) adjusts firing range / speed; RB/R1 (5) fires
+            this._updateRangeFromRT(btnVal(7), dt, now);
+            if (justPressed(5)) {
+              this._fireFromRB();
+            }
           }
 
           // LB/L1 (4): toggle ammo & reload
@@ -1351,7 +1373,7 @@
         </div>
         <div class="gs-foot">
           <span>右摇杆/方向键/点击搜敌 · 准心对准自动锁定</span>
-          <span style="color:#4ade80">RB 发射 · RT 调远近</span>
+          <span style="color:#4ade80">RT 扳机射击</span>
         </div>
       `;
       scope.querySelector('[data-scope-close]').onclick = () => this.toggleScope();
@@ -1863,7 +1885,7 @@
           `}
           ${showToast ? `<div class="ph-toast">${showToast}</div>` : ''}
           <div class="ph-help">
-            <b>手柄</b>: 左摇杆驾驶 · 右摇杆瞄准 · <b>RT</b> 调远近 · <b>RB</b> 发射 · <b>L3</b> 锁炮台 · <b>LT/R3</b> 开关瞄准镜 · LB切弹 · A拾取 · Y修复 · Select切视角 · <b>Start</b> 加入/全屏终局重开<br>
+            <b>手柄</b>: 左摇杆驾驶 · 右摇杆瞄准 · 自动瞄准 <b>RT</b> 射击 · 手动瞄准 <b>RT</b> 调远近/<b>RB</b> 发射 · <b>L3</b> 锁炮台 · <b>LT/R3</b> 开关瞄准镜 · LB切弹 · A拾取 · Y修复 · Select切视角 · <b>Start</b> 加入/全屏终局重开<br>
             <b>键盘</b>: WASD驾驶 · 方向键瞄准 · <b>空格</b> 发射 · <b>L</b> 锁炮台 · <b>V</b> 开关瞄准镜 · Q切弹 · F拾取 · R修复 · C切视角
           </div>
         </div>
