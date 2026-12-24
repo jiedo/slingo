@@ -421,6 +421,12 @@
       this._scopeCanvas = null;
       this._scopeCtx = null;
       this._hudRoot = null;
+      this._lockBannerEl = null;
+      this._aabBadge = null;
+      this._aabName = null;
+      this._aabMeta = null;
+      this._aabHpFill = null;
+      this._lastLockBannerKey = '';
 
       this._bindEvents();
       this._startLoop();
@@ -536,8 +542,12 @@
       this.scopeEnabled = !this.scopeEnabled;
       this._lastLockScope = null;
       this._lastScopeTick = -1;
+      if (!this.scopeEnabled) {
+        this.lockedSolution = null;
+      }
       this.flashStatus(this.scopeEnabled ? '第一人称自动瞄准镜: 开启' : '第一人称自动瞄准镜: 关闭（手动瞄准）');
       this._renderHUD(true);
+      this._renderLockBanner();
       this._renderGunnerScope(this.lastSnap, this.getMyCatapult(this.lastSnap), true);
     }
 
@@ -768,8 +778,10 @@
       this.adjustingRange = false;
       this._rtHistory = [];
       this.manualRangeOverrideUntil = 0;
+      this.lockedSolution = null;
       this.onPlayerChange(null);
       this._renderHUD();
+      this._renderLockBanner();
       try {
         await fetch('/api/player/remove', {
           method: 'POST',
@@ -813,6 +825,7 @@
       this.alive = false;
       this.onPlayerChange(null);
       this._renderHUD();
+      this._renderLockBanner();
     }
 
     getMyCatapult(frame) {
@@ -875,6 +888,7 @@
         this.lockedSolution = null;
         this._lastLockTick = -1;
         this._lastLockScope = this.scopeEnabled;
+        this._renderLockBanner();
         return;
       }
       const tick = frame.tick != null ? frame.tick : -1;
@@ -938,6 +952,7 @@
       } else {
         this.lockedSolution = null;
       }
+      this._renderLockBanner();
     }
 
     _getActiveGamepad() {
@@ -1332,6 +1347,67 @@
           :fullscreen .player-hud, :-webkit-full-screen .player-hud, .pseudo-fullscreen .player-hud { font-size: 16.5px; }
           :fullscreen .ph-title, :-webkit-full-screen .ph-title, .pseudo-fullscreen .ph-title { font-size: 17px; }
           :fullscreen .ph-btn, :-webkit-full-screen .ph-btn, .pseudo-fullscreen .ph-btn { font-size: 15px; padding: 6px 12px; }
+          .auto-aim-banner {
+            position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+            z-index: 26; pointer-events: none; user-select: none;
+            display: none; flex-direction: column; align-items: center; gap: 5px;
+            background: rgba(6, 15, 24, 0.90);
+            border: 2.5px solid #22c55e;
+            border-radius: 14px;
+            padding: 10px 26px 13px;
+            min-width: 260px; max-width: min(82vw, 760px);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.62), 0 0 24px rgba(34, 197, 94, 0.28);
+            backdrop-filter: blur(6px);
+            overflow: hidden;
+          }
+          .auto-aim-banner.visible { display: flex; }
+          .auto-aim-banner.out-of-range {
+            border-color: #f59e0b;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.62), 0 0 24px rgba(245, 158, 11, 0.28);
+          }
+          .aab-main {
+            display: flex; align-items: center; justify-content: center; gap: 14px;
+            max-width: 100%;
+          }
+          .aab-badge {
+            flex-shrink: 0;
+            font-size: clamp(16px, 1.5vw, 22px); font-weight: 800; letter-spacing: 0.4px;
+            color: #052e16; background: #4ade80;
+            border-radius: 7px; padding: 3px 10px; line-height: 1.2;
+          }
+          .auto-aim-banner.out-of-range .aab-badge {
+            color: #451a03; background: #fbbf24;
+          }
+          .aab-name {
+            font-size: clamp(30px, 3.4vw, 46px); font-weight: 900; line-height: 1.12;
+            color: #f8fafc; letter-spacing: 0.4px;
+            text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+          }
+          .aab-meta {
+            font-size: clamp(16px, 1.5vw, 22px); font-weight: 700;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            color: #86efac; white-space: nowrap;
+          }
+          .auto-aim-banner.out-of-range .aab-meta { color: #fde68a; }
+          .aab-hp-track {
+            position: absolute; left: 0; right: 0; bottom: 0; height: 5px;
+            background: rgba(15, 23, 42, 0.85);
+          }
+          .aab-hp-fill {
+            height: 100%; width: 100%; background: #22c55e;
+            transition: width 0.12s linear;
+          }
+          :fullscreen .auto-aim-banner, :-webkit-full-screen .auto-aim-banner, .pseudo-fullscreen .auto-aim-banner {
+            padding: 12px 32px 16px; border-width: 3px;
+          }
+          :fullscreen .aab-name, :-webkit-full-screen .aab-name, .pseudo-fullscreen .aab-name {
+            font-size: clamp(38px, 4.2vw, 58px);
+          }
+          :fullscreen .aab-badge, :-webkit-full-screen .aab-badge, .pseudo-fullscreen .aab-badge,
+          :fullscreen .aab-meta, :-webkit-full-screen .aab-meta, .pseudo-fullscreen .aab-meta {
+            font-size: clamp(18px, 1.8vw, 26px);
+          }
         `;
         document.head.appendChild(style);
       }
@@ -1432,16 +1508,68 @@
         else if (act === 'ammo') this.toggleAmmoAndReload();
       });
 
+      const lockBanner = document.createElement('div');
+      lockBanner.className = 'auto-aim-banner';
+      lockBanner.innerHTML = `
+        <div class="aab-main">
+          <span class="aab-badge"></span>
+          <span class="aab-name"></span>
+        </div>
+        <div class="aab-meta"></div>
+        <div class="aab-hp-track"><div class="aab-hp-fill"></div></div>
+      `;
+
       dock.appendChild(scope);
       dock.appendChild(hud);
       parentEl.appendChild(dock);
+      parentEl.appendChild(lockBanner);
 
       this._dockRoot = dock;
       this._scopeRoot = scope;
       this._scopeCanvas = scopeCanvas;
       this._scopeCtx = scopeCanvas.getContext('2d');
       this._hudRoot = hud;
+      this._lockBannerEl = lockBanner;
+      this._aabBadge = lockBanner.querySelector('.aab-badge');
+      this._aabName = lockBanner.querySelector('.aab-name');
+      this._aabMeta = lockBanner.querySelector('.aab-meta');
+      this._aabHpFill = lockBanner.querySelector('.aab-hp-fill');
       this._renderHUD();
+      this._renderLockBanner();
+    }
+
+    _renderLockBanner() {
+      if (!this._lockBannerEl) return;
+      const sol = this.lockedSolution;
+      const show = !!(this.scopeEnabled && this.playerId && this.alive && sol && sol.target);
+      if (!show) {
+        if (this._lastLockBannerKey !== '') {
+          this._lockBannerEl.classList.remove('visible', 'out-of-range');
+          this._lastLockBannerKey = '';
+        }
+        return;
+      }
+
+      const t = sol.target;
+      const inRange = !!sol.inRange;
+      const dist = Math.round(sol.dist || 0);
+      const hp = Math.max(0, Math.round(t.life || 0));
+      const maxHp = Math.max(1, Math.round(t.max_life || 100));
+      const hpPct = clamp((hp / maxHp) * 100, 0, 100);
+      const ft = Number.isFinite(sol.flightTime) ? sol.flightTime.toFixed(1) : '0.0';
+      const key = `${t.name}|${inRange ? 1 : 0}|${dist}|${hp}|${maxHp}|${ft}`;
+      if (key === this._lastLockBannerKey) return;
+      this._lastLockBannerKey = key;
+
+      this._lockBannerEl.classList.add('visible');
+      this._lockBannerEl.classList.toggle('out-of-range', !inRange);
+      this._aabBadge.textContent = inRange ? '🎯 锁定' : '⚠ 超射程';
+      this._aabName.textContent = t.name || '目标';
+      this._aabMeta.textContent = inRange
+        ? `${dist}m · HP ${hp}/${maxHp} · 飞行 ${ft}s`
+        : `${dist}m · HP ${hp}/${maxHp} · 请靠近`;
+      this._aabHpFill.style.width = `${hpPct.toFixed(0)}%`;
+      this._aabHpFill.style.background = hpPct > 40 ? (inRange ? '#22c55e' : '#f59e0b') : '#ef4444';
     }
 
     _renderGunnerScope(frame, mine, force = false) {
@@ -1606,6 +1734,7 @@
       }
       scopeItems.sort((a, b) => b.pr.dist - a.pr.dist); // back-to-front
 
+      let lockedScopeLabel = null;
       for (const { target: t, lockKey, isBunker, pr } of scopeItems) {
         if (!pr.inFov) {
           const label = isBunker ? t.shortName : t.name;
@@ -1681,11 +1810,40 @@
         ctx.fillStyle = hpRatio > 0.4 ? (isBunker ? '#f59e0b' : '#22c55e') : '#ef4444';
         ctx.fillRect(pr.sx - bw * 0.5, sy - pad - 10, bw * hpRatio, 4);
 
-        ctx.fillStyle = isLocked ? '#86efac' : (isBunker ? '#fde68a' : '#f8fafc');
-        ctx.font = 'bold 13px ui-monospace, monospace';
-        ctx.textAlign = 'center';
         const dispLabel = isBunker ? t.shortName : t.name;
-        ctx.fillText(`${dispLabel} ${pr.dist.toFixed(0)}m`, pr.sx, sy - pad - 14);
+        if (isLocked) {
+          lockedScopeLabel = {
+            text: `${dispLabel} ${pr.dist.toFixed(0)}m`,
+            x: pr.sx,
+            y: sy - pad - 14,
+            inRange: !!this.lockedSolution.inRange,
+          };
+        } else {
+          ctx.fillStyle = isBunker ? '#fde68a' : '#f8fafc';
+          ctx.font = 'bold 13px ui-monospace, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(`${dispLabel} ${pr.dist.toFixed(0)}m`, pr.sx, sy - pad - 14);
+        }
+        ctx.restore();
+      }
+
+      if (lockedScopeLabel) {
+        ctx.save();
+        ctx.font = 'bold 18px system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
+        const tw = ctx.measureText(lockedScopeLabel.text).width;
+        const boxW = tw + 16;
+        const boxH = 26;
+        const lx = clamp(lockedScopeLabel.x, boxW * 0.5 + 4, W - boxW * 0.5 - 4);
+        const ly = clamp(lockedScopeLabel.y - 10, 28 + boxH * 0.5, H - 36 - boxH * 0.5);
+        ctx.fillStyle = 'rgba(4, 12, 18, 0.90)';
+        ctx.fillRect(lx - boxW * 0.5, ly - boxH * 0.5, boxW, boxH);
+        ctx.strokeStyle = lockedScopeLabel.inRange ? '#4ade80' : '#fbbf24';
+        ctx.lineWidth = 1.8;
+        ctx.strokeRect(lx - boxW * 0.5, ly - boxH * 0.5, boxW, boxH);
+        ctx.fillStyle = lockedScopeLabel.inRange ? '#86efac' : '#fde68a';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(lockedScopeLabel.text, lx, ly);
         ctx.restore();
       }
 
@@ -1765,26 +1923,29 @@
       ctx.fill();
 
       // Bottom telemetry bar inside scope
-      ctx.fillStyle = 'rgba(4, 12, 18, 0.78)';
-      ctx.fillRect(0, H - 26, W, 26);
-      ctx.font = 'bold 13px ui-monospace, monospace';
+      ctx.fillStyle = 'rgba(4, 12, 18, 0.84)';
+      ctx.fillRect(0, H - 32, W, 32);
+      ctx.font = 'bold 15px system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
       if (locked) {
         const s = this.lockedSolution;
         ctx.fillStyle = inRange ? '#4ade80' : '#fbbf24';
         ctx.fillText(
           inRange
-            ? `LOCKED ${s.target.name} · ${s.dist.toFixed(0)}m · 飞行${s.flightTime.toFixed(1)}s`
-            : `超射程 ${s.target.name} · ${s.dist.toFixed(0)}m (请靠近)`,
-          8, H - 8
+            ? `🎯 ${s.target.name} · ${s.dist.toFixed(0)}m · ${s.flightTime.toFixed(1)}s`
+            : `⚠ ${s.target.name} · ${s.dist.toFixed(0)}m (超射程)`,
+          8, H - 16
         );
       } else {
         ctx.fillStyle = '#94a3b8';
-        ctx.fillText(`搜索目标中… 方位 ${this.aimDir.toFixed(0)}°`, 8, H - 8);
+        ctx.fillText(`搜索目标中… 方位 ${this.aimDir.toFixed(0)}°`, 8, H - 16);
       }
       ctx.textAlign = 'right';
+      ctx.font = 'bold 13px ui-monospace, monospace';
       ctx.fillStyle = '#38bdf8';
-      ctx.fillText(`风 ${Math.hypot((frame.wind && frame.wind.x) || 0, (frame.wind && frame.wind.y) || 0).toFixed(1)}m/s`, W - 8, H - 8);
+      ctx.fillText(`风 ${Math.hypot((frame.wind && frame.wind.x) || 0, (frame.wind && frame.wind.y) || 0).toFixed(1)}m/s`, W - 8, H - 16);
+      ctx.textBaseline = 'alphabetic';
     }
 
     _updateChargeBarOnly() {
