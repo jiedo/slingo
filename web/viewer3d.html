@@ -4907,6 +4907,58 @@ function renderCombatRadar(frame, mine) {
   ctx.fillText('E', size - 8, size / 2);
 }
 
+function drawCombatLockTag(ctx, sx, sy, label, inRange, w, h) {
+  const isFs = isFullscreenActive();
+  const b = isFs ? 30 : 24;
+  const arm = Math.round(b * 0.38);
+  const strokeCol = inRange ? '#22c55e' : '#f59e0b';
+  const textCol = inRange ? '#86efac' : '#fde68a';
+
+  ctx.save();
+  ctx.strokeStyle = strokeCol;
+  ctx.lineWidth = isFs ? 3.5 : 2.8;
+  ctx.beginPath();
+  ctx.moveTo(sx - b, sy - b + arm); ctx.lineTo(sx - b, sy - b); ctx.lineTo(sx - b + arm, sy - b);
+  ctx.moveTo(sx + b - arm, sy - b); ctx.lineTo(sx + b, sy - b); ctx.lineTo(sx + b, sy - b + arm);
+  ctx.moveTo(sx - b, sy + b - arm); ctx.lineTo(sx - b, sy + b); ctx.lineTo(sx - b + arm, sy + b);
+  ctx.moveTo(sx + b - arm, sy + b); ctx.lineTo(sx + b, sy + b); ctx.lineTo(sx + b, sy + b - arm);
+  ctx.stroke();
+
+  const fontSize = isFs ? 28 : 22;
+  ctx.font = `800 ${fontSize}px system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif`;
+  const tw = ctx.measureText(label).width;
+  const padX = isFs ? 18 : 14;
+  const boxW = tw + padX * 2;
+  const boxH = fontSize + (isFs ? 16 : 12);
+  const lx = Math.max(boxW * 0.5 + 12, Math.min(w - boxW * 0.5 - 12, sx));
+  let ly = sy + b + 10 + boxH * 0.5;
+  if (ly + boxH * 0.5 > h - 14) {
+    ly = Math.max(boxH * 0.5 + 14, sy - b - 10 - boxH * 0.5);
+  }
+
+  const rx = lx - boxW * 0.5;
+  const ry = ly - boxH * 0.5;
+  const r = 8;
+  ctx.beginPath();
+  ctx.moveTo(rx + r, ry);
+  ctx.arcTo(rx + boxW, ry, rx + boxW, ry + boxH, r);
+  ctx.arcTo(rx + boxW, ry + boxH, rx, ry + boxH, r);
+  ctx.arcTo(rx, ry + boxH, rx, ry, r);
+  ctx.arcTo(rx, ry, rx + boxW, ry, r);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(6, 15, 24, 0.88)';
+  ctx.fill();
+  ctx.strokeStyle = strokeCol;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.fillStyle = textCol;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, lx, ly + 1);
+  ctx.restore();
+}
+
 function renderCombatOverlay(frame, mine) {
   const w = sceneRoot.clientWidth;
   const h = Math.max(1, sceneRoot.clientHeight);
@@ -4914,9 +4966,9 @@ function renderCombatOverlay(frame, mine) {
   if (viewMode !== 'combat' || !frame || !mine || !mine.alive) return;
 
   const ctx = combatHudCtx;
-  const lockedName = (playerCtrl && playerCtrl.lockedSolution && playerCtrl.lockedSolution.target)
-    ? playerCtrl.lockedSolution.target.name
-    : '';
+  const lockedSol = playerCtrl && playerCtrl.lockedSolution;
+  const lockedName = (lockedSol && lockedSol.target) ? lockedSol.target.name : '';
+  const lockedInRange = !!(lockedSol && lockedSol.inRange);
   const margin = 34;
 
   for (const c of frame.catapults || []) {
@@ -4939,23 +4991,9 @@ function renderCombatOverlay(frame, mine) {
 
     const inView = !behind && sx >= margin && sx <= w - margin && sy >= margin && sy <= h - margin;
     if (inView) {
-      // Draw crisp combat lock bracket for auto-locked target
-      if (c.name === lockedName) {
-        const b = 18;
-        const arm = 6;
-        ctx.strokeStyle = '#22c55e';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(sx - b, sy - b + arm); ctx.lineTo(sx - b, sy - b); ctx.lineTo(sx - b + arm, sy - b);
-        ctx.moveTo(sx + b - arm, sy - b); ctx.lineTo(sx + b, sy - b); ctx.lineTo(sx + b, sy - b + arm);
-        ctx.moveTo(sx - b, sy + b - arm); ctx.lineTo(sx - b, sy + b); ctx.lineTo(sx - b + arm, sy + b);
-        ctx.moveTo(sx + b - arm, sy + b); ctx.lineTo(sx + b, sy + b); ctx.lineTo(sx + b, sy + b - arm);
-        ctx.stroke();
-
-        ctx.fillStyle = '#4ade80';
-        ctx.font = 'bold 15px ui-monospace, monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(`LOCKED · ${Math.round(dist)}m`, sx, sy + b + 18);
+      // Draw crisp combat lock bracket & large label for auto-locked target
+      if (c.name === lockedName && !(lockedSol && lockedSol.target && lockedSol.target.isBunkerTarget)) {
+        drawCombatLockTag(ctx, sx, sy, `🎯 ${c.name} · ${Math.round(dist)}m`, lockedInRange, w, h);
       }
       continue;
     }
@@ -5010,7 +5048,6 @@ function renderCombatOverlay(frame, mine) {
   }
 
   // Draw 3D combat lock bracket when auto-aim is locked onto a bunker key target (core, turret, or gate)
-  const lockedSol = playerCtrl && playerCtrl.lockedSolution;
   if (lockedSol && lockedSol.target && lockedSol.target.isBunkerTarget && lockedSol.target.pos) {
     const bt = lockedSol.target;
     const myObj = catapultMeshes.get(mine.name);
@@ -5027,22 +5064,7 @@ function renderCombatOverlay(frame, mine) {
     const sx = (_projVec.x * 0.5 + 0.5) * w;
     const sy = (-_projVec.y * 0.5 + 0.5) * h;
     if (!behind && sx >= margin && sx <= w - margin && sy >= margin && sy <= h - margin) {
-      const b = 20;
-      const arm = 7;
-      const col = lockedSol.inRange ? '#22c55e' : '#f59e0b';
-      ctx.strokeStyle = col;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(sx - b, sy - b + arm); ctx.lineTo(sx - b, sy - b); ctx.lineTo(sx - b + arm, sy - b);
-      ctx.moveTo(sx + b - arm, sy - b); ctx.lineTo(sx + b, sy - b); ctx.lineTo(sx + b, sy - b + arm);
-      ctx.moveTo(sx - b, sy + b - arm); ctx.lineTo(sx - b, sy + b); ctx.lineTo(sx - b + arm, sy + b);
-      ctx.moveTo(sx + b - arm, sy + b); ctx.lineTo(sx + b, sy + b); ctx.lineTo(sx + b, sy + b - arm);
-      ctx.stroke();
-
-      ctx.fillStyle = lockedSol.inRange ? '#4ade80' : '#fbbf24';
-      ctx.font = 'bold 15px ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(`LOCKED ${bt.name} · ${Math.round(dist)}m`, sx, sy + b + 19);
+      drawCombatLockTag(ctx, sx, sy, `🎯 ${bt.name} · ${Math.round(dist)}m`, lockedInRange, w, h);
     }
   }
 }
