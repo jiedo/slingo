@@ -60,13 +60,6 @@
     const style = document.createElement('style');
     style.id = 'slingo-chatter-css';
     style.textContent = `
-      .slingo-talk-layer {
-        position: absolute;
-        inset: 0;
-        pointer-events: none;
-        z-index: 42;
-        overflow: hidden;
-      }
       .slingo-subtitle-bar {
         position: absolute;
         left: 50%;
@@ -111,74 +104,6 @@
       .slingo-sub-item b {
         margin-right: 10px;
         font-weight: 700;
-      }
-      .slingo-talk-bubble {
-        position: absolute;
-        left: 0;
-        top: 0;
-        max-width: 380px;
-        padding: 10px 15px;
-        border-radius: 12px;
-        background: rgba(15, 23, 42, 0.90);
-        border: 1px solid rgba(148, 163, 184, 0.4);
-        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.48);
-        color: #f8fafc;
-        font-size: 18px;
-        line-height: 1.45;
-        backdrop-filter: blur(6px);
-        will-change: transform, opacity;
-        transition: opacity 0.12s linear;
-      }
-      :fullscreen .slingo-talk-bubble,
-      :-webkit-full-screen .slingo-talk-bubble,
-      .pseudo-fullscreen .slingo-talk-bubble {
-        max-width: 440px;
-        font-size: 20px;
-        padding: 11px 17px;
-      }
-      .slingo-talk-bubble.live {
-        border-color: rgba(56, 189, 248, 0.78);
-        box-shadow: 0 8px 24px rgba(56, 189, 248, 0.28);
-        background: rgba(15, 23, 42, 0.95);
-      }
-      .slingo-talk-bubble.bunker {
-        border-color: rgba(239, 68, 68, 0.72);
-        box-shadow: 0 8px 24px rgba(239, 68, 68, 0.22);
-        background: rgba(30, 15, 22, 0.92);
-      }
-      .slingo-talk-bubble .stb-badge.bunker {
-        background: rgba(239, 68, 68, 0.22);
-        color: #fca5a5;
-      }
-      .slingo-talk-bubble.offscreen {
-        opacity: 0.82;
-        border-style: dashed;
-      }
-      .slingo-talk-bubble .stb-head {
-        display: flex;
-        align-items: center;
-        gap: 7px;
-        font-size: 15px;
-        font-weight: 700;
-        margin-bottom: 4px;
-        letter-spacing: 0.02em;
-      }
-      :fullscreen .slingo-talk-bubble .stb-head,
-      :-webkit-full-screen .slingo-talk-bubble .stb-head,
-      .pseudo-fullscreen .slingo-talk-bubble .stb-head {
-        font-size: 17px;
-      }
-      .slingo-talk-bubble .stb-badge {
-        font-size: 13px;
-        padding: 1px 6px;
-        border-radius: 4px;
-        background: rgba(56, 189, 248, 0.18);
-        color: #7dd3fc;
-        font-weight: 600;
-      }
-      .slingo-talk-bubble .stb-text {
-        display: block;
-        word-break: break-word;
       }
 
       .slingo-radio-panel {
@@ -477,21 +402,16 @@
       this.pttSendAt = 0;
       this.pttAutoOpened = false;
 
-      // UI mounted inside #dropZone so bubbles, subtitles, and radio panel stay visible in Fullscreen mode
+      // UI mounted inside #dropZone so subtitles and radio panel stay visible in Fullscreen mode
       this.container = opts.container || document.getElementById('dropZone') || document.body;
       this.btnMode = null;
       this.btnPanel = null;
-      this.bubbles = [];
       this.subtitles = [];
-      this.layer = document.createElement('div');
-      this.layer.className = 'slingo-talk-layer';
       this.subtitleBar = document.createElement('div');
       this.subtitleBar.className = 'slingo-subtitle-bar';
       if (this.container === document.body) {
-        this.layer.style.position = 'fixed';
         this.subtitleBar.style.position = 'fixed';
       }
-      this.container.appendChild(this.layer);
       this.container.appendChild(this.subtitleBar);
 
       this._buildRadioPanel();
@@ -1110,20 +1030,16 @@
           this.chatHistory.push({ speaker: tankName, text });
           if (this.chatHistory.length > 16) this.chatHistory.shift();
 
-          // Show bubble immediately (live replies also enqueue sequential Doubao TTS)
+          // Show subtitle immediately (live replies also enqueue sequential Doubao TTS)
           const readDur = this.lang === 'en'
             ? Math.max(3.6, text.split(/\s+/).length * 0.42 + 1.4)
             : Math.max(3.6, text.length * 0.24 + 1.6);
-          const speakerPos = cat
-            ? { ...cat.pos }
-            : (bnk ? { x: bnk.center.x, y: bnk.center.y, z: (bnk.center.z || 0) + 10 } : { x: 0, y: 0, z: 0 });
-          this._showBubble({
+          this._showSubtitle({
             tankName,
             arch,
             label: tankName,
             color: meta.color,
             text,
-            pos: speakerPos,
             live: true,
             isBunker: arch === 'bunker',
             duration: readDur,
@@ -1198,11 +1114,7 @@
       item.audio = { src, gain, pan };
       this._spatializeNode(item.tankName, gain, pan, true);
 
-      // Keep matching bubble & subtitle alive for the full duration of the spoken audio
-      const matchBubble = this.bubbles.find((b) => b.tankName === item.tankName && b.text === item.text);
-      if (matchBubble) {
-        matchBubble.until = Math.max(matchBubble.until, this.simTime + buf.duration + 0.6);
-      }
+      // Keep matching subtitle alive for the full duration of the spoken audio
       const matchSub = this.subtitles.find((s) => s.tankName === item.tankName && s.text === item.text);
       if (matchSub) {
         matchSub.until = Math.max(matchSub.until, this.simTime + buf.duration + 0.6);
@@ -1533,16 +1445,12 @@
       const duration = this.lang === 'en'
         ? Math.max(2.2, text.split(/\s+/).length * 0.34 + 0.9)
         : Math.max(2.0, text.length * 0.19 + 0.8);
-      const pos = bunker.center
-        ? { x: bunker.center.x, y: bunker.center.y, z: (bunker.center.z || 0) + 10 }
-        : { x: 0, y: 0, z: 10 };
-      const bubble = this._showBubble({
+      const sub = this._showSubtitle({
         tankName: bunker.name,
         arch: 'bunker',
         label: bunker.name,
         color: meta.color,
         text,
-        pos,
         live: false,
         isBunker: true,
         duration,
@@ -1554,7 +1462,7 @@
         text,
         prio,
         until: now + duration,
-        bubble,
+        sub,
         audio: null,
         isBunker: true,
       };
@@ -1624,8 +1532,7 @@
           src.start();
           const endT = this.simTime + buf.duration / rate + 0.45;
           u.until = Math.max(u.until, endT);
-          if (u.bubble) u.bubble.until = Math.max(u.bubble.until, endT);
-          if (u.bubble && u.bubble.sub) u.bubble.sub.until = Math.max(u.bubble.sub.until, endT);
+          if (u.sub) u.sub.until = Math.max(u.sub.until, endT);
           src.onended = () => {
             if (u.audio && u.audio.src === src) u.audio = null;
           };
@@ -1691,13 +1598,12 @@
       const duration = this.lang === 'en'
         ? Math.max(2.2, text.split(/\s+/).length * 0.42 + 1.1)
         : Math.max(2.0, text.length * 0.22 + 0.9);
-      const bubble = this._showBubble({
+      const sub = this._showSubtitle({
         tankName: cat.name,
         arch,
         label: cat.name,
         color: meta.color,
         text,
-        pos: { ...cat.pos },
         live: false,
         duration,
       });
@@ -1708,7 +1614,7 @@
         text,
         prio,
         until: now + duration,
-        bubble,
+        sub,
         audio: null,
       };
       this.currentChatter = u;
@@ -1770,8 +1676,7 @@
         src.start();
         const endT = this.simTime + buf.duration / rate + 0.4;
         u.until = Math.max(u.until, endT);
-        if (u.bubble) u.bubble.until = Math.max(u.bubble.until, endT);
-        if (u.bubble && u.bubble.sub) u.bubble.sub.until = Math.max(u.bubble.sub.until, endT);
+        if (u.sub) u.sub.until = Math.max(u.sub.until, endT);
         src.onended = () => {
           if (u.audio && u.audio.src === src) u.audio = null;
         };
@@ -1808,8 +1713,8 @@
         try { global.speechSynthesis.cancel(); } catch {}
         this.speechUtterance = null;
       }
-      if (this.currentChatter?.bubble) {
-        this.currentChatter.bubble.fade = this.currentChatter.bubble.fade || 0.25;
+      if (this.currentChatter?.sub) {
+        this.currentChatter.sub.fade = this.currentChatter.sub.fade || 0.25;
       }
       this.currentChatter = null;
     }
@@ -1823,36 +1728,12 @@
       this.livePlaying = null;
     }
 
-    // ---------- Speech Bubbles & Per-Frame Update ----------
+    // ---------- Subtitles & Per-Frame Update ----------
 
-    _showBubble(spec) {
-      const el = document.createElement('div');
+    _showSubtitle(spec) {
       const kindCls = spec.live ? ' live' : (spec.isBunker ? ' bunker' : '');
-      el.className = 'slingo-talk-bubble' + kindCls;
-      const badge = spec.live
-        ? '<span class="stb-badge">LIVE</span>'
-        : (spec.isBunker ? '<span class="stb-badge bunker">PA</span>' : '');
       const displayLabel = spec.isBunker ? `📢 ${spec.label}` : spec.label;
-      el.innerHTML = `<div class="stb-head"><span style="color:${spec.color}">${escapeHtml(displayLabel)}</span>${badge}</div><span class="stb-text">${escapeHtml(spec.text)}</span>`;
-      this.layer.appendChild(el);
 
-      // Replace older bubble from the same tank
-      for (const o of this.bubbles) {
-        if (o.tankName === spec.tankName) o.fade = Math.min(o.fade || 0.2, 0.2);
-      }
-
-      const b = {
-        el,
-        tankName: spec.tankName,
-        text: spec.text,
-        pos: spec.pos,
-        until: this.simTime + spec.duration,
-        fade: 0,
-        sub: null,
-      };
-      this.bubbles.push(b);
-
-      // Also render in bottom-center subtitle strip so speech is always readable in fullscreen
       const subEl = document.createElement('div');
       subEl.className = 'slingo-sub-item' + kindCls;
       subEl.innerHTML = `<b style="color:${spec.color}">${escapeHtml(displayLabel)}</b><span>${escapeHtml(spec.text)}</span>`;
@@ -1865,22 +1746,19 @@
         fade: 0,
       };
       this.subtitles.push(sub);
-      b.sub = sub;
       while (this.subtitles.length > 2) {
         const old = this.subtitles.shift();
         old.el.remove();
       }
-      return b;
+      return sub;
     }
 
     clearBubbles() {
-      for (const b of this.bubbles) b.el.remove();
-      this.bubbles.length = 0;
       for (const s of this.subtitles) s.el.remove();
       this.subtitles.length = 0;
     }
 
-    update(dt, projectFn) {
+    update(dt) {
       const safeDt = Math.min(Math.max(dt || 0, 0), 0.1);
       this.simTime += safeDt;
 
@@ -1899,7 +1777,7 @@
         const u = this.currentChatter;
         if (u.audio) this._spatializeNode(u.tankName, u.audio.gain, u.audio.pan, false);
         if (this.simTime > u.until && !u.audio) {
-          if (u.bubble) u.bubble.fade = u.bubble.fade || 0.35;
+          if (u.sub) u.sub.fade = u.sub.fade || 0.35;
           this.currentChatter = null;
           this.globalGap = u.isBunker ? (0.7 + Math.random() * 0.8) : (2.8 + Math.random() * 2.5);
         }
@@ -1933,80 +1811,6 @@
             const pickB = activeBunkers[(Math.random() * activeBunkers.length) | 0];
             this.sayBunkerEvent(pickB, 'ambient', 0.92);
           }
-        }
-      }
-
-      // Position and fade bubbles (pinned to top of viewport, horizontally tracking each tank)
-      const byName = new Map();
-      for (const c of this.lastFrame?.catapults || []) byName.set(c.name, c);
-      const bunkersByName = new Map();
-      for (const b of this.lastFrame?.bunkers || []) bunkersByName.set(b.name, b);
-      const cRect = this.container === document.body
-        ? { left: 0, top: 0, width: global.innerWidth, height: global.innerHeight }
-        : this.container.getBoundingClientRect();
-
-      for (let i = this.bubbles.length - 1; i >= 0; i--) {
-        const b = this.bubbles[i];
-        const liveCat = byName.get(b.tankName);
-        if (liveCat && liveCat.pos) {
-          b.pos = liveCat.pos;
-        } else {
-          const liveBnk = bunkersByName.get(b.tankName);
-          if (liveBnk && liveBnk.center) {
-            b.pos = { x: liveBnk.center.x, y: liveBnk.center.y, z: (liveBnk.center.z || 0) + 10 };
-          }
-        }
-
-        if (this.simTime > b.until && !b.fade) {
-          b.fade = 0.35;
-        }
-        if (b.fade > 0) {
-          b.fade -= safeDt;
-          b.el.style.opacity = clamp(b.fade / 0.35, 0, 1).toFixed(2);
-          if (b.fade <= 0) {
-            b.el.remove();
-            this.bubbles.splice(i, 1);
-          }
-        }
-      }
-
-      if (typeof projectFn === 'function' && cRect.width > 0 && cRect.height > 0) {
-        const topY = 14;
-        const gap = 8;
-        const placed = [];
-        for (const b of this.bubbles) {
-          if (!b.pos) continue;
-          const p = projectFn(b.pos);
-          if (!p) continue;
-          let x = p.x - cRect.left;
-          const projY = p.y - cRect.top;
-          const behind = !!p.behind;
-          if (behind) {
-            x = cRect.width - x;
-          }
-          const w = b.el.offsetWidth || 200;
-          const h = b.el.offsetHeight || 56;
-          const padX = Math.min(w * 0.5 + 12, cRect.width * 0.45);
-          const off = behind || x < padX || x > cRect.width - padX || projY < 0 || projY > cRect.height;
-          x = clamp(x, padX, cRect.width - padX);
-
-          const left = x - w * 0.5;
-          const right = x + w * 0.5;
-          let y = topY;
-          let moved = true;
-          while (moved) {
-            moved = false;
-            for (const o of placed) {
-              if (left < o.right + gap && right > o.left - gap && y < o.bottom + gap && y + h > o.top - gap) {
-                y = o.bottom + gap;
-                moved = true;
-              }
-            }
-          }
-          placed.push({ left, right, top: y, bottom: y + h });
-
-          b.el.classList.toggle('offscreen', off);
-          b.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, 0)`;
         }
       }
 
