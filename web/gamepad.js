@@ -346,12 +346,36 @@
     return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
   }
 
+  function mintClientId() {
+    return 'c-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+  }
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  const CLIENT_ID_STORAGE_KEY = 'slingo_client_id';
+  const PLAYER_NAME_STORAGE_KEY = 'slingo_player_name';
+
   class SlingoPlayerController {
     constructor(opts = {}) {
       this.onCameraModeChange = opts.onCameraModeChange || (() => {});
       this.onPlayerChange = opts.onPlayerChange || (() => {});
       this.canRematch = typeof opts.canRematch === 'function' ? opts.canRematch : (() => false);
       this.onRematch = typeof opts.onRematch === 'function' ? opts.onRematch : (() => {});
+
+      this.clientId = '';
+      this.preferredName = '';
+      this._clientIdReady = false;
+      this._syncingMe = false;
+      this._lastCheckedHumanSig = '';
+      this._pageInstanceId = mintClientId();
+      this._claimChan = null;
 
       this.playerId = '';
       this.playerName = '';
@@ -428,8 +452,125 @@
       this._aabHpFill = null;
       this._lastLockBannerKey = '';
 
+      this._initClientSession();
       this._bindEvents();
       this._startLoop();
+    }
+
+    _openClaimChannel() {
+      if (this._claimChan || typeof BroadcastChannel === 'undefined') return;
+      try {
+        const ch = new BroadcastChannel('slingo_client_claim');
+        ch.onmessage = (ev) => {
+          const msg = ev && ev.data;
+          if (!msg || !msg.clientId || msg.clientId !== this.clientId) return;
+          if (msg.type === 'who_has' && msg.sender && msg.sender !== this._pageInstanceId) {
+            ch.postMessage({
+              type: 'i_have',
+              clientId: this.clientId,
+              holder: this._pageInstanceId,
+              target: msg.sender,
+            });
+          } else if (msg.type === 'i_have' && msg.target === this._pageInstanceId && msg.holder !== this._pageInstanceId) {
+            // Duplicate Tab detected: mint an isolated client_id for this cloned tab
+            this.clientId = mintClientId();
+            this.preferredName = '';
+            try {
+              sessionStorage.setItem(CLIENT_ID_STORAGE_KEY, this.clientId);
+              sessionStorage.removeItem(PLAYER_NAME_STORAGE_KEY);
+            } catch (_) {}
+            if (this.playerId) {
+              this.bindPlayer('', '');
+            }
+            this._lastCheckedHumanSig = '';
+            this._clientIdReady = true;
+            this._renderHUD(true);
+          }
+        };
+        this._claimChan = ch;
+      } catch (_) {}
+    }
+
+    _initClientSession() {
+      let savedId = '';
+      let savedName = '';
+      try {
+        savedId = (sessionStorage.getItem(CLIENT_ID_STORAGE_KEY) || '').trim();
+        savedName = (sessionStorage.getItem(PLAYER_NAME_STORAGE_KEY) || '').trim();
+      } catch (_) {}
+
+      this.preferredName = savedName;
+      window.addEventListener('pagehide', () => {
+        if (this._claimChan) {
+          try { this._claimChan.close(); } catch (_) {}
+          this._claimChan = null;
+        }
+      });
+      window.addEventListener('pageshow', (e) => {
+        if (e.persisted) {
+          this._openClaimChannel();
+        }
+      });
+
+      if (!savedId) {
+        this.clientId = mintClientId();
+        try { sessionStorage.setItem(CLIENT_ID_STORAGE_KEY, this.clientId); } catch (_) {}
+        this._openClaimChannel();
+        this._clientIdReady = true;
+        this.syncMyPlayer();
+        return;
+      }
+
+      this.clientId = savedId;
+      this._openClaimChannel();
+      if (this._claimChan) {
+        try {
+          this._claimChan.postMessage({
+            type: 'who_has',
+            clientId: this.clientId,
+            sender: this._pageInstanceId,
+          });
+        } catch (_) {}
+        setTimeout(() => {
+          this._clientIdReady = true;
+          this.syncMyPlayer();
+        }, 30);
+      } else {
+        this._clientIdReady = true;
+        this.syncMyPlayer();
+      }
+    }
+
+    setPreferredName(name) {
+      const clean = String(name || '').trim();
+      this.preferredName = clean;
+      try {
+        if (clean) sessionStorage.setItem(PLAYER_NAME_STORAGE_KEY, clean);
+        else sessionStorage.removeItem(PLAYER_NAME_STORAGE_KEY);
+      } catch (_) {}
+    }
+
+    async syncMyPlayer() {
+      if (!this.clientId || this._syncingMe || !location.protocol.startsWith('http')) return;
+      const cid = this.clientId;
+      this._syncingMe = true;
+      try {
+        const resp = await fetch(`/api/player/me?client_id=${encodeURIComponent(cid)}`);
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (cid !== this.clientId || !data || !data.ok) return;
+        if (data.found && data.player && data.player.player_id) {
+          if (this.playerId !== data.player.player_id || this.playerName !== data.player.name) {
+            this.bindPlayer(data.player.player_id, data.player.name);
+          }
+          this.alive = data.player.alive !== false;
+          this._renderHUD(true);
+        }
+      } catch (_) {
+        // Ignore offline/transient errors
+      } finally {
+        this._syncingMe = false;
+      }
     }
 
     _bindEvents() {
@@ -751,9 +892,23 @@
       this._sendInput(true);
     }
 
+    _readHudNameInput() {
+      if (!this._hudRoot) return '';
+      const inp = this._hudRoot.querySelector('.ph-name-in');
+      return inp ? inp.value.trim() : '';
+    }
+
     async spawnPlayer(name = '', pos = null) {
-      const payload = {};
-      if (name && name.trim()) payload.name = name.trim();
+      const explicitName = String(name || '').trim();
+      const hudName = this._readHudNameInput();
+      const chosenName = explicitName || hudName || this.preferredName || '';
+      if (explicitName || hudName) {
+        this.setPreferredName(explicitName || hudName);
+      }
+      const payload = {
+        client_id: this.clientId,
+      };
+      if (chosenName) payload.name = chosenName;
       if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
         payload.pos = { x: pos.x, y: pos.y };
       }
@@ -791,13 +946,13 @@
       this.manualRangeOverrideUntil = 0;
       this.lockedSolution = null;
       this.onPlayerChange(null);
-      this._renderHUD();
+      this._renderHUD(true);
       this._renderLockBanner();
       try {
         await fetch('/api/player/remove', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ player_id: id }),
+          body: JSON.stringify({ client_id: this.clientId, player_id: id }),
         });
       } catch (_) {}
       this.flashStatus('已退出战车控制');
@@ -816,12 +971,13 @@
       this.manualRangeOverrideUntil = 0;
       this.lastProcessedTick = -1;
       this.onPlayerChange(this.playerId ? { playerId: this.playerId, name: this.playerName } : null);
-      this._renderHUD();
+      this._renderHUD(true);
     }
 
     onMatchReset() {
       this.syncedAimFromServer = false;
       this.lastProcessedTick = -1;
+      this._lastCheckedHumanSig = '';
       this.charging = false;
       this.adjustingRange = false;
       this._rtHistory = [];
@@ -830,13 +986,15 @@
       this.rightForce = 0;
       this.terrain = null;
       this.lockedSolution = null;
-      // Keep playerId empty until auto-bound from snapshot or new spawn
       this.playerId = '';
       this.playerName = '';
       this.alive = false;
       this.onPlayerChange(null);
-      this._renderHUD();
+      this._renderHUD(true);
       this._renderLockBanner();
+      if (this._clientIdReady) {
+        this.syncMyPlayer();
+      }
     }
 
     getMyCatapult(frame) {
@@ -845,10 +1003,6 @@
       if (this.playerId) {
         const byId = f.catapults.find((c) => c.player_id === this.playerId);
         if (byId) return byId;
-      }
-      if (this.playerName) {
-        const byName = f.catapults.find((c) => c.name === this.playerName && c.controller === 'human');
-        if (byName) return byName;
       }
       return null;
     }
@@ -859,11 +1013,15 @@
       if (frame.terrain) this.terrain = frame.terrain;
       if (frame.arena_half_size) this.arenaHalf = frame.arena_half_size;
 
-      // Auto-bind to the first human catapult if a match started with human_players
-      if (!this.playerId && Array.isArray(frame.catapults)) {
-        const firstHuman = frame.catapults.find((c) => c.controller === 'human' && c.player_id && c.alive);
-        if (firstHuman) {
-          this.bindPlayer(firstHuman.player_id, firstHuman.name);
+      // Re-attach only to THIS browser's own seat via /api/player/me (never hijack other browsers' catapults)
+      if (!this.playerId && this._clientIdReady && Array.isArray(frame.catapults)) {
+        const humanSig = frame.catapults
+          .filter((c) => c && c.controller === 'human' && c.player_id)
+          .map((c) => c.player_id)
+          .join(',');
+        if (humanSig && humanSig !== this._lastCheckedHumanSig) {
+          this._lastCheckedHumanSig = humanSig;
+          this.syncMyPlayer();
         }
       }
 
@@ -1092,7 +1250,7 @@
           }
 
           // D-pad fine aim (ignore D-pad Left while middle-click voice PTT is active so remapped PTT doesn't spin turret)
-          if (btn(14) && !global.__slingoPttActive) aimDirDelta += 45 * dt; // Left (CCW)
+          if (btn(14) && !window.__slingoPttActive) aimDirDelta += 45 * dt; // Left (CCW)
           if (btn(15)) aimDirDelta -= 45 * dt; // Right (CW)
           if (btn(12)) aimElevDelta += 25 * dt; // Up
           if (btn(13)) aimElevDelta -= 25 * dt; // Down
@@ -1365,6 +1523,9 @@
           .ph-grid b { color: #f8fafc; font-weight: 600; }
           .ph-help { font-size: 13px; color: #94a3b8; line-height: 1.5; border-top: 1px solid #1e293b; padding-top: 7px; }
           .ph-toast { font-size: 13.5px; color: #38bdf8; min-height: 18px; }
+          .ph-badge { font-size: 12px; font-weight: 600; color: #86efac; background: rgba(20, 83, 45, 0.72); border: 1px solid rgba(34, 197, 94, 0.45); border-radius: 999px; padding: 1px 8px; }
+          .ph-name-in { flex: 1; min-width: 120px; background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 6px; padding: 5px 9px; font-size: 13.5px; outline: none; }
+          .ph-name-in:focus { border-color: #38bdf8; }
           :fullscreen .player-hud, :-webkit-full-screen .player-hud, .pseudo-fullscreen .player-hud { font-size: 16.5px; }
           :fullscreen .ph-title, :-webkit-full-screen .ph-title, .pseudo-fullscreen .ph-title { font-size: 17px; }
           :fullscreen .ph-btn, :-webkit-full-screen .ph-btn, .pseudo-fullscreen .ph-btn { font-size: 15px; padding: 6px 12px; }
@@ -1508,6 +1669,24 @@
       hud.addEventListener('pointercancel', releaseHudPointer);
       window.addEventListener('pointerup', releaseHudPointer);
 
+      hud.addEventListener('input', (e) => {
+        if (e.target && e.target.classList && e.target.classList.contains('ph-name-in')) {
+          this.setPreferredName(e.target.value);
+        }
+      });
+
+      hud.addEventListener('keydown', (e) => {
+        if (e.target && e.target.classList && e.target.classList.contains('ph-name-in')) {
+          e.stopPropagation();
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            this.setPreferredName(e.target.value);
+            e.target.blur();
+            this.spawnPlayer(e.target.value);
+          }
+        }
+      });
+
       hud.addEventListener('click', (e) => {
         const btn = e.target.closest('button[data-act]');
         if (!btn) return;
@@ -1521,7 +1700,7 @@
         else if (act === 'collapse') {
           this.hudCollapsed = !this.hudCollapsed;
           this._lastHudHtml = '';
-          this._renderHUD();
+          this._renderHUD(true);
         }
         else if (act === 'camera') this.toggleCameraMode();
         else if (act === 'drive') this.toggleDriveMode();
@@ -1983,9 +2162,16 @@
       if (!this._hudRoot) return;
       const now = performance.now();
       if (!force && now - this._lastHudRenderAt < 80) return;
+      const activeEl = document.activeElement;
+      if (activeEl && this._hudRoot.contains(activeEl) && activeEl.classList && activeEl.classList.contains('ph-name-in')) {
+        return;
+      }
       this._lastHudRenderAt = now;
       const gpConnected = this.gamepadIndex !== null;
       const mine = this.getMyCatapult(this.lastSnap);
+      const onlineHumans = (this.lastSnap && Array.isArray(this.lastSnap.catapults))
+        ? this.lastSnap.catapults.filter((c) => c && c.controller === 'human' && c.alive).length
+        : 0;
       const showToast = now < this.statusMsgUntil ? this.statusMsg : '';
       const chargePct = this.charging
         ? ((this.chargeSpeed - MIN_FIRE_SPEED) / (MAX_FIRE_SPEED - MIN_FIRE_SPEED)) * 100
@@ -1997,7 +2183,8 @@
         <div class="ph-head">
           <div class="ph-title">
             <span class="ph-dot ${gpConnected ? 'on' : ''}"></span>
-            <span>${this.playerId ? `驾驶中: ${this.playerName}` : '玩家控制台'}</span>
+            <span>${this.playerId ? `驾驶中: ${escapeHtml(this.playerName)}` : '玩家控制台'}</span>
+            ${onlineHumans > 0 ? `<span class="ph-badge" title="当前同局在线真人战车数">在线 ${onlineHumans}人</span>` : ''}
           </div>
           <div class="ph-actions">
             ${!this.playerId || !this.alive
@@ -2008,8 +2195,14 @@
         </div>
         <div class="ph-body">
           <div class="ph-row" style="font-size:13.5px;">
-            <span>手柄: <b style="color:${gpConnected ? '#4ade80' : '#94a3b8'}">${gpConnected ? this.shortGamepadName() : '未连接 (可用键鼠)'}</b>${this.lastButtonText ? ` <span style="color:#38bdf8">[${this.lastButtonText}]</span>` : ''}</span>
+            <span>手柄: <b style="color:${gpConnected ? '#4ade80' : '#94a3b8'}">${gpConnected ? escapeHtml(this.shortGamepadName()) : '未连接 (可用键鼠)'}</b>${this.lastButtonText ? ` <span style="color:#38bdf8">[${escapeHtml(this.lastButtonText)}]</span>` : ''}</span>
           </div>
+          ${!this.playerId || !this.alive ? `
+            <div class="ph-row">
+              <input class="ph-name-in" type="text" maxlength="20" value="${escapeHtml(this.preferredName)}" placeholder="我的战车名 (留空自动分配 Player-1/2…)" />
+              <button class="ph-btn primary" data-act="spawn">${this.playerId ? '复活' : '加入'}</button>
+            </div>
+          ` : ''}
           ${mine ? `
             <div class="ph-row">
               <span style="width:44px;">HP</span>
@@ -2041,9 +2234,9 @@
               <button class="ph-btn" data-act="ammo">弹种: ${this.preferredAmmo === 'plumbum' ? '铅弹' : '石弹'}</button>
             </div>
           ` : `
-            <div style="color:#94a3b8;font-size:13.5px;line-height:1.45;">点击 <b>+ 加入战车</b>（或按手柄 <b>Start</b>）即可随时投入一辆由你操控的投石车参与战场。</div>
+            <div style="color:#94a3b8;font-size:13.5px;line-height:1.45;">支持多浏览器/多台电脑联机同局混战：点击 <b>+ 加入战车</b>（或按手柄 <b>Start</b>）即可生成专属战车。</div>
           `}
-          ${showToast ? `<div class="ph-toast">${showToast}</div>` : ''}
+          ${showToast ? `<div class="ph-toast">${escapeHtml(showToast)}</div>` : ''}
           <div class="ph-help">
             <b>手柄</b>: 左摇杆驾驶 · 右摇杆瞄准 · 自动瞄准 <b>RT</b> 射击 · 手动瞄准 <b>RT</b> 调远近/<b>RB</b> 发射 · <b>L3</b> 锁炮台 · <b>LT/R3</b> 开关瞄准镜 · LB切弹 · A拾取 · Y修复 · Select切视角 · <b>Start</b> 加入/全屏终局重开<br>
             <b>键盘</b>: WASD驾驶 · 方向键瞄准 · <b>空格</b> 发射 · <b>L</b> 锁炮台 · <b>V</b> 开关瞄准镜 · Q切弹 · F拾取 · R修复 · C切视角

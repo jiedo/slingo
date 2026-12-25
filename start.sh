@@ -161,8 +161,18 @@ if [[ "$MODE" == "serve" ]]; then
   fi
 
   echo "==> 启动 Slingo 对战服务 (端口: ${PORT})"
-  echo "    2D 观战: http://127.0.0.1:${PORT}/"
-  echo "    3D 观战: http://127.0.0.1:${PORT}/3d"
+  echo "    本机 2D 观战: http://127.0.0.1:${PORT}/"
+  echo "    本机 3D 观战: http://127.0.0.1:${PORT}/3d"
+  LAN_IP=""
+  if command -v ipconfig >/dev/null 2>&1; then
+    LAN_IP="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)"
+  elif command -v hostname >/dev/null 2>&1; then
+    LAN_IP="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
+  fi
+  if [[ -n "$LAN_IP" ]]; then
+    echo "    局域网多人 2D: http://${LAN_IP}:${PORT}/"
+    echo "    局域网多人 3D: http://${LAN_IP}:${PORT}/3d"
+  fi
   echo "    AI 阵容: ${BOTS}"
 
   if [[ "$OPEN_BROWSER" == "true" ]]; then

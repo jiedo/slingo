@@ -389,6 +389,7 @@ func (self *Ground) Stop_all_catapults() {
 		}
 	}
 	self.pendingSpawns = nil
+	self.pendingRetires = nil
 	self.spawnMu.Unlock()
 
 	for _, cata := range self.catapults {
@@ -439,17 +440,102 @@ func (self *Ground) EnqueueSpawn(ctx context.Context, bot ui.AI, controller, pla
 	}
 }
 
-// ProcessPendingSpawns instantiates and starts any dynamically queued catapults on the simulation goroutine.
+// EnqueueRetirePlayer queues an active human-controlled catapult to be retired on the simulation goroutine.
+func (self *Ground) EnqueueRetirePlayer(playerID string) bool {
+	if playerID == "" {
+		return false
+	}
+	self.spawnMu.Lock()
+	defer self.spawnMu.Unlock()
+	select {
+	case <-self.doneCh:
+		return false
+	default:
+	}
+	self.pendingRetires = append(self.pendingRetires, playerID)
+	return true
+}
+
+// CatapultNames returns the names of all catapults currently registered on this ground.
+func (self *Ground) CatapultNames() []string {
+	self.cataMu.RLock()
+	defer self.cataMu.RUnlock()
+	names := make([]string, 0, len(self.catapults))
+	for _, c := range self.catapults {
+		if c == nil {
+			continue
+		}
+		c.mu.RLock()
+		n := c.name
+		c.mu.RUnlock()
+		if n != "" {
+			names = append(names, n)
+		}
+	}
+	return names
+}
+
+// IsPlayerAlive reports whether a catapult bound to playerID exists on this ground and is alive.
+func (self *Ground) IsPlayerAlive(playerID string) bool {
+	if playerID == "" {
+		return false
+	}
+	self.cataMu.RLock()
+	catas := make([]*Catapult, len(self.catapults))
+	copy(catas, self.catapults)
+	self.cataMu.RUnlock()
+
+	for _, c := range catas {
+		if c == nil {
+			continue
+		}
+		c.mu.RLock()
+		match := c.playerID == playerID && c.alive && c.life > 0
+		c.mu.RUnlock()
+		if match {
+			return true
+		}
+	}
+	return false
+}
+
+// ProcessPendingSpawns instantiates queued catapults and retires departed players on the simulation goroutine.
 func (self *Ground) ProcessPendingSpawns() {
 	self.spawnMu.Lock()
-	if len(self.pendingSpawns) == 0 {
-		self.spawnMu.Unlock()
-		return
+	var reqs []spawnRequest
+	if len(self.pendingSpawns) > 0 {
+		reqs = make([]spawnRequest, len(self.pendingSpawns))
+		copy(reqs, self.pendingSpawns)
+		self.pendingSpawns = self.pendingSpawns[:0]
 	}
-	reqs := make([]spawnRequest, len(self.pendingSpawns))
-	copy(reqs, self.pendingSpawns)
-	self.pendingSpawns = self.pendingSpawns[:0]
+	var retires []string
+	if len(self.pendingRetires) > 0 {
+		retires = make([]string, len(self.pendingRetires))
+		copy(retires, self.pendingRetires)
+		self.pendingRetires = self.pendingRetires[:0]
+	}
 	self.spawnMu.Unlock()
+
+	if len(retires) > 0 {
+		retireSet := make(map[string]struct{}, len(retires))
+		for _, id := range retires {
+			retireSet[id] = struct{}{}
+		}
+		for _, c := range self.catapults {
+			if c == nil {
+				continue
+			}
+			c.mu.RLock()
+			pid := c.playerID
+			alive := c.alive
+			c.mu.RUnlock()
+			if alive && pid != "" {
+				if _, ok := retireSet[pid]; ok {
+					c.kill()
+				}
+			}
+		}
+	}
 
 	for _, req := range reqs {
 		cata := self.spawnDynamicCatapult(req.bot, req.controller, req.playerID, req.pos)
