@@ -1530,14 +1530,14 @@
           :fullscreen .ph-title, :-webkit-full-screen .ph-title, .pseudo-fullscreen .ph-title { font-size: 17px; }
           :fullscreen .ph-btn, :-webkit-full-screen .ph-btn, .pseudo-fullscreen .ph-btn { font-size: 15px; padding: 6px 12px; }
           .auto-aim-banner {
-            position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+            position: absolute; top: 62px; left: 12px;
             z-index: 26; pointer-events: none; user-select: none;
-            display: none; flex-direction: column; align-items: center; gap: 5px;
+            display: none; flex-direction: column; align-items: flex-start; gap: 5px;
             background: rgba(6, 15, 24, 0.90);
             border: 2.5px solid #22c55e;
             border-radius: 14px;
-            padding: 10px 26px 13px;
-            min-width: 260px; max-width: min(82vw, 760px);
+            padding: 10px 20px 13px;
+            min-width: 240px; max-width: min(46vw, 520px);
             box-shadow: 0 12px 32px rgba(0, 0, 0, 0.62), 0 0 24px rgba(34, 197, 94, 0.28);
             backdrop-filter: blur(6px);
             overflow: hidden;
@@ -1548,7 +1548,7 @@
             box-shadow: 0 12px 32px rgba(0, 0, 0, 0.62), 0 0 24px rgba(245, 158, 11, 0.28);
           }
           .aab-main {
-            display: flex; align-items: center; justify-content: center; gap: 14px;
+            display: flex; align-items: center; justify-content: flex-start; gap: 12px;
             max-width: 100%;
           }
           .aab-badge {
@@ -1581,7 +1581,8 @@
             transition: width 0.12s linear;
           }
           :fullscreen .auto-aim-banner, :-webkit-full-screen .auto-aim-banner, .pseudo-fullscreen .auto-aim-banner {
-            padding: 12px 32px 16px; border-width: 3px;
+            top: 70px; left: 12px;
+            padding: 12px 24px 16px; border-width: 3px;
           }
           :fullscreen .aab-name, :-webkit-full-screen .aab-name, .pseudo-fullscreen .aab-name {
             font-size: clamp(38px, 4.2vw, 58px);
