@@ -863,10 +863,11 @@
         </div>
       </div>
       <div class="form-field full">
-        <span>玩家手控战车（手柄 / 键盘参与本局）</span>
-        <div class="bot-add-row">
+        <span>玩家手控战车（支持多浏览器各自加入同一对局）</span>
+        <div class="bot-add-row" style="flex-wrap:wrap;">
           <label style="white-space:nowrap;"><input type="checkbox" id="cfgJoinHuman" /> 本局加入我的战车</label>
-          <input type="text" id="cfgHumanName" value="Player-1" placeholder="战车名称" style="flex:1;" />
+          <input type="text" id="cfgHumanName" value="" placeholder="我的战车名 (留空自动分配)" style="flex:1;min-width:150px;" />
+          <label style="white-space:nowrap;"><input type="checkbox" id="cfgKeepOthers" checked /> 保留其他在线玩家</label>
         </div>
       </div>
       <div class="form-field">
@@ -2333,7 +2334,7 @@ let combatPitchOffset = 0;
 function setViewMode(nextMode, opts = {}) {
   const target = nextMode === 'combat' ? 'combat' : 'spectator';
   if (target === 'combat' && !opts.skipAutoSpawn && playerCtrl && (!playerCtrl.playerId || !playerCtrl.alive)) {
-    playerCtrl.spawnPlayer(cfgHumanName.value || 'Player-1');
+    playerCtrl.spawnPlayer(cfgHumanName ? cfgHumanName.value.trim() : '');
   }
   viewMode = target;
   document.body.classList.toggle('mode-combat', viewMode === 'combat');
@@ -2397,7 +2398,9 @@ function syncSpectateBotSelect(frame) {
     for (const c of frame.catapults) {
       const opt = document.createElement('option');
       opt.value = c.name;
-      opt.textContent = `${c.alive ? '🤖' : '💀'} ${c.name}`;
+      const isMe = !!(playerCtrl && c.player_id && c.player_id === playerCtrl.playerId);
+      const icon = !c.alive ? '💀' : (c.controller === 'human' ? '🎮' : '🤖');
+      opt.textContent = `${icon} ${c.name}${isMe ? ' [我]' : ''}`;
       selSpectateBot.appendChild(opt);
     }
     selSpectateBot.value = prevVal;
@@ -3677,6 +3680,7 @@ const serverControls = document.getElementById('serverControls');
 const btnJoinCar = document.getElementById('btnJoinCar');
 const cfgJoinHuman = document.getElementById('cfgJoinHuman');
 const cfgHumanName = document.getElementById('cfgHumanName');
+const cfgKeepOthers = document.getElementById('cfgKeepOthers');
 const btnRematch = document.getElementById('btnRematch');
 const btnNewMatch = document.getElementById('btnNewMatch');
 const matchModal = document.getElementById('matchModal');
@@ -3783,8 +3787,9 @@ async function openNewMatchModal() {
     ).join('');
     const cfg = (data.status && data.status.config) || data.default_config || {};
     modalRoster = Array.isArray(cfg.bots) && cfg.bots.length ? [...cfg.bots] : ['sniper', 'brawler'];
-    cfgJoinHuman.checked = Array.isArray(cfg.human_players) && cfg.human_players.length > 0;
-    if (cfgJoinHuman.checked) cfgHumanName.value = cfg.human_players[0] || 'Player-1';
+    cfgJoinHuman.checked = !!(playerCtrl && playerCtrl.playerId);
+    cfgHumanName.value = (playerCtrl && (playerCtrl.preferredName || playerCtrl.playerName)) || '';
+    if (cfgKeepOthers) cfgKeepOthers.checked = true;
     cfgTerrain.value = cfg.terrain || 'hills';
     cfgWind.value = String(cfg.wind !== false);
     cfgTickMs.value = cfg.tick_ms != null ? cfg.tick_ms : 50;
@@ -3831,7 +3836,7 @@ async function triggerStartMatch(payload) {
 }
 
 btnJoinCar.onclick = () => {
-  if (playerCtrl) playerCtrl.spawnPlayer(cfgHumanName.value || 'Player-1');
+  if (playerCtrl) playerCtrl.spawnPlayer(cfgHumanName ? cfgHumanName.value.trim() : '');
 };
 btnRematch.onclick = () => {
   btnRematch.blur();
@@ -3856,9 +3861,16 @@ cfgRepairEnabled.onchange = () => {
   cfgRepairCost.disabled = cfgRepairEnabled.value !== 'true';
 };
 btnStartMatch.onclick = () => {
-  const humanPlayers = cfgJoinHuman.checked ? [(cfgHumanName.value.trim() || 'Player-1')] : [];
-  if (modalRoster.length === 0 && humanPlayers.length === 0) {
-    modalError.textContent = '请至少添加一个 AI 或玩家战车';
+  const keepOthers = cfgKeepOthers ? cfgKeepOthers.checked : true;
+  const customName = cfgHumanName ? cfgHumanName.value.trim() : '';
+  if (playerCtrl && cfgJoinHuman.checked && customName) {
+    playerCtrl.setPreferredName(customName);
+  }
+  const latestSnap = frames.length ? frames[frames.length - 1] : null;
+  const hasOtherHumans = keepOthers && latestSnap && Array.isArray(latestSnap.catapults)
+    && latestSnap.catapults.some((c) => c.controller === 'human' && (!playerCtrl || c.player_id !== playerCtrl.playerId));
+  if (modalRoster.length === 0 && !cfgJoinHuman.checked && !hasOtherHumans) {
+    modalError.textContent = '请至少添加一个 AI 或加入至少一辆玩家战车';
     return;
   }
   const seedVal = parseInt(cfgSeed.value.trim(), 10);
@@ -3866,7 +3878,10 @@ btnStartMatch.onclick = () => {
   const repairCostVal = parseInt(cfgRepairCost.value, 10);
   const payload = {
     bots: modalRoster,
-    human_players: humanPlayers,
+    client_id: playerCtrl ? playerCtrl.clientId : '',
+    join_human: cfgJoinHuman.checked,
+    human_name: customName,
+    keep_other_humans: keepOthers,
     remote_bots: 0,
     terrain: cfgTerrain.value,
     wind: cfgWind.value === 'true',
@@ -4140,6 +4155,9 @@ function renderSidebar(frame, displayIdx, force = false) {
   for (const c of frame.catapults || []) {
     const color = BOT_HEX[getBotIdx(c.name) % BOT_HEX.length];
     const refs = botCardEls.get(c.name) || createBotCardEl(c.name, color);
+    const isMe = !!(playerCtrl && c.player_id && c.player_id === playerCtrl.playerId);
+    const dispName = `${c.controller === 'human' ? '🎮 ' : ''}${c.name}${isMe ? ' [我]' : ''}`;
+    if (refs.nameEl.textContent !== dispName) refs.nameEl.textContent = dispName;
     const hpPct = Math.max(0, Math.min(100, (c.life / Math.max(1, c.max_life)) * 100));
     const enPct = Math.max(0, Math.min(100, (c.energy / Math.max(1, c.capacity_energy)) * 100));
     const totalAmmo = c.plumbum_count + c.stone_count + (c.loaded ? 1 : 0);

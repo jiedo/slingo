@@ -286,11 +286,12 @@ type Ground struct {
 	eventMu sync.Mutex
 	events  []FrameEvent
 
-	cataMu        sync.RWMutex
-	spawnMu       sync.Mutex
-	pendingSpawns []spawnRequest
-	stopOnce      sync.Once
-	doneCh        chan struct{}
+	cataMu         sync.RWMutex
+	spawnMu        sync.Mutex
+	pendingSpawns  []spawnRequest
+	pendingRetires []string
+	stopOnce       sync.Once
+	doneCh         chan struct{}
 }
 
 type spawnRequest struct {

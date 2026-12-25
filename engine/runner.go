@@ -15,25 +15,32 @@ import (
 	"slingo/ui"
 )
 
+// HumanPlayerSeat associates an initial human-controlled catapult with an optional browser client_id.
+type HumanPlayerSeat struct {
+	ClientID string `json:"client_id,omitempty"`
+	Name     string `json:"name"`
+}
+
 // MatchConfig defines all parameters required to run a single headless or live match.
 type MatchConfig struct {
-	Seed          int64    `json:"seed"`
-	Terrain       string   `json:"terrain"`
-	Wind          bool     `json:"wind"`
-	Bots          []string `json:"bots"`
-	HumanPlayers  []string `json:"human_players,omitempty"`
-	RemoteBots    int      `json:"remote_bots"`
-	TickMs        int      `json:"tick_ms"`
-	MaxTicks      int      `json:"max_ticks"`
-	EnergyRegen       float64  `json:"energy_regen"`
-	EnergyPacks       *bool    `json:"energy_packs,omitempty"`
-	EnergyPackAmount  int      `json:"energy_pack_amount"`
-	EnergyPackRespawn int      `json:"energy_pack_respawn"`
-	AmmoPacks         *bool    `json:"ammo_packs,omitempty"`
-	AmmoPackRespawn   int      `json:"ammo_pack_respawn"`
-	RepairEnabled     bool     `json:"repair_enabled"`
-	RepairCost        int      `json:"repair_cost"`
-	Bunkers           *int     `json:"bunkers,omitempty"`
+	Seed              int64             `json:"seed"`
+	Terrain           string            `json:"terrain"`
+	Wind              bool              `json:"wind"`
+	Bots              []string          `json:"bots"`
+	HumanPlayers      []string          `json:"human_players,omitempty"`
+	HumanSeats        []HumanPlayerSeat `json:"human_seats,omitempty"`
+	RemoteBots        int               `json:"remote_bots"`
+	TickMs            int               `json:"tick_ms"`
+	MaxTicks          int               `json:"max_ticks"`
+	EnergyRegen       float64           `json:"energy_regen"`
+	EnergyPacks       *bool             `json:"energy_packs,omitempty"`
+	EnergyPackAmount  int               `json:"energy_pack_amount"`
+	EnergyPackRespawn int               `json:"energy_pack_respawn"`
+	AmmoPacks         *bool             `json:"ammo_packs,omitempty"`
+	AmmoPackRespawn   int               `json:"ammo_pack_respawn"`
+	RepairEnabled     bool              `json:"repair_enabled"`
+	RepairCost        int               `json:"repair_cost"`
+	Bunkers           *int              `json:"bunkers,omitempty"`
 }
 
 // MatchResult captures the outcome of a completed or cancelled match.
@@ -45,6 +52,30 @@ type MatchResult struct {
 	Winner    string `json:"winner,omitempty"`
 	Cancelled bool   `json:"cancelled,omitempty"`
 	Summary   string `json:"summary,omitempty"`
+}
+
+func plannedBotDisplayNames(kinds []string) []string {
+	counts := make(map[string]int, len(kinds))
+	allIbot := len(kinds) > 0
+	for _, k := range kinds {
+		counts[k]++
+		if k != "ibot" {
+			allIbot = false
+		}
+	}
+	seen := make(map[string]int, len(kinds))
+	names := make([]string, 0, len(kinds))
+	for idx, k := range kinds {
+		seen[k]++
+		displayName := k
+		if allIbot {
+			displayName = defaultIbotName(idx)
+		} else if counts[k] > 1 {
+			displayName = fmt.Sprintf("%s-%d", k, seen[k])
+		}
+		names = append(names, displayName)
+	}
+	return names
 }
 
 // Normalize validates and fills default values for a MatchConfig.
@@ -122,15 +153,46 @@ func (c MatchConfig) Normalize() (MatchConfig, error) {
 	}
 	out.Bots = cleanedBots
 
-	cleanedHumans := make([]string, 0, len(out.HumanPlayers))
-	for _, h := range out.HumanPlayers {
-		name := strings.TrimSpace(h)
-		if name == "" {
-			continue
-		}
-		cleanedHumans = append(cleanedHumans, name)
+	taken := make(map[string]bool, len(out.Bots)+len(out.HumanSeats)+len(out.HumanPlayers))
+	for _, aiName := range plannedBotDisplayNames(out.Bots) {
+		taken[strings.ToLower(aiName)] = true
 	}
-	out.HumanPlayers = cleanedHumans
+
+	if len(out.HumanSeats) > 0 {
+		seats := make([]HumanPlayerSeat, 0, len(out.HumanSeats))
+		names := make([]string, 0, len(out.HumanSeats))
+		for _, s := range out.HumanSeats {
+			cid := strings.TrimSpace(s.ClientID)
+			rawName := strings.TrimSpace(s.Name)
+			if cid == "" && rawName == "" {
+				continue
+			}
+			resolved := player.AllocateUniqueName(rawName, taken)
+			taken[strings.ToLower(resolved)] = true
+			seats = append(seats, HumanPlayerSeat{
+				ClientID: cid,
+				Name:     resolved,
+			})
+			names = append(names, resolved)
+		}
+		out.HumanSeats = seats
+		out.HumanPlayers = names
+	} else {
+		seats := make([]HumanPlayerSeat, 0, len(out.HumanPlayers))
+		names := make([]string, 0, len(out.HumanPlayers))
+		for _, h := range out.HumanPlayers {
+			rawName := strings.TrimSpace(h)
+			if rawName == "" {
+				continue
+			}
+			resolved := player.AllocateUniqueName(rawName, taken)
+			taken[strings.ToLower(resolved)] = true
+			seats = append(seats, HumanPlayerSeat{Name: resolved})
+			names = append(names, resolved)
+		}
+		out.HumanSeats = seats
+		out.HumanPlayers = names
+	}
 
 	if len(out.Bots)+out.RemoteBots+len(out.HumanPlayers) == 0 {
 		return out, errors.New("at least 1 local, human, or remote bot is required")
@@ -180,26 +242,10 @@ func defaultIbotName(idx int) string {
 
 // InstantiateBots creates fresh ui.AI instances with disambiguated display names.
 func InstantiateBots(kinds []string) ([]ui.AI, error) {
-	counts := make(map[string]int, len(kinds))
-	allIbot := len(kinds) > 0
-	for _, k := range kinds {
-		counts[k]++
-		if k != "ibot" {
-			allIbot = false
-		}
-	}
-
-	seen := make(map[string]int, len(kinds))
+	names := plannedBotDisplayNames(kinds)
 	res := make([]ui.AI, 0, len(kinds))
 	for idx, k := range kinds {
-		seen[k]++
-		displayName := k
-		if allIbot {
-			displayName = defaultIbotName(idx)
-		} else if counts[k] > 1 {
-			displayName = fmt.Sprintf("%s-%d", k, seen[k])
-		}
-		b, err := bots.NewByKind(k, displayName)
+		b, err := bots.NewByKind(k, names[idx])
 		if err != nil {
 			return nil, err
 		}
@@ -293,33 +339,35 @@ func RunMatchWithPlayers(
 		g.NewBall(a.mat, ui.Vector{X: a.x, Y: a.y, Z: 0}, false)
 	}
 
-	totalBots := len(localRoster) + cfg.RemoteBots + len(cfg.HumanPlayers)
+	totalBots := len(localRoster) + cfg.RemoteBots + len(cfg.HumanSeats)
 	spawnIdx := 0
 
 	glog.Infof("match starting (seed=%d, terrain=%s, wind=%v, energy_regen=%.2f, repair=%v, repair_cost=%d, tick=%dms, max-ticks=%d, local=%d, human=%d, remote=%d)",
-		cfg.Seed, cfg.Terrain, cfg.Wind, cfg.EnergyRegen, cfg.RepairEnabled, cfg.RepairCost, cfg.TickMs, cfg.MaxTicks, len(localRoster), len(cfg.HumanPlayers), cfg.RemoteBots)
+		cfg.Seed, cfg.Terrain, cfg.Wind, cfg.EnergyRegen, cfg.RepairEnabled, cfg.RepairCost, cfg.TickMs, cfg.MaxTicks, len(localRoster), len(cfg.HumanSeats), cfg.RemoteBots)
 
+	aiNames := make([]string, 0, len(localRoster))
 	for _, bot := range localRoster {
 		bot.Init()
 		cata := g.New_catapult_at(spawnIdx, totalBots)
 		spawnIdx++
 		cata.SetController("ai", "")
 		cata.Bot = bot
+		aiNames = append(aiNames, bot.GetName())
 		glog.Infof("local bot(%s) in.", bot.GetName())
 	}
 
-	if len(cfg.HumanPlayers) > 0 {
+	if len(cfg.HumanSeats) > 0 {
 		if playerMgr == nil {
 			playerMgr = player.NewManager()
 		}
-		for _, pName := range cfg.HumanPlayers {
-			hb := playerMgr.CreateInitialPlayer(pName)
+		for _, seat := range cfg.HumanSeats {
+			hb := playerMgr.CreateInitialPlayerForClient(seat.ClientID, seat.Name, aiNames)
 			hb.Init()
 			cata := g.New_catapult_at(spawnIdx, totalBots)
 			spawnIdx++
 			cata.SetController("human", hb.ID())
 			cata.Bot = hb
-			glog.Infof("human player(%s, id=%s) in.", hb.GetName(), hb.ID())
+			glog.Infof("human player(%s, id=%s, client=%s) in.", hb.GetName(), hb.ID(), seat.ClientID)
 		}
 	}
 

@@ -37,14 +37,18 @@ type MatchStatus struct {
 
 // StartRequest allows partial overrides of the default MatchConfig via HTTP.
 type StartRequest struct {
-	Seed          *int64   `json:"seed,omitempty"`
-	Terrain       *string  `json:"terrain,omitempty"`
-	Wind          *bool    `json:"wind,omitempty"`
-	Bots          []string `json:"bots,omitempty"`
-	HumanPlayers  []string `json:"human_players,omitempty"`
-	RemoteBots    *int     `json:"remote_bots,omitempty"`
-	TickMs        *int     `json:"tick_ms,omitempty"`
-	MaxTicks      *int     `json:"max_ticks,omitempty"`
+	Seed              *int64   `json:"seed,omitempty"`
+	Terrain           *string  `json:"terrain,omitempty"`
+	Wind              *bool    `json:"wind,omitempty"`
+	Bots              []string `json:"bots,omitempty"`
+	HumanPlayers      []string `json:"human_players,omitempty"`
+	ClientID          string   `json:"client_id,omitempty"`
+	JoinHuman         *bool    `json:"join_human,omitempty"`
+	HumanName         *string  `json:"human_name,omitempty"`
+	KeepOtherHumans   *bool    `json:"keep_other_humans,omitempty"`
+	RemoteBots        *int     `json:"remote_bots,omitempty"`
+	TickMs            *int     `json:"tick_ms,omitempty"`
+	MaxTicks          *int     `json:"max_ticks,omitempty"`
 	EnergyRegen       *float64 `json:"energy_regen,omitempty"`
 	EnergyPacks       *bool    `json:"energy_packs,omitempty"`
 	EnergyPackAmount  *int     `json:"energy_pack_amount,omitempty"`
@@ -76,6 +80,7 @@ func RecordPathForMatch(base string, matchID int) string {
 // SessionManager manages a single active match lifecycle in server mode.
 type SessionManager struct {
 	mu             sync.Mutex
+	autoStartMu    sync.Mutex
 	defaultCfg     MatchConfig
 	activeCfg      MatchConfig
 	matchID        int
@@ -103,7 +108,7 @@ func NewSessionManager(defaultCfg MatchConfig, hub *viz.Hub, remoteMgr *remote.M
 		remoteMgr:      remoteMgr,
 		playerMgr:      pm,
 	}
-	pm.SetAutoStartHook(sm.autoStartWithHumanPlayer)
+	pm.SetAutoStartClientHook(sm.autoStartWithHumanPlayer)
 	return sm
 }
 
@@ -112,32 +117,70 @@ func (m *SessionManager) PlayerManager() *player.Manager {
 	return m.playerMgr
 }
 
-func (m *SessionManager) autoStartWithHumanPlayer(name string) (*player.HumanBot, error) {
-	clean := strings.TrimSpace(name)
-	if clean == "" {
-		clean = "Player-1"
+func (m *SessionManager) autoStartWithHumanPlayer(clientID, name string) (*player.HumanBot, error) {
+	m.autoStartMu.Lock()
+	defer m.autoStartMu.Unlock()
+
+	cleanCID := strings.TrimSpace(clientID)
+	cleanName := strings.TrimSpace(name)
+
+	// If another concurrent browser request already started the match while we waited for autoStartMu,
+	// join that running match directly instead of restarting it.
+	if m.playerMgr.ActiveGround() != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		return m.playerMgr.SpawnPlayerForClient(ctx, cleanCID, cleanName, nil)
 	}
-	if _, err := m.StartMatch(StartRequest{
-		HumanPlayers: []string{clean},
-	}); err != nil {
+
+	var req StartRequest
+	if cleanCID != "" {
+		join := true
+		req = StartRequest{
+			ClientID:  cleanCID,
+			JoinHuman: &join,
+			HumanName: &cleanName,
+		}
+	} else {
+		if cleanName == "" {
+			cleanName = "Player-1"
+		}
+		req = StartRequest{
+			HumanPlayers: []string{cleanName},
+		}
+	}
+
+	if _, err := m.StartMatch(req); err != nil {
 		return nil, err
 	}
+
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		for _, info := range m.playerMgr.List() {
-			if info.Active {
-				if bot, ok := m.playerMgr.Get(info.PlayerID); ok {
+		if m.playerMgr.ActiveGround() != nil {
+			if cleanCID != "" {
+				if bot, _, ok := m.playerMgr.GetByClientID(cleanCID); ok && !bot.IsStopped() {
 					return bot, nil
+				}
+			} else {
+				for _, info := range m.playerMgr.List() {
+					if info.Active {
+						if bot, ok := m.playerMgr.Get(info.PlayerID); ok {
+							return bot, nil
+						}
+					}
 				}
 			}
 		}
-		time.Sleep(15 * time.Millisecond)
+		time.Sleep(10 * time.Millisecond)
 	}
 	return nil, errors.New("timed out waiting for player spawn after auto-start")
 }
 
 // StartMatch cancels any running match, resets hub & remote state, and starts a new match.
 func (m *SessionManager) StartMatch(req StartRequest) (MatchStatus, error) {
+	if m.playerMgr != nil && req.ClientID != "" && req.JoinHuman != nil {
+		m.playerMgr.UpdateSeatForMatchStart(req.ClientID, req.JoinHuman, req.HumanName)
+	}
+
 	m.mu.Lock()
 	cfg := m.mergeConfigLocked(req)
 	m.mu.Unlock()
@@ -281,6 +324,7 @@ func (m *SessionManager) statusLocked() MatchStatus {
 	cfgCopy := m.activeCfg
 	cfgCopy.Bots = append([]string(nil), m.activeCfg.Bots...)
 	cfgCopy.HumanPlayers = append([]string(nil), m.activeCfg.HumanPlayers...)
+	cfgCopy.HumanSeats = append([]HumanPlayerSeat(nil), m.activeCfg.HumanSeats...)
 	var resCopy *MatchResult
 	if m.lastResult != nil {
 		r := *m.lastResult
@@ -302,7 +346,8 @@ func (m *SessionManager) mergeConfigLocked(req StartRequest) MatchConfig {
 	}
 	out := base
 	out.Bots = append([]string(nil), base.Bots...)
-	out.HumanPlayers = append([]string(nil), base.HumanPlayers...)
+	out.HumanPlayers = nil
+	out.HumanSeats = nil
 	// Default to a fresh random seed on each new match unless explicitly specified.
 	out.Seed = 0
 
@@ -318,9 +363,49 @@ func (m *SessionManager) mergeConfigLocked(req StartRequest) MatchConfig {
 	if req.Bots != nil {
 		out.Bots = append([]string(nil), req.Bots...)
 	}
+
 	if req.HumanPlayers != nil {
 		out.HumanPlayers = append([]string(nil), req.HumanPlayers...)
+		if strings.TrimSpace(req.ClientID) != "" && len(req.HumanPlayers) == 1 {
+			out.HumanSeats = []HumanPlayerSeat{{
+				ClientID: strings.TrimSpace(req.ClientID),
+				Name:     req.HumanPlayers[0],
+			}}
+		}
+	} else {
+		keepOthers := req.KeepOtherHumans == nil || *req.KeepOtherHumans
+		var seats []player.SeatSpec
+		if m.playerMgr != nil {
+			if keepOthers {
+				seats = m.playerMgr.ActiveSeats("")
+			} else if strings.TrimSpace(req.ClientID) != "" {
+				seats = m.playerMgr.ActiveSeats(req.ClientID)
+			}
+		}
+		if len(seats) > 0 {
+			out.HumanSeats = make([]HumanPlayerSeat, 0, len(seats))
+			for _, s := range seats {
+				out.HumanSeats = append(out.HumanSeats, HumanPlayerSeat{
+					ClientID: s.ClientID,
+					Name:     s.Name,
+				})
+			}
+		} else if req.JoinHuman == nil && strings.TrimSpace(req.ClientID) == "" {
+			// Legacy/CLI rematch without client_id: preserve configured non-client human players if any.
+			for _, s := range base.HumanSeats {
+				if s.ClientID == "" && s.Name != "" {
+					out.HumanSeats = append(out.HumanSeats, s)
+				}
+			}
+			if len(out.HumanSeats) == 0 && len(base.HumanPlayers) > 0 {
+				hasOnlyLegacy := len(base.HumanSeats) == 0
+				if hasOnlyLegacy {
+					out.HumanPlayers = append([]string(nil), base.HumanPlayers...)
+				}
+			}
+		}
 	}
+
 	if req.RemoteBots != nil {
 		out.RemoteBots = *req.RemoteBots
 	}
