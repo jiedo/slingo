@@ -1537,7 +1537,7 @@
             border: 2.5px solid #22c55e;
             border-radius: 14px;
             padding: 10px 20px 13px;
-            min-width: 240px; max-width: min(46vw, 520px);
+            min-width: 240px; max-width: min(56vw, 680px);
             box-shadow: 0 12px 32px rgba(0, 0, 0, 0.62), 0 0 24px rgba(34, 197, 94, 0.28);
             backdrop-filter: blur(6px);
             overflow: hidden;
@@ -1764,7 +1764,8 @@
 
       this._lockBannerEl.classList.add('visible');
       this._lockBannerEl.classList.toggle('out-of-range', !inRange);
-      this._aabBadge.textContent = inRange ? '🎯 锁定' : '⚠ 超射程';
+      this._aabBadge.style.display = inRange ? 'none' : '';
+      this._aabBadge.textContent = inRange ? '' : '⚠ 超射程';
       this._aabName.textContent = t.name || '目标';
       this._aabMeta.textContent = inRange
         ? `${dist}m · HP ${hp}/${maxHp} · 飞行 ${ft}s`
