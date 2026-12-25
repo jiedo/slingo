@@ -144,6 +144,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("/chatter.js", h.handleChatterJS)
 	mux.HandleFunc("/battlefield.js", h.handleBattlefieldJS)
 	mux.HandleFunc("/catapult_model.js", h.handleCatapultModelJS)
+	mux.HandleFunc("/bunker_model.js", h.handleBunkerModelJS)
 	mux.HandleFunc("/api/events", h.handleSSE)
 	mux.HandleFunc("/api/replay", h.handleReplay)
 	h.mu.RLock()
@@ -256,6 +257,16 @@ func (h *Hub) handleCatapultModelJS(w http.ResponseWriter, r *http.Request) {
 	data, err := web.FS.ReadFile("catapult_model.js")
 	if err != nil {
 		http.Error(w, "catapult model module unavailable", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	_, _ = w.Write(data)
+}
+
+func (h *Hub) handleBunkerModelJS(w http.ResponseWriter, r *http.Request) {
+	data, err := web.FS.ReadFile("bunker_model.js")
+	if err != nil {
+		http.Error(w, "bunker model module unavailable", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")

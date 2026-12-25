@@ -781,6 +781,7 @@
 <script src="chatter.js"></script>
 <script src="battlefield.js"></script>
 <script src="catapult_model.js"></script>
+<script src="bunker_model.js"></script>
 <script type="importmap">
 {
   "imports": {
@@ -1928,317 +1929,18 @@ const catapultMeshes = new Map();
 const ballMeshes = new Map();
 const packMeshes = new Map();
 const ammoPackMeshes = new Map();
-const bunkerGroups = new Map();
-const mortarWarningMeshes = new Map();
-const laserBeamPool = [];
+const bunkerSystem = window.BunkerModel
+  ? window.BunkerModel.create({ THREE, scene, renderer })
+  : null;
 
 function clearBunkerVisuals() {
-  for (const bg of bunkerGroups.values()) {
-    scene.remove(bg.root);
-  }
-  bunkerGroups.clear();
-  for (const mw of mortarWarningMeshes.values()) {
-    scene.remove(mw.root);
-  }
-  mortarWarningMeshes.clear();
-  for (const lb of laserBeamPool) {
-    lb.visible = false;
-  }
+  if (bunkerSystem) bunkerSystem.clearBunkerVisuals();
 }
 
-function createBunker3D(bunker) {
-  const root = new THREE.Group();
-  const segMeshes = new Map();
-  const turretMeshes = new Map();
-
-  // Armored concrete foundation floor pad
-  const padSize = bunker.half_size * 2;
-  const padGeo = new THREE.BoxGeometry(padSize, 0.35, padSize);
-  const padMat = new THREE.MeshStandardMaterial({
-    color: 0x334155,
-    roughness: 0.92,
-    metalness: 0.12,
-  });
-  const padMesh = new THREE.Mesh(padGeo, padMat);
-  padMesh.position.set(bunker.center.x, bunker.center.z + 0.14, -bunker.center.y);
-  padMesh.receiveShadow = true;
-  root.add(padMesh);
-
-  // Inner hazard ring around reactor core
-  const ringGeo = new THREE.RingGeometry(5.2, 6.4, 32);
-  const ringMat = new THREE.MeshBasicMaterial({
-    color: 0x38bdf8,
-    side: THREE.DoubleSide,
-    transparent: true,
-    opacity: 0.65,
-  });
-  const coreRing = new THREE.Mesh(ringGeo, ringMat);
-  coreRing.rotation.x = -Math.PI / 2;
-  coreRing.position.set(bunker.center.x, bunker.center.z + 0.36, -bunker.center.y);
-  root.add(coreRing);
-
-  for (const seg of bunker.segments || []) {
-    const sx = Math.max(0.2, seg.max_x - seg.min_x);
-    const sy = Math.max(0.2, seg.max_z - seg.min_z);
-    const sz = Math.max(0.2, seg.max_y - seg.min_y);
-    const cx = (seg.min_x + seg.max_x) * 0.5;
-    const cy = (seg.min_z + seg.max_z) * 0.5;
-    const cz = -(seg.min_y + seg.max_y) * 0.5;
-
-    let color = 0x64748b;
-    let emissive = 0x000000;
-    let roughness = 0.85;
-    let metalness = 0.18;
-    let opacity = 1.0;
-    let transparent = false;
-
-    if (seg.kind === 'wall') {
-      color = 0x475569;
-      roughness = 0.88;
-      metalness = 0.22;
-    } else if (seg.kind === 'gate') {
-      color = 0xd97706;
-      emissive = 0x451a03;
-      roughness = 0.45;
-      metalness = 0.65;
-    } else if (seg.kind === 'baffle') {
-      color = 0x526277;
-      roughness = 0.85;
-      metalness = 0.2;
-    } else if (seg.kind === 'roof') {
-      color = 0x1e293b;
-      roughness = 0.65;
-      metalness = 0.55;
-      transparent = true;
-      opacity = 0.72;
-    } else if (seg.kind === 'core') {
-      color = 0x0ea5e9;
-      emissive = 0x0284c7;
-      roughness = 0.25;
-      metalness = 0.7;
-    }
-
-    const mat = new THREE.MeshStandardMaterial({
-      color,
-      emissive,
-      emissiveIntensity: seg.kind === 'core' ? 0.9 : 0.35,
-      roughness,
-      metalness,
-      transparent,
-      opacity,
-    });
-
-    let mesh;
-    if (seg.kind === 'core') {
-      const grp = new THREE.Group();
-      const coreCyl = new THREE.Mesh(new THREE.CylinderGeometry(sx * 0.44, sx * 0.48, sy, 16), mat);
-      coreCyl.castShadow = true;
-      coreCyl.receiveShadow = true;
-      grp.add(coreCyl);
-      const capMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.8 });
-      const topCap = new THREE.Mesh(new THREE.CylinderGeometry(sx * 0.52, sx * 0.52, 0.7, 16), capMat);
-      topCap.position.y = sy * 0.5 - 0.35;
-      grp.add(topCap);
-      const botCap = new THREE.Mesh(new THREE.CylinderGeometry(sx * 0.54, sx * 0.54, 0.7, 16), capMat);
-      botCap.position.y = -sy * 0.5 + 0.35;
-      grp.add(botCap);
-      grp.position.set(cx, cy, cz);
-      mesh = grp;
-    } else {
-      const geo = new THREE.BoxGeometry(sx, sy, sz);
-      mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(cx, cy, cz);
-      mesh.castShadow = seg.kind !== 'roof';
-      mesh.receiveShadow = true;
-    }
-
-    root.add(mesh);
-    segMeshes.set(seg.id, { mesh, mat, baseColor: color, kind: seg.kind });
-  }
-
-  for (const t of bunker.turrets || []) {
-    const tRoot = new THREE.Group();
-    tRoot.position.set(t.pos.x, t.pos.z, -t.pos.y);
-
-    let bodyColor = 0x475569;
-    let accentColor = 0xf59e0b;
-    if (t.kind === 'mortar') { bodyColor = 0x3f6212; accentColor = 0xf97316; }
-    else if (t.kind === 'autocannon') { bodyColor = 0x475569; accentColor = 0xfbbf24; }
-    else if (t.kind === 'interceptor') { bodyColor = 0x0e7490; accentColor = 0x38bdf8; }
-    else if (t.kind === 'laser') { bodyColor = 0x7f1d1d; accentColor = 0xef4444; }
-
-    const baseMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.55, metalness: 0.6 });
-    const accentMat = new THREE.MeshStandardMaterial({
-      color: accentColor,
-      emissive: accentColor,
-      emissiveIntensity: 0.45,
-      roughness: 0.35,
-      metalness: 0.65,
-    });
-
-    const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 2.1, 1.3, 12), baseMat);
-    pedestal.castShadow = true;
-    tRoot.add(pedestal);
-
-    const head = new THREE.Group();
-    head.position.y = 0.9;
-    const dome = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.1, 1.9), baseMat);
-    dome.castShadow = true;
-    head.add(dome);
-
-    const barrelPivot = new THREE.Group();
-    barrelPivot.position.set(0.6, 0.15, 0);
-    if (t.kind === 'mortar') {
-      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 3.2, 10), accentMat);
-      tube.rotation.z = -Math.PI / 2;
-      tube.position.x = 1.4;
-      barrelPivot.add(tube);
-    } else if (t.kind === 'autocannon') {
-      for (const zOff of [-0.32, 0.32]) {
-        const b = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 3.4, 8), accentMat);
-        b.rotation.z = -Math.PI / 2;
-        b.position.set(1.6, 0, zOff);
-        barrelPivot.add(b);
-      }
-    } else if (t.kind === 'interceptor') {
-      const dish = new THREE.Mesh(new THREE.ConeGeometry(0.85, 1.6, 12), accentMat);
-      dish.rotation.z = -Math.PI / 2;
-      dish.position.x = 1.1;
-      barrelPivot.add(dish);
-    } else {
-      const emitter = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 2.4, 10), accentMat);
-      emitter.rotation.z = -Math.PI / 2;
-      emitter.position.x = 1.2;
-      barrelPivot.add(emitter);
-    }
-    head.add(barrelPivot);
-    tRoot.add(head);
-    root.add(tRoot);
-
-    turretMeshes.set(t.id, { root: tRoot, head, barrelPivot, baseMat, accentMat, accentColor });
-  }
-
-  scene.add(root);
-  return { root, segMeshes, turretMeshes, coreRing, ringMat };
+function updateBunkers3D(frame, dt = 0.016) {
+  if (bunkerSystem) bunkerSystem.updateBunkers3D(frame, dt);
 }
 
-function updateBunkers3D(frame) {
-  const bunkers = (frame && frame.bunkers) || [];
-  const seenBunkers = new Set();
-  const pulse = 0.55 + 0.45 * Math.sin(performance.now() * 0.006);
-
-  for (const b of bunkers) {
-    seenBunkers.add(b.id);
-    let bg = bunkerGroups.get(b.id);
-    if (!bg) {
-      bg = createBunker3D(b);
-      bunkerGroups.set(b.id, bg);
-    }
-    bg.root.visible = true;
-    bg.ringMat.opacity = b.destroyed ? 0.08 : (0.35 + 0.45 * pulse);
-    bg.ringMat.color.setHex(b.destroyed ? 0x475569 : (b.core_hp < b.core_max_hp * 0.45 ? 0xef4444 : 0x38bdf8));
-
-    for (const seg of b.segments || []) {
-      const entry = bg.segMeshes.get(seg.id);
-      if (!entry) continue;
-      entry.mesh.visible = !seg.destroyed;
-      if (!seg.destroyed && seg.max_hp > 0) {
-        const hpRatio = Math.max(0, Math.min(1, seg.hp / seg.max_hp));
-        if (seg.kind === 'core') {
-          entry.mat.color.setHex(hpRatio < 0.45 ? 0xef4444 : 0x0ea5e9);
-          entry.mat.emissive.setHex(hpRatio < 0.45 ? 0xdc2626 : 0x0284c7);
-          entry.mat.emissiveIntensity = 0.55 + 0.65 * pulse;
-        } else if (seg.kind === 'gate') {
-          entry.mat.emissive.setHex(hpRatio < 0.5 ? 0x991b1b : 0x451a03);
-        } else if (hpRatio < 0.65 && seg.kind !== 'roof') {
-          entry.mat.emissive.setHex(0x7c2d12);
-          entry.mat.emissiveIntensity = (1 - hpRatio) * 0.6;
-        }
-      }
-    }
-
-    for (const t of b.turrets || []) {
-      const tm = bg.turretMeshes.get(t.id);
-      if (!tm) continue;
-      tm.head.rotation.y = (t.aim_direction || 0) * Math.PI / 180;
-      tm.barrelPivot.rotation.z = (t.aim_elevation || 0) * Math.PI / 180;
-      if (!t.alive) {
-        tm.baseMat.color.setHex(0x1f2937);
-        tm.accentMat.color.setHex(0x334155);
-        tm.accentMat.emissive.setHex(0x000000);
-        tm.accentMat.emissiveIntensity = 0;
-        tm.barrelPivot.rotation.z = -0.35;
-      } else {
-        tm.accentMat.emissiveIntensity = 0.35 + 0.4 * pulse;
-      }
-    }
-  }
-  for (const [id, bg] of bunkerGroups.entries()) {
-    if (!seenBunkers.has(id)) bg.root.visible = false;
-  }
-
-  // Mortar landing warning rings
-  const seenWarn = new Set();
-  for (const w of (frame && frame.mortar_warnings) || []) {
-    seenWarn.add(w.id);
-    let mw = mortarWarningMeshes.get(w.id);
-    if (!mw) {
-      const grp = new THREE.Group();
-      const outer = new THREE.Mesh(
-        new THREE.RingGeometry(Math.max(0.5, w.radius - 0.8), w.radius, 32),
-        new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
-      );
-      outer.rotation.x = -Math.PI / 2;
-      const fill = new THREE.Mesh(
-        new THREE.CircleGeometry(w.radius, 32),
-        new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, transparent: true, opacity: 0.18 })
-      );
-      fill.rotation.x = -Math.PI / 2;
-      grp.add(outer);
-      grp.add(fill);
-      scene.add(grp);
-      mw = { root: grp, outer, fill };
-      mortarWarningMeshes.set(w.id, mw);
-    }
-    mw.root.visible = true;
-    mw.root.position.set(w.pos.x, w.pos.z + 0.25, -w.pos.y);
-    const s = 0.88 + 0.12 * pulse;
-    mw.root.scale.set(s, 1, s);
-  }
-  for (const [id, mw] of mortarWarningMeshes.entries()) {
-    if (!seenWarn.has(id)) {
-      scene.remove(mw.root);
-      mortarWarningMeshes.delete(id);
-    }
-  }
-
-  // Inner defense laser beams
-  const beams = (frame && frame.laser_beams) || [];
-  for (let i = 0; i < laserBeamPool.length; i++) {
-    laserBeamPool[i].visible = false;
-  }
-  for (let i = 0; i < beams.length; i++) {
-    const b = beams[i];
-    let mesh = laserBeamPool[i];
-    if (!mesh) {
-      const geo = new THREE.CylinderGeometry(0.18, 0.18, 1, 8);
-      geo.rotateX(Math.PI / 2);
-      const mat = new THREE.MeshBasicMaterial({ color: 0xff2a2a, transparent: true, opacity: 0.92 });
-      mesh = new THREE.Mesh(geo, mat);
-      scene.add(mesh);
-      laserBeamPool.push(mesh);
-    }
-    const p1 = new THREE.Vector3(b.from.x, b.from.z, -b.from.y);
-    const p2 = new THREE.Vector3(b.to.x, b.to.z, -b.to.y);
-    const dist = p1.distanceTo(p2);
-    if (dist > 0.1) {
-      mesh.position.copy(p1).lerp(p2, 0.5);
-      mesh.scale.set(1, 1, dist);
-      mesh.lookAt(p2);
-      mesh.visible = true;
-    }
-  }
-}
 const trailGroup = new THREE.Group();
 const fxGroup = new THREE.Group();
 const aimPreviewGroup = new THREE.Group();
@@ -4401,20 +4103,31 @@ const fxSystem = (() => {
       spawnParticles(x, y, z, 18, 18, 0xf97316, 0.58, 1.0, 22);
       spawnParticles(x, y, z, 8, 12, 0xfef08a, 0.35, 0.8, 14);
       camCtrl.addShake(0.38 * Math.max(0.15, proxShake));
+    } else if (ev.type === 'bunker_fire') {
+      if (bunkerSystem) bunkerSystem.onBunkerEvent(ev);
+      spawnParticles(x, y + 0.35, z, 9, 13, 0xfef08a, 0.26, 0.55, 14);
+    } else if (ev.type === 'bunker_laser') {
+      if (bunkerSystem) bunkerSystem.onBunkerEvent(ev);
+      spawnParticles(x, y + 0.2, z, 5, 8, 0xf87171, 0.2, 0.45, 10);
     } else if (ev.type === 'bunker_hit') {
+      if (bunkerSystem) bunkerSystem.onBunkerEvent(ev);
       spawnParticles(x, y, z, 12, 14, 0xfbbf24, 0.45, 0.75, 18);
+      spawnParticles(x, y + 0.2, z, 9, 10, 0xcbd5e1, 0.55, 0.95, 20);
     } else if (ev.type === 'bunker_breach' || ev.type === 'bunker_turret_destroy') {
+      if (bunkerSystem) bunkerSystem.onBunkerEvent(ev);
       spawnRing(x, y, z, 13.0, 0xf97316, 0.7);
       spawnParticles(x, y, z, 28, 22, 0xf97316, 0.85, 1.2, 20);
-      spawnParticles(x, y, z, 16, 15, 0x94a3b8, 0.7, 1.3, 12);
+      spawnParticles(x, y, z, 22, 16, 0xa8a29e, 0.8, 1.35, 16);
       camCtrl.addShake(0.55 * Math.max(0.2, proxShake));
     } else if (ev.type === 'bunker_destroyed') {
+      if (bunkerSystem) bunkerSystem.onBunkerEvent(ev);
       spawnRing(x, y, z, 28.0, 0x38bdf8, 1.1);
       spawnRing(x, y + 1.0, z, 22.0, 0xf97316, 0.9);
       spawnParticles(x, y + 1.5, z, 48, 28, 0x38bdf8, 1.0, 1.5, 18);
       spawnParticles(x, y + 1.0, z, 36, 24, 0xf97316, 0.9, 1.4, 22);
       camCtrl.addShake(0.85 * Math.max(0.25, proxShake));
     } else if (ev.type === 'bunker_mortar_impact') {
+      if (bunkerSystem) bunkerSystem.onBunkerEvent(ev);
       spawnRing(x, y, z, 10.5, 0xef4444, 0.65);
       spawnParticles(x, y, z, 24, 20, 0xef4444, 0.75, 1.1, 20);
       camCtrl.addShake(0.45 * Math.max(0.15, proxShake));
@@ -4660,8 +4373,7 @@ function syncDiscreteState(frame) {
     if (!seenAmmoPacks.has(id)) mesh.visible = false;
   }
 
-  // Fortified bunkers, turrets, mortar warning rings, and laser beams
-  updateBunkers3D(frame);
+  // Fortified bunkers are updated smoothly every render frame in animate(now)
 }
 
 const sfx = window.SlingoAudio ? new window.SlingoAudio() : null;
@@ -5467,6 +5179,7 @@ function animate(now) {
   if (frame) {
     interpolateTimeline(idxA, idxB, alpha, dt);
     trailPool.update(idxA);
+    updateBunkers3D(frame, dt);
   }
   fxSystem.update(dt);
 

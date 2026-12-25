@@ -1668,128 +1668,389 @@
       }
     }
 
-    // 2.4. Draw fortified bunkers (floor, walls, gates, baffles, core, roof outline, turrets, warnings, lasers)
+    // 2.4. Draw fortified bunkers (ashlar escarp walls, corner rondelles, barbican gates, casemate canopy, Faraday core, turrets)
+    const animNowSec = performance.now() * 0.001;
     for (const bk of frame.bunkers || []) {
+      const cx = toX(bk.center.x);
+      const cy = toY(bk.center.y);
       const x0 = toX(bk.center.x - bk.half_size);
       const y0 = toY(bk.center.y + bk.half_size);
       const szPx = bk.half_size * 2 * scale;
       ctx.save();
-      // Concrete foundation pad
-      ctx.fillStyle = bk.destroyed ? 'rgba(30, 41, 59, 0.45)' : 'rgba(51, 65, 85, 0.58)';
-      ctx.strokeStyle = bk.destroyed ? 'rgba(100, 116, 139, 0.35)' : 'rgba(148, 163, 184, 0.55)';
-      ctx.lineWidth = 1.5;
+
+      // Paved military casemate courtyard apron + recessed drainage & power conduits
+      ctx.fillStyle = bk.destroyed ? 'rgba(28, 34, 44, 0.50)' : 'rgba(44, 53, 66, 0.72)';
+      ctx.strokeStyle = bk.destroyed ? 'rgba(100, 116, 139, 0.35)' : 'rgba(148, 163, 184, 0.62)';
+      ctx.lineWidth = 1.4;
       ctx.fillRect(x0, y0, szPx, szPx);
       ctx.strokeRect(x0, y0, szPx, szPx);
 
-      // Structural segments
+      // Courtyard expansion joints & diagonal casemate power conduits
+      const padIn = Math.max(3, 3.6 * scale);
+      ctx.strokeStyle = bk.destroyed ? 'rgba(71, 85, 105, 0.25)' : 'rgba(15, 23, 42, 0.42)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x0 + padIn, y0 + padIn, Math.max(2, szPx - padIn * 2), Math.max(2, szPx - padIn * 2));
+      ctx.beginPath();
+      ctx.moveTo(x0 + padIn, cy); ctx.lineTo(x0 + szPx - padIn, cy);
+      ctx.moveTo(cx, y0 + padIn); ctx.lineTo(cx, y0 + szPx - padIn);
+      ctx.stroke();
+      if (!bk.destroyed) {
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.16)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.max(6, bk.half_size * 0.42 * scale), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Pass 1: Breached masonry rubble sills (non-blocking stone debris footprint)
       for (const seg of bk.segments || []) {
-        if (seg.destroyed) continue;
+        if (!seg.destroyed || (seg.kind !== 'wall' && seg.kind !== 'gate')) continue;
         const sx = toX(seg.min_x);
         const sy = toY(seg.max_y);
         const sw = Math.max(2, (seg.max_x - seg.min_x) * scale);
         const sh = Math.max(2, (seg.max_y - seg.min_y) * scale);
-        if (seg.kind === 'roof') {
-          ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
-          ctx.strokeStyle = 'rgba(148, 163, 184, 0.5)';
-          ctx.setLineDash([4, 4]);
-          ctx.fillRect(sx, sy, sw, sh);
-          ctx.strokeRect(sx, sy, sw, sh);
-          ctx.setLineDash([]);
-          continue;
-        }
-        if (seg.kind === 'wall') {
-          ctx.fillStyle = '#475569';
-          ctx.strokeStyle = '#94a3b8';
-        } else if (seg.kind === 'gate') {
-          ctx.fillStyle = '#d97706';
-          ctx.strokeStyle = '#fde68a';
-        } else if (seg.kind === 'baffle') {
-          ctx.fillStyle = '#64748b';
-          ctx.strokeStyle = '#cbd5e1';
-        } else if (seg.kind === 'core') {
-          const low = seg.max_hp > 0 && seg.hp / seg.max_hp < 0.45;
-          ctx.fillStyle = low ? '#ef4444' : '#0ea5e9';
-          ctx.strokeStyle = low ? '#fecaca' : '#bae6fd';
-        }
-        ctx.lineWidth = 1.2;
+        ctx.fillStyle = 'rgba(87, 83, 78, 0.38)';
         ctx.fillRect(sx, sy, sw, sh);
-        ctx.strokeRect(sx, sy, sw, sh);
+        ctx.fillStyle = 'rgba(168, 162, 158, 0.46)';
+        const steps = Math.max(3, Math.min(10, Math.round(Math.max(sw, sh) / 7)));
+        for (let ri = 0; ri < steps; ri++) {
+          const t = (ri + 0.5) / steps;
+          const rx = sw >= sh ? sx + sw * t : sx + sw * (0.28 + ((ri * 37) % 44) * 0.01);
+          const ry = sw >= sh ? sy + sh * (0.28 + ((ri * 37) % 44) * 0.01) : sy + sh * t;
+          ctx.fillRect(rx - 1.6, ry - 1.6, 3.2, 3.2);
+        }
       }
 
-      // Automated turrets
+      // Pass 2: Intact walls, barbican blast gates, casemate pillars, blast traverses, and Faraday core
+      let roofSeg = null;
+      for (const seg of bk.segments || []) {
+        if (seg.destroyed) continue;
+        if (seg.kind === 'roof') {
+          roofSeg = seg;
+          continue;
+        }
+        const sx = toX(seg.min_x);
+        const sy = toY(seg.max_y);
+        const sw = Math.max(2.2, (seg.max_x - seg.min_x) * scale);
+        const sh = Math.max(2.2, (seg.max_y - seg.min_y) * scale);
+        const hpRatio = seg.max_hp > 0 ? Math.max(0, Math.min(1, seg.hp / seg.max_hp)) : 1;
+        const horiz = sw >= sh;
+        const midX = 0.5 * (seg.min_x + seg.max_x);
+        const midY = 0.5 * (seg.min_y + seg.max_y);
+
+        if (seg.kind === 'wall') {
+          // Dressed ashlar limestone/granite curtain wall + battered outer talus + crenellated merlons
+          ctx.fillStyle = hpRatio < 0.45 ? '#6b6257' : '#857d72';
+          ctx.strokeStyle = '#3f3a34';
+          ctx.lineWidth = 1.2;
+          ctx.fillRect(sx, sy, sw, sh);
+          ctx.strokeRect(sx, sy, sw, sh);
+
+          // Interior wall-walk (chemin de ronde) darker strip & exterior crenellated merlon blocks
+          const merlonPitch = Math.max(5.5, 3.2 * scale);
+          const merlonW = merlonPitch * 0.58;
+          const merlonDepth = Math.min(horiz ? sh : sw, Math.max(1.8, 1.25 * scale));
+          ctx.fillStyle = '#aba396';
+          if (horiz) {
+            const outTop = midY >= bk.center.y;
+            const my = outTop ? sy : (sy + sh - merlonDepth);
+            const walkY = outTop ? (sy + sh - merlonDepth * 0.75) : sy;
+            ctx.fillStyle = 'rgba(28, 25, 23, 0.35)';
+            ctx.fillRect(sx + 1, walkY, Math.max(1, sw - 2), merlonDepth * 0.75);
+            ctx.fillStyle = hpRatio < 0.45 ? '#8c8275' : '#b5ada0';
+            for (let mx = sx + 1.5; mx + merlonW <= sx + sw - 1; mx += merlonPitch) {
+              ctx.fillRect(mx, my, merlonW, merlonDepth);
+            }
+          } else {
+            const outRight = midX >= bk.center.x;
+            const mx = outRight ? (sx + sw - merlonDepth) : sx;
+            const walkX = outRight ? sx : (sx + sw - merlonDepth * 0.75);
+            ctx.fillStyle = 'rgba(28, 25, 23, 0.35)';
+            ctx.fillRect(walkX, sy + 1, merlonDepth * 0.75, Math.max(1, sh - 2));
+            ctx.fillStyle = hpRatio < 0.45 ? '#8c8275' : '#b5ada0';
+            for (let my = sy + 1.5; my + merlonW <= sy + sh - 1; my += merlonPitch) {
+              ctx.fillRect(mx, my, merlonDepth, merlonW);
+            }
+          }
+        } else if (seg.kind === 'gate') {
+          // Fortified barbican blast gate: iron-strapped timber leaf + portcullis grille + ashlar jamb piers
+          ctx.fillStyle = hpRatio < 0.45 ? '#78350f' : '#5c4028';
+          ctx.strokeStyle = '#d97706';
+          ctx.lineWidth = 1.2;
+          ctx.fillRect(sx, sy, sw, sh);
+          ctx.strokeRect(sx, sy, sw, sh);
+
+          // Portcullis iron bars & stone jamb quoins
+          const jamb = Math.min(3.5, Math.max(2, 1.4 * scale));
+          ctx.fillStyle = '#968e82';
+          if (horiz) {
+            ctx.fillRect(sx, sy - 0.6, jamb, sh + 1.2);
+            ctx.fillRect(sx + sw - jamb, sy - 0.6, jamb, sh + 1.2);
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.lineWidth = 1;
+            for (let gx = sx + jamb + 2.5; gx < sx + sw - jamb - 1.5; gx += Math.max(3, 2.0 * scale)) {
+              ctx.beginPath();
+              ctx.moveTo(gx, sy); ctx.lineTo(gx, sy + sh);
+              ctx.stroke();
+            }
+          } else {
+            ctx.fillRect(sx - 0.6, sy, sw + 1.2, jamb);
+            ctx.fillRect(sx - 0.6, sy + sh - jamb, sw + 1.2, jamb);
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.lineWidth = 1;
+            for (let gy = sy + jamb + 2.5; gy < sy + sh - jamb - 1.5; gy += Math.max(3, 2.0 * scale)) {
+              ctx.beginPath();
+              ctx.moveTo(sx, gy); ctx.lineTo(sx + sw, gy);
+              ctx.stroke();
+            }
+          }
+        } else if (seg.kind === 'baffle') {
+          const segH = (seg.max_z || 5.5) - (seg.min_z || 0);
+          const isPillar = segH >= 7.5 && Math.abs((seg.max_x - seg.min_x) - (seg.max_y - seg.min_y)) < 0.6;
+          if (isPillar) {
+            // Steel-jacketed octagonal casemate roof pier
+            const pcx = sx + sw * 0.5;
+            const pcy = sy + sh * 0.5;
+            const pr = Math.max(2.2, Math.min(sw, sh) * 0.52);
+            ctx.fillStyle = '#475569';
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            for (let k = 0; k < 8; k++) {
+              const a = (k * Math.PI) / 4 + Math.PI / 8;
+              const px = pcx + Math.cos(a) * pr;
+              const py = pcy + Math.sin(a) * pr;
+              if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          } else {
+            // Sloped concrete blast traverse with yellow/dark hazard end-caps
+            ctx.fillStyle = '#526071';
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.lineWidth = 1.2;
+            ctx.fillRect(sx, sy, sw, sh);
+            ctx.strokeRect(sx, sy, sw, sh);
+            ctx.fillStyle = '#eab308';
+            if (horiz) {
+              ctx.fillRect(sx, sy, Math.min(2.2, sw * 0.12), sh);
+              ctx.fillRect(sx + sw - Math.min(2.2, sw * 0.12), sy, Math.min(2.2, sw * 0.12), sh);
+            } else {
+              ctx.fillRect(sx, sy, sw, Math.min(2.2, sh * 0.12));
+              ctx.fillRect(sx, sy + sh - Math.min(2.2, sh * 0.12), sw, Math.min(2.2, sh * 0.12));
+            }
+          }
+        } else if (seg.kind === 'core') {
+          // Multi-ring Faraday command reactor core
+          const low = hpRatio < 0.45;
+          const coreR = Math.max(4.5, Math.min(sw, sh) * 0.5);
+          const pulse = 0.82 + 0.18 * Math.sin(animNowSec * (low ? 7.5 : 3.4));
+          ctx.fillStyle = '#1e293b';
+          ctx.strokeStyle = low ? '#fca5a5' : '#7dd3fc';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Rotating Faraday cage cross-arcs
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(animNowSec * (low ? 2.1 : 1.05));
+          ctx.strokeStyle = low ? 'rgba(248, 113, 113, 0.85)' : 'rgba(56, 189, 248, 0.85)';
+          ctx.lineWidth = 1.3;
+          for (let k = 0; k < 4; k++) {
+            ctx.beginPath();
+            ctx.arc(0, 0, coreR * 0.78, k * Math.PI * 0.5 + 0.18, k * Math.PI * 0.5 + 0.95);
+            ctx.stroke();
+          }
+          ctx.restore();
+
+          ctx.fillStyle = low ? `rgba(239, 68, 68, ${pulse})` : `rgba(14, 165, 233, ${pulse})`;
+          ctx.beginPath();
+          ctx.arc(cx, cy, coreR * 0.48, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Pass 2.5: Four corner stone artillery rondelles (circular bastions interlocking curtain walls)
+      const bastR = Math.max(3.2, 2.55 * scale);
+      const cornerOffsets = [
+        [-bk.half_size + 1.6, bk.half_size - 1.6],
+        [bk.half_size - 1.6, bk.half_size - 1.6],
+        [-bk.half_size + 1.6, -bk.half_size + 1.6],
+        [bk.half_size - 1.6, -bk.half_size + 1.6],
+      ];
+      for (const [ox, oy] of cornerOffsets) {
+        const bxPx = toX(bk.center.x + ox);
+        const byPx = toY(bk.center.y + oy);
+        ctx.fillStyle = bk.destroyed ? '#4b5563' : '#948c7e';
+        ctx.strokeStyle = '#292524';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.arc(bxPx, byPx, bastR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = bk.destroyed ? '#1f2937' : '#57534e';
+        ctx.beginPath();
+        ctx.arc(bxPx, byPx, bastR * 0.52, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Pass 3: Girdered Flakturm casemate roof canopy with central armored oculus
+      if (roofSeg) {
+        const rx = toX(roofSeg.min_x);
+        const ry = toY(roofSeg.max_y);
+        const rw = Math.max(4, (roofSeg.max_x - roofSeg.min_x) * scale);
+        const rh = Math.max(4, (roofSeg.max_y - roofSeg.min_y) * scale);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.62)';
+        ctx.lineWidth = 1.3;
+        ctx.setLineDash([5, 3]);
+        ctx.fillRect(rx, ry, rw, rh);
+        ctx.strokeRect(rx, ry, rw, rh);
+        ctx.setLineDash([]);
+        // Diagonal truss ribs & central oculus ring
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.26)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(rx, ry); ctx.lineTo(rx + rw, ry + rh);
+        ctx.moveTo(rx + rw, ry); ctx.lineTo(rx, ry + rh);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(186, 230, 253, 0.45)';
+        ctx.beginPath();
+        ctx.arc(rx + rw * 0.5, ry + rh * 0.5, Math.max(4, Math.min(rw, rh) * 0.22), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Pass 4: Specialized military weapon turrets (mortar, twin autocannon, CIWS radar interceptor, laser emitter)
       for (const t of bk.turrets || []) {
         const tx = toX(t.pos.x);
         const ty = toY(t.pos.y);
-        const tr = Math.max(3.5, (t.radius || 2.0) * scale * 0.85);
+        const tr = Math.max(3.8, (t.radius || 2.0) * scale * 0.88);
         ctx.save();
         ctx.translate(tx, ty);
-        let tColor = '#94a3b8';
+
+        // Armored barbette base ring
+        ctx.fillStyle = t.alive ? '#1e293b' : '#171923';
+        ctx.strokeStyle = t.alive ? '#64748b' : '#334155';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, tr * 1.08, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        let tColor = '#64748b';
         if (!t.alive) tColor = '#334155';
         else if (t.kind === 'mortar') tColor = '#f97316';
         else if (t.kind === 'autocannon') tColor = '#fbbf24';
         else if (t.kind === 'interceptor') tColor = '#38bdf8';
         else if (t.kind === 'laser') tColor = '#ef4444';
 
+        const rad = -(t.aim_direction || 0) * Math.PI / 180;
+        ctx.rotate(rad);
+
         ctx.fillStyle = tColor;
         ctx.beginPath();
-        ctx.arc(0, 0, tr, 0, Math.PI * 2);
+        ctx.arc(0, 0, tr * 0.78, 0, Math.PI * 2);
         ctx.fill();
+
         if (t.alive) {
-          const rad = -(t.aim_direction || 0) * Math.PI / 180;
           ctx.strokeStyle = '#f8fafc';
-          ctx.lineWidth = 1.8;
-          ctx.beginPath();
-          ctx.moveTo(0, 0);
-          ctx.lineTo(Math.cos(rad) * tr * 1.9, Math.sin(rad) * tr * 1.9);
-          ctx.stroke();
+          ctx.lineCap = 'round';
+          if (t.kind === 'mortar') {
+            // Heavy short siege howitzer tube + recoil spades
+            ctx.lineWidth = Math.max(2.6, tr * 0.56);
+            ctx.beginPath();
+            ctx.moveTo(-tr * 0.15, 0);
+            ctx.lineTo(tr * 1.45, 0);
+            ctx.stroke();
+          } else if (t.kind === 'autocannon') {
+            // Twin parallel rapid-fire barrels
+            ctx.lineWidth = Math.max(1.4, tr * 0.24);
+            ctx.beginPath();
+            ctx.moveTo(0, -tr * 0.30); ctx.lineTo(tr * 2.05, -tr * 0.30);
+            ctx.moveTo(0, tr * 0.30); ctx.lineTo(tr * 2.05, tr * 0.30);
+            ctx.stroke();
+          } else if (t.kind === 'interceptor') {
+            // Multi-barrel CIWS + spinning X-band search radar bar
+            ctx.lineWidth = Math.max(1.8, tr * 0.34);
+            ctx.beginPath();
+            ctx.moveTo(0, 0); ctx.lineTo(tr * 1.85, 0);
+            ctx.stroke();
+            ctx.save();
+            ctx.rotate(animNowSec * 6.5 - rad);
+            ctx.strokeStyle = '#bae6fd';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(0, -tr * 0.85); ctx.lineTo(0, tr * 0.85);
+            ctx.stroke();
+            ctx.restore();
+          } else if (t.kind === 'laser') {
+            // Optical focusing emitter lens + cooling fins
+            ctx.lineWidth = Math.max(1.6, tr * 0.28);
+            ctx.beginPath();
+            ctx.moveTo(0, 0); ctx.lineTo(tr * 1.55, 0);
+            ctx.stroke();
+            ctx.fillStyle = '#fecaca';
+            ctx.beginPath();
+            ctx.arc(tr * 1.55, 0, Math.max(1.5, tr * 0.24), 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
         ctx.restore();
       }
 
       // Bunker label & Core HP bar
-      const cx = toX(bk.center.x);
-      const cy = toY(bk.center.y);
       ctx.font = 'bold 13px ui-monospace, monospace';
       ctx.textAlign = 'center';
       ctx.fillStyle = bk.destroyed ? '#94a3b8' : '#e0f2fe';
       ctx.fillText(bk.destroyed ? `${bk.name} [已摧毁]` : `${bk.name} (${bk.core_hp}/${bk.core_max_hp})`, cx, y0 - 8);
       if (!bk.destroyed && bk.core_max_hp > 0) {
-        const bw = 48;
+        const bw = 50;
         const bh = 4;
         const ratio = Math.max(0, Math.min(1, bk.core_hp / bk.core_max_hp));
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
-        ctx.fillRect(cx - bw / 2, cy - 16, bw, bh);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        ctx.fillRect(cx - bw / 2, cy - 17, bw, bh);
         ctx.fillStyle = ratio < 0.45 ? '#ef4444' : '#38bdf8';
-        ctx.fillRect(cx - bw / 2, cy - 16, bw * ratio, bh);
+        ctx.fillRect(cx - bw / 2, cy - 17, bw * ratio, bh);
       }
       ctx.restore();
     }
 
-    // Mortar landing warning circles
+    // Mortar landing warning reticles
     for (const w of frame.mortar_warnings || []) {
       const wx = toX(w.pos.x);
       const wy = toY(w.pos.y);
       const wr = Math.max(6, w.radius * scale);
       ctx.save();
       ctx.fillStyle = 'rgba(239, 68, 68, 0.16)';
-      ctx.strokeStyle = 'rgba(239, 68, 68, 0.85)';
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.88)';
       ctx.lineWidth = 1.6;
       ctx.setLineDash([4, 3]);
       ctx.beginPath();
       ctx.arc(wx, wy, wr, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(wx - 4, wy); ctx.lineTo(wx + 4, wy);
+      ctx.moveTo(wx, wy - 4); ctx.lineTo(wx, wy + 4);
+      ctx.stroke();
       ctx.restore();
     }
 
-    // Inner defense laser beams
+    // Inner defense dual-core laser beams
     for (const lb of frame.laser_beams || []) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(239, 68, 68, 0.92)';
-      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.45)';
+      ctx.lineWidth = 5.0;
       ctx.beginPath();
       ctx.moveTo(toX(lb.from.x), toY(lb.from.y));
       ctx.lineTo(toX(lb.to.x), toY(lb.to.y));
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(254, 226, 226, 0.95)';
+      ctx.lineWidth = 2.0;
       ctx.stroke();
       ctx.restore();
     }
@@ -1889,64 +2150,92 @@
       ctx.fillRect(-rPx * 1.24 + 2, -rPx * 0.96 + 2, rPx * 2.66, rPx * 1.92);
 
       if (vehicleSkin === 'catapult') {
-        // Twin external rear braided rope supply coils (-X rear)
-        ctx.fillStyle = c.alive ? '#b89464' : '#3a2e22';
-        ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 1;
-        ctx.fillRect(-rPx * 1.32, -rPx * 0.54, rPx * 0.24, rPx * 0.42);
-        ctx.strokeRect(-rPx * 1.32, -rPx * 0.54, rPx * 0.24, rPx * 0.42);
-        ctx.fillRect(-rPx * 1.32, rPx * 0.12, rPx * 0.24, rPx * 0.42);
-        ctx.strokeRect(-rPx * 1.32, rPx * 0.12, rPx * 0.24, rPx * 0.42);
-
-        // 6 heavy iron-rimmed siege wheels (3 per side) + axles
-        ctx.fillStyle = c.alive ? '#1e293b' : '#14171c';
+        // Rear iron towing rings & spare braided sinew-rope coils (-X rear)
         ctx.strokeStyle = c.alive ? '#64748b' : '#334155';
-        ctx.lineWidth = 1.1;
-        for (const wx of [-0.84, 0, 0.84]) {
-          ctx.fillRect(rPx * (wx - 0.24), -rPx * 0.98, rPx * 0.48, rPx * 0.28);
-          ctx.strokeRect(rPx * (wx - 0.24), -rPx * 0.98, rPx * 0.48, rPx * 0.28);
-          ctx.fillRect(rPx * (wx - 0.24), rPx * 0.70, rPx * 0.48, rPx * 0.28);
-          ctx.strokeRect(rPx * (wx - 0.24), rPx * 0.70, rPx * 0.48, rPx * 0.28);
+        ctx.lineWidth = 1.2;
+        for (const ry of [-0.44, 0.44]) {
+          ctx.beginPath();
+          ctx.arc(-rPx * 1.24, rPx * ry, rPx * 0.13, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.fillStyle = c.alive ? '#b89464' : '#3a2e22';
+        ctx.fillRect(-rPx * 1.22, -rPx * 0.24, rPx * 0.16, rPx * 0.48);
+
+        // 6 heavy iron-tired spoked artillery wheels (3 axles) + protruding wrought-iron linchpins
+        for (const wx of [-0.82, 0, 0.82]) {
+          // Through-axle beam
+          ctx.strokeStyle = c.alive ? '#4a321f' : '#1f1915';
+          ctx.lineWidth = Math.max(1.4, rPx * 0.12);
+          ctx.beginPath();
+          ctx.moveTo(rPx * wx, -rPx * 1.04);
+          ctx.lineTo(rPx * wx, rPx * 1.04);
+          ctx.stroke();
+
+          for (const side of [-1, 1]) {
+            const wy = side > 0 ? rPx * 0.72 : -rPx * 0.98;
+            // Oak felloe & dark iron tire band
+            ctx.fillStyle = c.alive ? '#5c3d24' : '#231b15';
+            ctx.strokeStyle = c.alive ? '#94a3b8' : '#475569';
+            ctx.lineWidth = 1.1;
+            ctx.fillRect(rPx * (wx - 0.26), wy, rPx * 0.52, rPx * 0.26);
+            ctx.strokeRect(rPx * (wx - 0.26), wy, rPx * 0.52, rPx * 0.26);
+            // Hub boss + linchpin
+            ctx.fillStyle = c.alive ? '#cbd5e1' : '#475569';
+            ctx.fillRect(rPx * (wx - 0.06), side > 0 ? rPx * 0.97 : -rPx * 1.05, rPx * 0.12, rPx * 0.08);
+          }
         }
 
-        // Heavy V-shaped iron-shod battering prow (+X bow)
-        ctx.fillStyle = c.alive ? '#3b4758' : '#292524';
-        ctx.strokeStyle = c.alive ? color : '#475569';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(rPx * 1.56, 0);
-        ctx.lineTo(rPx * 1.28, -rPx * 0.88);
-        ctx.lineTo(rPx * 1.12, -rPx * 0.84);
-        ctx.lineTo(rPx * 1.36, 0);
-        ctx.lineTo(rPx * 1.12, rPx * 0.84);
-        ctx.lineTo(rPx * 1.28, rPx * 0.88);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-
-        // Sculpted seasoned oak siege carriage deck
-        ctx.fillStyle = c.alive ? '#6d4c30' : '#261e19';
+        // Sloped oak-and-iron siege mantlet shield & forged boar-snout battering beak (+X bow)
+        ctx.fillStyle = c.alive ? '#593b22' : '#261e19';
         ctx.strokeStyle = c.alive ? '#94a3b8' : '#475569';
         ctx.lineWidth = 1.4;
         ctx.beginPath();
+        ctx.moveTo(rPx * 1.48, -rPx * 0.18);
+        ctx.lineTo(rPx * 1.24, -rPx * 0.84);
+        ctx.lineTo(rPx * 1.04, -rPx * 0.80);
+        ctx.lineTo(rPx * 1.24, 0);
+        ctx.lineTo(rPx * 1.04, rPx * 0.80);
+        ctx.lineTo(rPx * 1.24, rPx * 0.84);
+        ctx.lineTo(rPx * 1.48, rPx * 0.18);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Central iron ram beak
+        ctx.fillStyle = c.alive ? '#cbd5e1' : '#475569';
+        ctx.beginPath();
+        ctx.moveTo(rPx * 1.64, 0);
+        ctx.lineTo(rPx * 1.32, -rPx * 0.16);
+        ctx.lineTo(rPx * 1.32, rPx * 0.16);
+        ctx.closePath();
+        ctx.fill();
+
+        // Heavy mortised quarter-sawn oak siege chassis rails & crossbeams
+        ctx.fillStyle = c.alive ? '#6e4b2d' : '#261e19';
+        ctx.strokeStyle = c.alive ? '#332214' : '#1c1917';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
         ctx.moveTo(-rPx * 1.12, -rPx * 0.72);
-        ctx.lineTo(rPx * 0.82, -rPx * 0.72);
-        ctx.lineTo(rPx * 1.34, -rPx * 0.36);
-        ctx.lineTo(rPx * 1.34, rPx * 0.36);
-        ctx.lineTo(rPx * 0.82, rPx * 0.72);
+        ctx.lineTo(rPx * 1.08, -rPx * 0.72);
+        ctx.lineTo(rPx * 1.26, -rPx * 0.44);
+        ctx.lineTo(rPx * 1.26, rPx * 0.44);
+        ctx.lineTo(rPx * 1.08, rPx * 0.72);
         ctx.lineTo(-rPx * 1.12, rPx * 0.72);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
 
-        // Timber plank seams across oak carriage deck
-        ctx.strokeStyle = 'rgba(20, 12, 6, 0.45)';
+        // Longitudinal oak plank seams & transverse wrought-iron tie-plates
+        ctx.strokeStyle = 'rgba(24, 14, 7, 0.5)';
         ctx.lineWidth = 1;
         for (const py of [-0.42, -0.14, 0.14, 0.42]) {
           ctx.beginPath();
           ctx.moveTo(-rPx * 1.06, rPx * py);
-          ctx.lineTo(rPx * 0.96, rPx * py);
+          ctx.lineTo(rPx * 1.04, rPx * py);
           ctx.stroke();
+        }
+        ctx.fillStyle = c.alive ? '#475569' : '#334155';
+        for (const bx of [-0.94, 0, 0.90]) {
+          ctx.fillRect(rPx * (bx - 0.05), -rPx * 0.72, rPx * 0.10, rPx * 1.44);
         }
       } else {
         // Twin external rear cylindrical fuel drums (-X rear)
@@ -2033,13 +2322,27 @@
       ctx.fillRect(-rPx * 0.84, rPx * 0.61, rPx * 1.56, rPx * 0.11);
 
       if (c.alive) {
-        // Bright warm-white front headlights (+X)
-        ctx.fillStyle = '#fef08a';
-        ctx.fillRect(rPx * 1.16, -rPx * 0.54, rPx * 0.18, rPx * 0.20);
-        ctx.fillRect(rPx * 1.16, rPx * 0.34, rPx * 0.18, rPx * 0.20);
-        // Bright red rear taillight / brake bar (-X)
-        ctx.fillStyle = '#ef4444';
-        ctx.fillRect(-rPx * 1.14, -rPx * 0.60, rPx * 0.11, rPx * 1.20);
+        if (vehicleSkin === 'catapult') {
+          // Wrought-iron cresset fire-baskets with glowing pitch-ember cores (+X prow)
+          for (const ly of [-0.50, 0.50]) {
+            ctx.fillStyle = '#1e293b';
+            ctx.beginPath();
+            ctx.arc(rPx * 1.18, rPx * ly, rPx * 0.14, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#fb923c';
+            ctx.beginPath();
+            ctx.arc(rPx * 1.18, rPx * ly, rPx * 0.09, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else {
+          // Bright warm-white front headlights (+X)
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(rPx * 1.16, -rPx * 0.54, rPx * 0.18, rPx * 0.20);
+          ctx.fillRect(rPx * 1.16, rPx * 0.34, rPx * 0.18, rPx * 0.20);
+          // Bright red rear taillight / brake bar (-X)
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(-rPx * 1.14, -rPx * 0.60, rPx * 0.11, rPx * 1.20);
+        }
       }
       ctx.restore();
 
@@ -2050,63 +2353,89 @@
       ctx.rotate(-useAimDir * Math.PI / 180);
 
       if (vehicleSkin === 'catapult') {
-        // Twin forward brass/iron ballistic elevation guide rails (+X)
-        ctx.strokeStyle = c.alive ? '#d4a459' : '#64748b';
-        ctx.lineWidth = Math.max(1.6, rPx * 0.10);
+        // Iron traverse ring & brass gunner's quadrant alidade (+X ballistic sight)
+        ctx.strokeStyle = c.alive ? '#475569' : '#334155';
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.moveTo(rPx * 0.22, -rPx * 0.28); ctx.lineTo(rPx * 1.68, -rPx * 0.28);
-        ctx.moveTo(rPx * 0.22, rPx * 0.28); ctx.lineTo(rPx * 1.68, rPx * 0.28);
-        ctx.moveTo(rPx * 1.56, -rPx * 0.30); ctx.lineTo(rPx * 1.56, rPx * 0.30);
+        ctx.arc(0, 0, rPx * 0.66, 0, Math.PI * 2);
         ctx.stroke();
 
-        // Octagonal faction-colored turntable slew deck
-        ctx.fillStyle = c.alive ? color : '#475569';
-        ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = c.alive ? '#d4a459' : '#64748b';
+        ctx.lineWidth = Math.max(1.5, rPx * 0.09);
+        ctx.beginPath();
+        ctx.moveTo(rPx * 0.36, -rPx * 0.18); ctx.lineTo(rPx * 1.62, 0);
+        ctx.moveTo(rPx * 0.36, rPx * 0.18); ctx.lineTo(rPx * 1.62, 0);
+        ctx.stroke();
+
+        // Octagonal oak turntable with faction heraldic trim
+        ctx.fillStyle = c.alive ? '#5c3d24' : '#29221d';
+        ctx.strokeStyle = c.alive ? color : '#475569';
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.moveTo(rPx * 0.72, -rPx * 0.30);
         ctx.lineTo(rPx * 0.72, rPx * 0.30);
-        ctx.lineTo(rPx * 0.34, rPx * 0.64);
-        ctx.lineTo(-rPx * 0.64, rPx * 0.58);
-        ctx.lineTo(-rPx * 0.84, rPx * 0.38);
-        ctx.lineTo(-rPx * 0.84, -rPx * 0.38);
-        ctx.lineTo(-rPx * 0.64, -rPx * 0.58);
-        ctx.lineTo(rPx * 0.34, -rPx * 0.64);
+        ctx.lineTo(rPx * 0.34, rPx * 0.62);
+        ctx.lineTo(-rPx * 0.68, rPx * 0.56);
+        ctx.lineTo(-rPx * 0.88, rPx * 0.36);
+        ctx.lineTo(-rPx * 0.88, -rPx * 0.36);
+        ctx.lineTo(-rPx * 0.68, -rPx * 0.56);
+        ctx.lineTo(rPx * 0.34, -rPx * 0.62);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
 
-        // Twin oak A-frame side beams & braided torsion rope skein bundle + arrestor crossbar
+        // Twin mortised oak A-frame cheeks
         ctx.fillStyle = c.alive ? '#7c5332' : '#332b26';
-        ctx.fillRect(-rPx * 0.52, -rPx * 0.50, rPx * 1.12, rPx * 0.14);
-        ctx.fillRect(-rPx * 0.52, rPx * 0.36, rPx * 1.12, rPx * 0.14);
-        // Torsion rope bundle
-        ctx.fillStyle = c.alive ? '#c8a675' : '#4a4035';
-        ctx.fillRect(rPx * 0.10, -rPx * 0.44, rPx * 0.24, rPx * 0.88);
-        // Arrestor stop crossbar
-        ctx.fillStyle = c.alive ? '#475569' : '#334155';
-        ctx.fillRect(rPx * 0.42, -rPx * 0.52, rPx * 0.16, rPx * 1.04);
+        ctx.fillRect(-rPx * 0.58, -rPx * 0.50, rPx * 1.18, rPx * 0.14);
+        ctx.fillRect(-rPx * 0.58, rPx * 0.36, rPx * 1.18, rPx * 0.14);
 
-        // Tapered oak throwing arm extending back to cupped steel spoon (-X cocked)
+        // Twisted 3-ply sinew-hemp torsion skein + bronze modioli washers & epizygis levers
+        ctx.fillStyle = c.alive ? '#c8a675' : '#4a4035';
+        ctx.fillRect(rPx * 0.10, -rPx * 0.40, rPx * 0.24, rPx * 0.80);
+        ctx.fillStyle = c.alive ? '#d9a441' : '#57534e';
+        ctx.fillRect(rPx * 0.08, -rPx * 0.58, rPx * 0.28, rPx * 0.12);
+        ctx.fillRect(rPx * 0.08, rPx * 0.46, rPx * 0.28, rPx * 0.12);
+
+        // Padded ox-hide arrestor crossbar (+X impact bolster)
+        ctx.fillStyle = c.alive ? '#4a3525' : '#334155';
+        ctx.fillRect(rPx * 0.42, -rPx * 0.50, rPx * 0.16, rPx * 1.00);
+        ctx.fillStyle = c.alive ? '#854d27' : '#3f342d';
+        ctx.fillRect(rPx * 0.38, -rPx * 0.28, rPx * 0.14, rPx * 0.56);
+
+        // Rear windlass capstan drum, handspikes & dual haul-down tackle ropes (-X)
+        ctx.fillStyle = c.alive ? '#475569' : '#292524';
+        ctx.fillRect(-rPx * 0.78, -rPx * 0.38, rPx * 0.14, rPx * 0.76);
+        ctx.strokeStyle = c.alive ? '#d6c19e' : '#57534e';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(-rPx * 0.72, -rPx * 0.20); ctx.lineTo(-rPx * 0.84, -rPx * 0.08);
+        ctx.moveTo(-rPx * 0.72, rPx * 0.20); ctx.lineTo(-rPx * 0.84, rPx * 0.08);
+        ctx.stroke();
+
+        // Composite iron-hooped oak throwing arm extending back to gooseneck slip-hook & leather sling pouch
         ctx.strokeStyle = c.alive ? '#a6764c' : '#574a3e';
         ctx.lineWidth = Math.max(2.6, rPx * 0.20);
         ctx.beginPath();
-        ctx.moveTo(rPx * 0.28, 0);
-        ctx.lineTo(-rPx * 0.88, 0);
+        ctx.moveTo(rPx * 0.30, 0);
+        ctx.lineTo(-rPx * 0.90, 0);
         ctx.stroke();
-
-        // Cupped projectile spoon at arm tip + visible loaded projectile
         ctx.fillStyle = c.alive ? '#334155' : '#1e293b';
-        ctx.strokeStyle = c.alive ? '#94a3b8' : '#475569';
+        for (const hx of [-0.12, -0.52]) {
+          ctx.fillRect(rPx * hx, -rPx * 0.11, rPx * 0.07, rPx * 0.22);
+        }
+
+        // Leather sling pouch + wrought-iron gooseneck finger + visible stone/plumbum shot
+        ctx.fillStyle = c.alive ? '#5c3a21' : '#1e293b';
+        ctx.strokeStyle = c.alive ? '#cbd5e1' : '#475569';
         ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.arc(-rPx * 0.92, 0, rPx * 0.26, 0, Math.PI * 2);
+        ctx.arc(-rPx * 0.98, 0, rPx * 0.25, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         if (c.alive && c.loaded) {
-          ctx.fillStyle = c.loaded_material === 'plumbum' ? '#38bdf8' : '#f8fafc';
+          ctx.fillStyle = c.loaded_material === 'plumbum' ? '#38bdf8' : '#e7e5e4';
           ctx.beginPath();
-          ctx.arc(-rPx * 0.92, 0, rPx * 0.16, 0, Math.PI * 2);
+          ctx.arc(-rPx * 0.98, 0, rPx * 0.17, 0, Math.PI * 2);
           ctx.fill();
         }
       } else {
