@@ -14,8 +14,8 @@ func TestHubStaticRoutes(t *testing.T) {
 		ct     string
 		needle string
 	}{
-		{"/", "text/html", "vehicleSkin"},
-		{"/3d", "text/html", "bunker_model.js"},
+		{"/", "text/html", "btnPauseGame"},
+		{"/3d", "text/html", "btnPauseGame"},
 		{"/audio.js", "application/javascript", "SlingoAudio"},
 		{"/gamepad.js", "application/javascript", "Gamepad"},
 		{"/chatter_lines.js", "application/javascript", "CHATTER"},

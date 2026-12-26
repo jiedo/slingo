@@ -380,6 +380,7 @@
       this.playerId = '';
       this.playerName = '';
       this.alive = false;
+      this.gamePaused = false;
       this.syncedAimFromServer = false;
 
       this.driveMode = 'arcade'; // 'arcade' | 'tank'
@@ -600,6 +601,7 @@
       });
 
       window.addEventListener('keydown', (e) => {
+        if (this.gamePaused) return;
         if (isEditableTarget(e.target)) return;
         const code = e.code;
         if (!this.playerId) return;
@@ -1178,8 +1180,26 @@
       this._rafId = requestAnimationFrame(tick);
     }
 
+    setGamePaused(flag) {
+      this.gamePaused = !!flag;
+      if (this.gamePaused) {
+        this.charging = false;
+        this.adjustingRange = false;
+        this.leftForce = 0;
+        this.rightForce = 0;
+        this.keys.clear();
+        this.pendingActions.length = 0;
+      }
+    }
+
     _pollInputs(dt, now) {
       const gp = this._getActiveGamepad();
+      if (this.gamePaused) {
+        if (gp) {
+          this.prevButtons = gp.buttons.map((b) => !!b.pressed || Number(b.value || 0) > 0.35);
+        }
+        return;
+      }
       let leftF = 0;
       let rightF = 0;
       let aimDirDelta = 0;
@@ -1362,6 +1382,7 @@
     }
 
     async _sendInput(immediate) {
+      if (this.gamePaused) return;
       if (!this.playerId) return;
       if (this.sending && !immediate) return;
 

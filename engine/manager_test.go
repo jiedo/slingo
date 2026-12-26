@@ -215,3 +215,107 @@ func TestRecoveryConfigValidationAndAPI(t *testing.T) {
 
 	mgr.StopMatch()
 }
+
+func TestSessionManagerPauseAndResume(t *testing.T) {
+	hub := viz.NewHub()
+	remoteMgr := remote.NewManager(0)
+	defCfg := MatchConfig{
+		Seed:     77,
+		Terrain:  "flat",
+		Wind:     false,
+		Bots:     []string{"sniper", "brawler"},
+		TickMs:   15,
+		MaxTicks: 500,
+	}
+	mgr := NewSessionManager(defCfg, hub, remoteMgr, "")
+	mgr.RegisterRoutes(hub.RegisterHandler)
+	handler := hub.Handler()
+
+	// Pausing while idle returns conflict
+	idleRec := httptest.NewRecorder()
+	handler.ServeHTTP(idleRec, httptest.NewRequest(http.MethodPost, "/api/match/pause", nil))
+	if idleRec.Code != http.StatusConflict {
+		t.Fatalf("expected 409 when pausing idle match, got %d", idleRec.Code)
+	}
+
+	// Start match
+	if _, err := mgr.StartMatch(StartRequest{}); err != nil {
+		t.Fatalf("StartMatch failed: %v", err)
+	}
+	time.Sleep(80 * time.Millisecond)
+
+	// Pause via HTTP API
+	pauseRec := httptest.NewRecorder()
+	handler.ServeHTTP(pauseRec, httptest.NewRequest(http.MethodPost, "/api/match/pause", bytes.NewReader([]byte(`{"paused":true}`))))
+	if pauseRec.Code != http.StatusOK {
+		t.Fatalf("POST /api/match/pause status=%d body=%s", pauseRec.Code, pauseRec.Body.String())
+	}
+	var pauseResp struct {
+		OK     bool        `json:"ok"`
+		Status MatchStatus `json:"status"`
+	}
+	if err := json.Unmarshal(pauseRec.Body.Bytes(), &pauseResp); err != nil {
+		t.Fatalf("unmarshal pause response: %v", err)
+	}
+	if !pauseResp.OK || !pauseResp.Status.Paused || pauseResp.Status.State != "paused" {
+		t.Fatalf("unexpected pause status: %+v", pauseResp.Status)
+	}
+
+	// Wait a bit for any in-flight tick to settle, then verify frame count completely freezes
+	time.Sleep(60 * time.Millisecond)
+	countFrames := func() int {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/replay", nil))
+		return bytes.Count(rec.Body.Bytes(), []byte("\n"))
+	}
+	frozenCount := countFrames()
+	if frozenCount < 2 {
+		t.Fatalf("expected at least 2 frames before pause, got %d", frozenCount)
+	}
+	time.Sleep(150 * time.Millisecond)
+	afterWaitCount := countFrames()
+	if afterWaitCount != frozenCount {
+		t.Fatalf("expected frames to stay completely frozen while paused: before=%d after=%d", frozenCount, afterWaitCount)
+	}
+
+	// Verify GET /api/meta reflects paused state
+	metaRec := httptest.NewRecorder()
+	handler.ServeHTTP(metaRec, httptest.NewRequest(http.MethodGet, "/api/meta", nil))
+	var metaResp struct {
+		OK     bool        `json:"ok"`
+		Status MatchStatus `json:"status"`
+	}
+	if err := json.Unmarshal(metaRec.Body.Bytes(), &metaResp); err != nil {
+		t.Fatalf("unmarshal meta response: %v", err)
+	}
+	if !metaResp.Status.Paused || metaResp.Status.State != "paused" {
+		t.Fatalf("expected /api/meta paused=true state=paused, got %+v", metaResp.Status)
+	}
+
+	// Resume via POST /api/match/resume and verify frames advance again
+	resumeRec := httptest.NewRecorder()
+	handler.ServeHTTP(resumeRec, httptest.NewRequest(http.MethodPost, "/api/match/resume", nil))
+	if resumeRec.Code != http.StatusOK {
+		t.Fatalf("POST /api/match/resume status=%d body=%s", resumeRec.Code, resumeRec.Body.String())
+	}
+	time.Sleep(120 * time.Millisecond)
+	resumedCount := countFrames()
+	if resumedCount <= frozenCount {
+		t.Fatalf("expected frames to advance after resume: frozen=%d resumed=%d", frozenCount, resumedCount)
+	}
+
+	// Pause again and verify StopMatch while paused does not deadlock
+	if _, err := mgr.PauseMatch(); err != nil {
+		t.Fatalf("PauseMatch failed: %v", err)
+	}
+	done := make(chan struct{})
+	go func() {
+		mgr.StopMatch()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("StopMatch deadlocked while match was paused")
+	}
+}

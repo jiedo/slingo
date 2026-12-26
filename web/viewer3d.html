@@ -52,6 +52,7 @@
     border: 1px solid #38bdf855;
   }
   .badge.live { background: #10b98133; color: var(--ok); border-color: #34d39955; }
+  .badge.paused { background: #f59e0b33; color: var(--warn); border-color: #fbbf2488; }
   .badge.over { background: #f59e0b33; color: var(--warn); border-color: #fbbf2455; }
   .header-actions {
     display: flex;
@@ -80,6 +81,53 @@
   button:hover, select:hover { border-color: var(--accent); }
   button.primary { background: #0284c7; border-color: #38bdf8; }
   button.primary:hover { background: #0369a1; }
+  button.warn { background: #d97706; border-color: #fbbf24; color: #fff; }
+  button.warn:hover { background: #b45309; }
+  button.warn.is-paused { background: #059669; border-color: #34d399; color: #fff; }
+  button.warn.is-paused:hover { background: #047857; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .hud-paused-banner {
+    position: absolute;
+    top: 56px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.94);
+    border: 1px solid #fbbf24aa;
+    border-radius: 999px;
+    padding: 7px 14px 7px 18px;
+    font-size: 15px;
+    font-weight: 600;
+    color: #fde68a;
+    display: none;
+    align-items: center;
+    gap: 12px;
+    z-index: 26;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+    white-space: nowrap;
+  }
+  .hud-paused-banner.active { display: inline-flex; }
+  .hud-paused-banner button {
+    padding: 4px 12px;
+    font-size: 13.5px;
+    border-radius: 999px;
+  }
+  .hud-pause-fs {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(11, 18, 34, 0.92);
+    border: 1px solid #fbbf24aa;
+    color: #fde68a;
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-size: 14.5px;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  }
+  .hud-pause-fs:hover { background: rgba(217, 119, 6, 0.35); border-color: #fbbf24; }
+  .hud-pause-fs.is-paused { background: rgba(5, 150, 105, 0.9); border-color: #34d399; color: #fff; }
+  .hud-pause-fs.hidden { display: none !important; }
 
   main {
     flex: 1;
@@ -837,6 +885,7 @@
     <input type="file" id="fileInput" accept=".jsonl,.ndjson,.json" style="display:none" />
     <span class="server-only" id="serverControls">
       <button id="btnJoinCar" class="primary" title="立即加入一辆由你手柄/键盘操控的战车">🎮 加入我的战车</button>
+      <button id="btnPauseGame" class="warn" title="完全暂停/继续整个游戏对局 (P)">⏸ 暂停游戏</button>
       <button id="btnRematch" class="success" title="使用当前阵容与随机新种子立即重开">再来一局</button>
       <button id="btnNewMatch" title="自定义阵容、地形与风场开启新对局">新开对局</button>
     </span>
@@ -981,7 +1030,12 @@
       </div>
     </div>
     <div class="hud-help" id="hudHelp">左键平移地图 · 滚轮缩放 · 右键原地环视 · WASD飞行 · E/Q升降 · 点击战车跟随</div>
+    <div class="hud-paused-banner" id="hudPausedBanner">
+      <span>⏸ 游戏已暂停</span>
+      <button id="btnResumeBanner" class="primary">▶ 继续游戏 (P)</button>
+    </div>
     <div class="hud-fs-actions">
+      <button class="hud-pause-fs" id="btnFsPause" title="完全暂停/继续整个游戏对局 (P)">⏸ 暂停</button>
       <button class="hud-rematch-fs" id="btnFsRematch" title="使用当前阵容与随机新种子立即重开（对局全部结束后全屏可按手柄 Start 触发）">↻ 再来一局 <span class="fs-kbd-hint">Start</span></button>
       <button class="hud-exit-fs" id="btnExitFs" title="退出全屏 (Esc / F)">✕ 退出全屏</button>
     </div>
@@ -1000,7 +1054,7 @@
 </main>
 
 <footer>
-  <button id="btnPlay" class="primary">暂停</button>
+  <button id="btnPlay" class="primary">回放暂停</button>
   <button id="btnPrev">&lt; 单步</button>
   <button id="btnNext">单步 &gt;</button>
   <button id="btnLive">LIVE</button>
@@ -1954,6 +2008,9 @@ let rawLines = [];
 let curIdx = 0;
 let playing = true;
 let followLive = true;
+let gamePaused = false;
+let pausePending = false;
+let visualTimeSec = 0;
 let sseSource = null;
 let lastAdvanceAt = performance.now();
 let terrainBuilt = false;
@@ -3325,8 +3382,67 @@ function updateControls() {
   scrubber.value = String(curIdx);
   const f = frames[curIdx];
   tickLabel.textContent = `Tick ${f ? f.tick : 0} / ${frames.length ? frames[maxIdx].tick : 0}`;
-  btnPlay.textContent = playing ? '暂停' : '播放';
+  btnPlay.textContent = playing ? '回放暂停' : '回放播放';
   controlsDirty = false;
+}
+
+function isMatchOver() {
+  return frames.length > 0 && !!frames[frames.length - 1].game_over;
+}
+
+function syncPauseButtonDisabled() {
+  const disabled = pausePending || !sseSource || isMatchOver();
+  if (btnPauseGame) btnPauseGame.disabled = disabled;
+  if (btnFsPause) btnFsPause.disabled = disabled;
+}
+
+function applyGamePaused(paused) {
+  gamePaused = !!paused;
+  if (btnPauseGame) {
+    btnPauseGame.textContent = gamePaused ? '▶ 继续游戏' : '⏸ 暂停游戏';
+    btnPauseGame.classList.toggle('is-paused', gamePaused);
+  }
+  if (btnFsPause) {
+    btnFsPause.textContent = gamePaused ? '▶ 继续' : '⏸ 暂停';
+    btnFsPause.classList.toggle('is-paused', gamePaused);
+  }
+  if (hudPausedBanner) {
+    hudPausedBanner.classList.toggle('active', gamePaused);
+  }
+  if (gamePaused) {
+    setStatus('PAUSED', 'paused');
+  } else if (isMatchOver()) {
+    const lastF = frames[frames.length - 1];
+    setStatus(lastF.winner ? `WINNER: ${lastF.winner}` : 'GAME OVER (DRAW)', 'over');
+  } else if (sseSource) {
+    setStatus('LIVE', 'live');
+  }
+  if (sfx && typeof sfx.setPaused === 'function') sfx.setPaused(gamePaused);
+  if (typeof chatter !== 'undefined' && chatter && typeof chatter.setPaused === 'function') chatter.setPaused(gamePaused);
+  if (playerCtrl && typeof playerCtrl.setGamePaused === 'function') playerCtrl.setGamePaused(gamePaused);
+  syncPauseButtonDisabled();
+}
+
+async function toggleGamePause(targetPaused) {
+  if (!sseSource || pausePending || isMatchOver()) return;
+  const desired = typeof targetPaused === 'boolean' ? targetPaused : !gamePaused;
+  pausePending = true;
+  syncPauseButtonDisabled();
+  try {
+    const resp = await fetch('/api/match/pause', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paused: desired }),
+    });
+    const data = await resp.json();
+    if (resp.ok && data.ok && data.status) {
+      applyGamePaused(!!data.status.paused);
+    }
+  } catch (_) {
+  } finally {
+    pausePending = false;
+    syncPauseButtonDisabled();
+  }
 }
 
 let lastTickPushAt = 0;
@@ -3369,16 +3485,22 @@ function pushFrame(rawLine) {
       curIdx = frames.length - 1;
     }
     if (f.game_over) {
+      if (gamePaused) applyGamePaused(false);
       setStatus(f.winner ? `WINNER: ${f.winner}` : 'GAME OVER (DRAW)', 'over');
       if (btnFsRematch) btnFsRematch.classList.add('is-over');
+      syncPauseButtonDisabled();
     } else if (sseSource) {
-      setStatus('LIVE', 'live');
+      if (!gamePaused) setStatus('LIVE', 'live');
     }
     controlsDirty = true;
   } catch (_) {}
 }
 
 const serverControls = document.getElementById('serverControls');
+const btnPauseGame = document.getElementById('btnPauseGame');
+const btnFsPause = document.getElementById('btnFsPause');
+const hudPausedBanner = document.getElementById('hudPausedBanner');
+const btnResumeBanner = document.getElementById('btnResumeBanner');
 const btnJoinCar = document.getElementById('btnJoinCar');
 const cfgJoinHuman = document.getElementById('cfgJoinHuman');
 const cfgHumanName = document.getElementById('cfgHumanName');
@@ -3438,6 +3560,7 @@ function resetMatchState() {
   if (typeof fxSystem !== 'undefined') fxSystem.clear();
   if (typeof resetSidebarCache === 'function') resetSidebarCache();
   if (btnFsRematch) btnFsRematch.classList.remove('is-over');
+  applyGamePaused(false);
   setStatus('LIVE', 'live');
   updateControls();
 }
@@ -3446,14 +3569,24 @@ function connectSSE() {
   if (!location.protocol.startsWith('http')) {
     serverControls.classList.add('hidden');
     if (btnFsRematch) btnFsRematch.classList.add('hidden');
+    if (btnFsPause) btnFsPause.classList.add('hidden');
     setStatus('OFFLINE REPLAY', '');
     return;
   }
   if (sseSource) sseSource.close();
   setStatus('CONNECTING...', '');
   sseSource = new EventSource('/api/events');
-  sseSource.onopen = () => setStatus('LIVE', 'live');
+  sseSource.onopen = () => {
+    if (!gamePaused) setStatus('LIVE', 'live');
+    syncPauseButtonDisabled();
+  };
   sseSource.addEventListener('reset', () => resetMatchState());
+  sseSource.addEventListener('pause', (e) => {
+    try {
+      const d = JSON.parse(e.data);
+      applyGamePaused(!!d.paused);
+    } catch (_) {}
+  });
   sseSource.onmessage = (e) => pushFrame(e.data);
   sseSource.onerror = () => {
     if (frames.length > 0 && frames[frames.length - 1].game_over) {
@@ -3540,6 +3673,24 @@ async function triggerStartMatch(payload) {
 btnJoinCar.onclick = () => {
   if (playerCtrl) playerCtrl.spawnPlayer(cfgHumanName ? cfgHumanName.value.trim() : '');
 };
+if (btnPauseGame) {
+  btnPauseGame.onclick = () => {
+    btnPauseGame.blur();
+    toggleGamePause();
+  };
+}
+if (btnFsPause) {
+  btnFsPause.onclick = () => {
+    btnFsPause.blur();
+    toggleGamePause();
+  };
+}
+if (btnResumeBanner) {
+  btnResumeBanner.onclick = () => {
+    btnResumeBanner.blur();
+    toggleGamePause(false);
+  };
+}
 btnRematch.onclick = () => {
   btnRematch.blur();
   triggerStartMatch({});
@@ -3640,6 +3791,7 @@ function loadJSONLText(text, label) {
   if (btnFsRematch) btnFsRematch.classList.remove('is-over');
   followLive = false;
   playing = true;
+  applyGamePaused(false);
   setStatus(label || `REPLAY (${frames.length} frames)`, '');
   updateControls();
 }
@@ -3689,6 +3841,7 @@ scrubber.oninput = () => { playing = false; followLive = false; curIdx = parseIn
 window.addEventListener('keydown', (e) => {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA')) return;
   if (e.code === 'Tab') { e.preventDefault(); toggleSidebar(); return; }
+  if (e.code === 'KeyP' && sseSource) { e.preventDefault(); toggleGamePause(); return; }
   if (e.code === 'Space' && !(playerCtrl && playerCtrl.playerId && playerCtrl.alive)) { e.preventDefault(); btnPlay.click(); return; }
   if (e.code === 'ArrowLeft') { e.preventDefault(); btnPrev.click(); return; }
   if (e.code === 'ArrowRight') { e.preventDefault(); btnNext.click(); return; }
@@ -4887,7 +5040,7 @@ function interpolateTimeline(idxA, idxB, alpha, dt) {
     obj.tiltGroup.rotation.set(obj.tiltX + rockX, 0, obj.tiltZ + rockZ);
 
     // Spin road wheels, scroll track treads & sway radio whip antenna with vehicle motion
-    if (cA.alive && (playing || followLive)) {
+    if (cA.alive && !gamePaused && (playing || followLive)) {
       const cosH = Math.cos(dirRad);
       const sinH = Math.sin(dirRad);
       const fwdSpeed = vxA * cosH + vyA * sinH;
@@ -4921,7 +5074,7 @@ function interpolateTimeline(idxA, idxB, alpha, dt) {
         obj.hpActiveMat.color.setHex(obj.hpBaseColor);
         obj.hpActiveMat.emissive.setHex(obj.hpBaseEmissive);
         if (obj.hpRatio <= 0.3) {
-          const pulse = 0.55 + 0.45 * Math.sin(performance.now() * 0.011);
+          const pulse = 0.55 + 0.45 * Math.sin(visualTimeSec * 11.0);
           obj.hpActiveMat.emissiveIntensity = 0.75 + pulse * 1.45;
         } else {
           obj.hpActiveMat.emissiveIntensity = obj.hpBaseIntensity;
@@ -5103,8 +5256,11 @@ function animate(now) {
     pendingTerrainFrame = null;
   }
 
+  const effectiveDt = gamePaused ? 0 : dt;
+  visualTimeSec += effectiveDt;
+
   const maxIdx = frames.length - 1;
-  if (maxIdx >= 0) {
+  if (maxIdx >= 0 && !gamePaused) {
     if (followLive && playing) {
       // Smooth jitter-buffered live timeline (~1.15 ticks behind latest packet absorbs SSE jitter completely)
       const targetLag = Math.min(1.15, maxIdx);
@@ -5171,7 +5327,7 @@ function animate(now) {
   }
 
   if (sfx || chatter) {
-    const activePlay = playing || followLive;
+    const activePlay = !gamePaused && (playing || followLive);
     const playSpeed = followLive ? 1 : (parseFloat(selSpeed.value) || 1);
     if (frame && idxA !== lastAudioIdx) {
       if (sfx) {
@@ -5195,22 +5351,24 @@ function animate(now) {
   }
 
   if (frame) {
-    interpolateTimeline(idxA, idxB, alpha, dt);
+    interpolateTimeline(idxA, idxB, alpha, effectiveDt);
     trailPool.update(idxA);
-    updateBunkers3D(frame, dt);
-  }
-  fxSystem.update(dt);
-
-  const elapsedSec = now * 0.001;
-  battlefield.update(dt, elapsedSec);
-  for (const mesh of packMeshes.values()) {
-    if (mesh.visible) {
-      battlefield.updateEnergyPackMesh(mesh, elapsedSec);
+    if (!gamePaused) {
+      updateBunkers3D(frame, effectiveDt);
     }
   }
-  for (const mesh of ammoPackMeshes.values()) {
-    if (mesh.visible) {
-      battlefield.updateAmmoPackMesh(mesh, elapsedSec);
+  if (!gamePaused) {
+    fxSystem.update(effectiveDt);
+    battlefield.update(effectiveDt, visualTimeSec);
+    for (const mesh of packMeshes.values()) {
+      if (mesh.visible) {
+        battlefield.updateEnergyPackMesh(mesh, visualTimeSec);
+      }
+    }
+    for (const mesh of ammoPackMeshes.values()) {
+      if (mesh.visible) {
+        battlefield.updateAmmoPackMesh(mesh, visualTimeSec);
+      }
     }
   }
 
@@ -5245,7 +5403,7 @@ function animate(now) {
   }
 
   renderer.render(scene, camera);
-  if (chatter) chatter.update(dt, project3DForChatter);
+  if (chatter && !gamePaused) chatter.update(effectiveDt, project3DForChatter);
   renderCombatOverlay(latestFrame || frame, playerCtrl && (latestFrame || frame) ? playerCtrl.getMyCatapult(latestFrame || frame) : null);
 }
 

@@ -29,10 +29,23 @@ type BotSpecDTO struct {
 // MatchStatus describes the current session state.
 type MatchStatus struct {
 	MatchID    int          `json:"match_id"`
-	State      string       `json:"state"` // idle, waiting_remote, running, finished, stopped
+	State      string       `json:"state"` // idle, waiting_remote, running, paused, finished, stopped
+	Paused     bool         `json:"paused"`
 	Config     MatchConfig  `json:"config"`
 	RecordPath string       `json:"record_path,omitempty"`
 	LastResult *MatchResult `json:"last_result,omitempty"`
+}
+
+// PauseRequest configures the desired pause state via POST /api/match/pause.
+type PauseRequest struct {
+	Paused *bool `json:"paused,omitempty"`
+}
+
+// PauseEventPayload is sent over SSE `event: pause` when match pause state changes.
+type PauseEventPayload struct {
+	MatchID int    `json:"match_id"`
+	Paused  bool   `json:"paused"`
+	State   string `json:"state"`
 }
 
 // StartRequest allows partial overrides of the default MatchConfig via HTTP.
@@ -89,8 +102,9 @@ type SessionManager struct {
 	recordPath     string
 	lastResult     *MatchResult
 
-	cancel context.CancelFunc
-	doneCh chan struct{}
+	cancel    context.CancelFunc
+	doneCh    chan struct{}
+	pauseCtrl *PauseController
 
 	hub       *viz.Hub
 	remoteMgr *remote.Manager
@@ -227,8 +241,10 @@ func (m *SessionManager) StartMatch(req StartRequest) (MatchStatus, error) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	doneCh := make(chan struct{})
+	pauseCtrl := NewPauseController()
 	m.cancel = cancel
 	m.doneCh = doneCh
+	m.pauseCtrl = pauseCtrl
 	if normalized.RemoteBots > 0 {
 		m.state = "waiting_remote"
 	} else {
@@ -266,7 +282,7 @@ func (m *SessionManager) StartMatch(req StartRequest) (MatchStatus, error) {
 			m.mu.Unlock()
 		}
 
-		res, runErr := RunMatchWithPlayers(ctx, normalized, m.remoteMgr, m.playerMgr, onFrame, onState)
+		res, runErr := RunMatchWithControl(ctx, normalized, m.remoteMgr, m.playerMgr, pauseCtrl, onFrame, onState)
 		res.MatchID = matchID
 		if runErr != nil {
 			glog.Errorf("match #%d error: %v", matchID, runErr)
@@ -310,7 +326,63 @@ func (m *SessionManager) StopMatch() MatchStatus {
 	defer m.mu.Unlock()
 	m.cancel = nil
 	m.doneCh = nil
+	m.pauseCtrl = nil
 	return m.statusLocked()
+}
+
+// SetPaused pauses or resumes the currently active match.
+func (m *SessionManager) SetPaused(paused bool) (MatchStatus, error) {
+	m.mu.Lock()
+	if m.pauseCtrl == nil || (m.state != "running" && m.state != "paused") {
+		m.mu.Unlock()
+		return MatchStatus{}, errors.New("no active match to pause or resume")
+	}
+	m.pauseCtrl.SetPaused(paused)
+	if paused {
+		m.state = "paused"
+	} else {
+		m.state = "running"
+	}
+	payload := PauseEventPayload{
+		MatchID: m.matchID,
+		Paused:  paused,
+		State:   m.state,
+	}
+	st := m.statusLocked()
+	hub := m.hub
+	m.mu.Unlock()
+
+	if hub != nil {
+		hub.PublishPause(payload)
+	}
+	if paused {
+		glog.Infof("match #%d paused.", payload.MatchID)
+	} else {
+		glog.Infof("match #%d resumed.", payload.MatchID)
+	}
+	return st, nil
+}
+
+// TogglePause flips the pause state of the currently active match.
+func (m *SessionManager) TogglePause() (MatchStatus, error) {
+	m.mu.Lock()
+	if m.pauseCtrl == nil || (m.state != "running" && m.state != "paused") {
+		m.mu.Unlock()
+		return MatchStatus{}, errors.New("no active match to pause or resume")
+	}
+	nextPaused := m.state != "paused"
+	m.mu.Unlock()
+	return m.SetPaused(nextPaused)
+}
+
+// PauseMatch pauses the currently running match.
+func (m *SessionManager) PauseMatch() (MatchStatus, error) {
+	return m.SetPaused(true)
+}
+
+// ResumeMatch resumes the currently paused match.
+func (m *SessionManager) ResumeMatch() (MatchStatus, error) {
+	return m.SetPaused(false)
 }
 
 // Status returns a thread-safe snapshot of the current session status.
@@ -333,6 +405,7 @@ func (m *SessionManager) statusLocked() MatchStatus {
 	return MatchStatus{
 		MatchID:    m.matchID,
 		State:      m.state,
+		Paused:     m.state == "paused",
 		Config:     cfgCopy,
 		RecordPath: m.recordPath,
 		LastResult: resCopy,
@@ -453,6 +526,8 @@ func (m *SessionManager) RegisterRoutes(register func(pattern string, handler ht
 	register("/api/meta", m.handleMeta)
 	register("/api/match/start", m.handleStart)
 	register("/api/match/stop", m.handleStop)
+	register("/api/match/pause", m.handlePause)
+	register("/api/match/resume", m.handleResume)
 	if m.playerMgr != nil {
 		m.playerMgr.RegisterRoutes(register)
 	}
@@ -518,6 +593,54 @@ func (m *SessionManager) handleStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status := m.StopMatch()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"status": status,
+	})
+}
+
+func (m *SessionManager) handlePause(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST required"})
+		return
+	}
+	var req PauseRequest
+	if r.Body != nil {
+		err := json.NewDecoder(r.Body).Decode(&req)
+		if err != nil && !errors.Is(err, io.EOF) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid JSON body"})
+			return
+		}
+	}
+	var (
+		status MatchStatus
+		err    error
+	)
+	if req.Paused != nil {
+		status, err = m.SetPaused(*req.Paused)
+	} else {
+		status, err = m.TogglePause()
+	}
+	if err != nil {
+		writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"status": status,
+	})
+}
+
+func (m *SessionManager) handleResume(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST required"})
+		return
+	}
+	status, err := m.ResumeMatch()
+	if err != nil {
+		writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":     true,
 		"status": status,

@@ -67,12 +67,13 @@ type sseEvent struct {
 
 // Hub caches battle frames and streams them over SSE + serves the embedded 2D/3D viewers.
 type Hub struct {
-	mu      sync.RWMutex
-	history [][]byte
-	clients map[chan sseEvent]struct{}
-	extra   map[string]http.HandlerFunc
-	srv     *http.Server
-	addr    string
+	mu           sync.RWMutex
+	history      [][]byte
+	pausePayload []byte
+	clients      map[chan sseEvent]struct{}
+	extra        map[string]http.HandlerFunc
+	srv          *http.Server
+	addr         string
 }
 
 func NewHub() *Hub {
@@ -98,11 +99,39 @@ func (h *Hub) Reset(meta any) {
 	ev := sseEvent{event: "reset", data: data}
 	h.mu.Lock()
 	h.history = h.history[:0]
+	h.pausePayload = nil
 	for ch := range h.clients {
 		select {
 		case ch <- ev:
 		default:
 			// Drain one stale frame so reset notification has priority
+			select {
+			case <-ch:
+			default:
+			}
+			select {
+			case ch <- ev:
+			default:
+			}
+		}
+	}
+	h.mu.Unlock()
+}
+
+// PublishPause stores the current match pause state and broadcasts it to all SSE clients.
+func (h *Hub) PublishPause(meta any) {
+	data, err := json.Marshal(meta)
+	if err != nil {
+		data = []byte("{}")
+	}
+	ev := sseEvent{event: "pause", data: data}
+	h.mu.Lock()
+	h.pausePayload = data
+	for ch := range h.clients {
+		select {
+		case ch <- ev:
+		default:
+			// Drain one stale frame so pause/resume notification has priority
 			select {
 			case <-ch:
 			default:
@@ -303,6 +332,10 @@ func (h *Hub) handleSSE(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	snapshotHistory := make([][]byte, len(h.history))
 	copy(snapshotHistory, h.history)
+	var pauseSnap []byte
+	if len(h.pausePayload) > 0 {
+		pauseSnap = append([]byte(nil), h.pausePayload...)
+	}
 	h.clients[ch] = struct{}{}
 	h.mu.Unlock()
 
@@ -315,6 +348,11 @@ func (h *Hub) handleSSE(w http.ResponseWriter, r *http.Request) {
 	// Send existing history first so late viewers see the whole match
 	for _, frame := range snapshotHistory {
 		if _, err := fmt.Fprintf(w, "data: %s\n\n", frame); err != nil {
+			return
+		}
+	}
+	if len(pauseSnap) > 0 {
+		if _, err := fmt.Fprintf(w, "event: pause\ndata: %s\n\n", pauseSnap); err != nil {
 			return
 		}
 	}

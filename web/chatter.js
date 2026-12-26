@@ -1758,7 +1758,27 @@
       this.subtitles.length = 0;
     }
 
+    setPaused(flag) {
+      this.paused = !!flag;
+      if (this.paused) {
+        if (this.ctx && this.ctx.state === 'running') {
+          this.ctx.suspend().catch(() => {});
+        }
+        if (global.speechSynthesis && global.speechSynthesis.speaking && !global.speechSynthesis.paused) {
+          try { global.speechSynthesis.pause(); } catch {}
+        }
+      } else {
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+        if (global.speechSynthesis && global.speechSynthesis.paused) {
+          try { global.speechSynthesis.resume(); } catch {}
+        }
+      }
+    }
+
     update(dt) {
+      if (this.paused) return;
       const safeDt = Math.min(Math.max(dt || 0, 0), 0.1);
       this.simTime += safeDt;
 

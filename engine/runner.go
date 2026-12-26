@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"slingo/ai/bots"
@@ -266,12 +267,89 @@ func RunMatch(
 	return RunMatchWithPlayers(ctx, cfg, remoteMgr, nil, onFrame, onState)
 }
 
+// PauseController coordinates pausing and resuming a running simulation loop.
+type PauseController struct {
+	mu       sync.Mutex
+	paused   bool
+	resumeCh chan struct{}
+}
+
+// NewPauseController creates an unpaused controller.
+func NewPauseController() *PauseController {
+	return &PauseController{}
+}
+
+// SetPaused updates the pause state and wakes waiters when resuming.
+func (p *PauseController) SetPaused(paused bool) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if paused == p.paused {
+		return
+	}
+	p.paused = paused
+	if paused {
+		p.resumeCh = make(chan struct{})
+	} else if p.resumeCh != nil {
+		close(p.resumeCh)
+		p.resumeCh = nil
+	}
+}
+
+// IsPaused reports whether the controller is currently paused.
+func (p *PauseController) IsPaused() bool {
+	if p == nil {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.paused
+}
+
+// WaitIfPaused blocks while paused until resumed or ctx is cancelled.
+// Returns true if ctx was cancelled.
+func (p *PauseController) WaitIfPaused(ctx context.Context) bool {
+	if p == nil {
+		return ctx.Err() != nil
+	}
+	for {
+		p.mu.Lock()
+		if !p.paused {
+			p.mu.Unlock()
+			return ctx.Err() != nil
+		}
+		ch := p.resumeCh
+		p.mu.Unlock()
+
+		select {
+		case <-ctx.Done():
+			return true
+		case <-ch:
+		}
+	}
+}
+
 // RunMatchWithPlayers executes a match with optional human-controlled browser players.
 func RunMatchWithPlayers(
 	ctx context.Context,
 	cfg MatchConfig,
 	remoteMgr *remote.Manager,
 	playerMgr *player.Manager,
+	onFrame func(core.FrameSnapshot),
+	onState func(state string),
+) (MatchResult, error) {
+	return RunMatchWithControl(ctx, cfg, remoteMgr, playerMgr, nil, onFrame, onState)
+}
+
+// RunMatchWithControl executes a match with optional human players and pause control.
+func RunMatchWithControl(
+	ctx context.Context,
+	cfg MatchConfig,
+	remoteMgr *remote.Manager,
+	playerMgr *player.Manager,
+	pauseCtrl *PauseController,
 	onFrame func(core.FrameSnapshot),
 	onState func(state string),
 ) (MatchResult, error) {
@@ -419,6 +497,10 @@ func RunMatchWithPlayers(
 
 	for g.Tick() < cfg.MaxTicks {
 		if ctx.Err() != nil {
+			cancelled = true
+			break
+		}
+		if pauseCtrl != nil && pauseCtrl.WaitIfPaused(ctx) {
 			cancelled = true
 			break
 		}

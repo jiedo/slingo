@@ -287,8 +287,22 @@
       this.setWindSpeed(0);
     }
 
+    setPaused(flag) {
+      this.paused = !!flag;
+      if (this.paused) {
+        this.setWindSpeed(0);
+        if (this.ctx && this.ctx.state === 'running') {
+          this.ctx.suspend().catch(() => {});
+        }
+      } else {
+        if (this.enabled && this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+      }
+    }
+
     setWindSpeed(speedMs) {
-      if (!this.ctx || !this.windGain || !this.enabled || !this.isUnlocked()) {
+      if (this.paused || !this.ctx || !this.windGain || !this.enabled || !this.isUnlocked()) {
         if (this.windGain && this.ctx) {
           this.windGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.15);
         }
@@ -303,7 +317,7 @@
     }
 
     _canPlay(key, minGapMs) {
-      if (!this.enabled || !this.isUnlocked()) return false;
+      if (this.paused || !this.enabled || !this.isUnlocked()) return false;
       const now = performance.now();
       const prev = this.lastPlayed[key] || 0;
       if (now - prev < minGapMs) return false;
