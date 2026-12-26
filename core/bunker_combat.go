@@ -238,8 +238,18 @@ func (self *Ground) resolveBunkerProjectileHits() {
 			attacker.mu.RUnlock()
 		}
 
-		// Friendly-fire guard: bunker shells do not damage their own bunker
-		if ball.bunkerOwnerID != bunker.ID {
+		// Friendly-fire guard: bunker shells and allied vehicles do not damage their own bunker
+		isFriendlyShot := ball.bunkerOwnerID == bunker.ID
+		if !isFriendlyShot && ball.owner != nil && bunker.IsAlliedWith(ball.owner) {
+			isFriendlyShot = true
+		}
+		if !isFriendlyShot && ball.bunkerOwnerID > 0 {
+			if srcBunker := self.BunkerByID(ball.bunkerOwnerID); srcBunker != nil && srcBunker.Captured && bunker.Captured && srcBunker.FactionKey() == bunker.FactionKey() {
+				isFriendlyShot = true
+			}
+		}
+
+		if !isFriendlyShot {
 			if turret != nil {
 				turret.HP -= damage
 				if turret.HP <= 0 {
@@ -272,11 +282,11 @@ func (self *Ground) resolveBunkerProjectileHits() {
 				}
 				seg.HP -= appliedDmg
 				if seg.HP <= 0 {
-					seg.HP = 0
-					seg.Destroyed = true
 					if seg.Kind == BunkerSegCore {
-						self.onBunkerCoreDestroyed(bunker, attacker, attackerName, hitPos)
+						self.onBunkerCoreCaptured(bunker, seg, attacker, attackerName, hitPos)
 					} else {
+						seg.HP = 0
+						seg.Destroyed = true
 						glog.Infof("[tick %d] %s breached %s %s (%s)!", self.tick, attackerName, bunker.Name, seg.Kind, seg.ID)
 						self.recordEvent(FrameEvent{
 							Type:   "bunker_breach",
@@ -346,60 +356,107 @@ func clearBunkerBallFlags(ball *Ball) {
 	ball.radius = r
 }
 
-func (self *Ground) onBunkerCoreDestroyed(bunker *Bunker, attacker *Catapult, attackerName string, hitPos ui.Vector) {
-	if bunker.Destroyed {
+func (self *Ground) onBunkerCoreCaptured(bunker *Bunker, coreSeg *BunkerSegment, attacker *Catapult, attackerName string, hitPos ui.Vector) {
+	ownerName := attackerName
+	ownerPlayerID := ""
+	if attacker != nil {
+		oName, oPID := attacker.OwnerIdentity()
+		if oName != "" {
+			ownerName = oName
+		}
+		ownerPlayerID = oPID
+	}
+
+	// If no valid attacker (e.g. stray unowned shell), fall back to permanent destruction
+	if ownerName == "" && ownerPlayerID == "" {
+		if coreSeg != nil {
+			coreSeg.HP = 0
+			coreSeg.Destroyed = true
+		}
+		bunker.Destroyed = true
+		bunker.Captured = false
+		bunker.OwnerName = ""
+		bunker.OwnerPlayerID = ""
+		for _, turret := range bunker.Turrets {
+			if turret != nil {
+				turret.Alive = false
+				turret.HP = 0
+			}
+		}
+		self.recordEvent(FrameEvent{
+			Type:   "bunker_destroyed",
+			Actor:  attackerName,
+			Target: bunker.Name,
+			Pos:    toVec3(hitPos),
+			Detail: "core destroyed",
+		})
 		return
 	}
-	bunker.Destroyed = true
-	bunker.DestroyedBy = attackerName
 
-	// Power grid collapse: disable all remaining turrets of this bunker
-	for _, turret := range bunker.Turrets {
+	bunker.Destroyed = false
+	bunker.Captured = true
+	bunker.OwnerName = ownerName
+	bunker.OwnerPlayerID = ownerPlayerID
+	bunker.DestroyedBy = ownerName
+	bunker.CaptureCount++
+	bunker.DeployCooldownRemain = 0
+
+	// Reload & restore the central reactor core under the new owner's control
+	if coreSeg != nil {
+		coreSeg.Destroyed = false
+		coreSeg.HP = coreSeg.MaxHP
+	}
+
+	// Restore ALL defensive turrets (mortars, autocannons, interceptors, lasers) to full operational HP
+	for i, turret := range bunker.Turrets {
 		if turret != nil {
-			turret.Alive = false
-			turret.HP = 0
+			turret.Alive = true
+			turret.HP = turret.MaxHP
+			turret.BurstRemain = 0
+			turret.CooldownRemain = 8 + (i*3)%12
 		}
 	}
 
-	// Scatter high-value loot (4 energy packs + 6 heavy plumbum rounds) around the ruined core
-	lootR := 8.5
-	for i := 0; i < 4; i++ {
-		ang := float64(i)*(math.Pi/2.0) + math.Pi/4.0
-		px := bunker.Center.X + lootR*math.Cos(ang)
-		py := bunker.Center.Y + lootR*math.Sin(ang)
-		self.SpawnEnergyPack(ui.Vector{X: px, Y: py}, 45)
-	}
-	for i := 0; i < 6; i++ {
-		ang := float64(i) * (2.0 * math.Pi / 6.0)
-		px := bunker.Center.X + (lootR+2.5)*math.Cos(ang)
-		py := bunker.Center.Y + (lootR+2.5)*math.Sin(ang)
-		self.NewBall(ui.Plumbum, ui.Vector{X: px, Y: py}, false)
+	// Scatter high-value loot & grant conqueror buff on first capture (prevents repeat-capture farming)
+	if bunker.CaptureCount == 1 {
+		lootR := 8.5
+		for i := 0; i < 4; i++ {
+			ang := float64(i)*(math.Pi/2.0) + math.Pi/4.0
+			px := bunker.Center.X + lootR*math.Cos(ang)
+			py := bunker.Center.Y + lootR*math.Sin(ang)
+			self.SpawnEnergyPack(ui.Vector{X: px, Y: py}, 45)
+		}
+		for i := 0; i < 6; i++ {
+			ang := float64(i) * (2.0 * math.Pi / 6.0)
+			px := bunker.Center.X + (lootR+2.5)*math.Cos(ang)
+			py := bunker.Center.Y + (lootR+2.5)*math.Sin(ang)
+			self.NewBall(ui.Plumbum, ui.Vector{X: px, Y: py}, false)
+		}
+
+		if attacker != nil && attacker.IsAlive() {
+			attacker.mu.Lock()
+			attacker.max_life += BunkerRewardMaxLifeBonus
+			attacker.life += BunkerRewardHealAmount
+			if attacker.life > attacker.max_life {
+				attacker.life = attacker.max_life
+			}
+			attacker.capacity_energy += BunkerRewardMaxEnergyBonus
+			attacker.energy += BunkerRewardEnergyRefill
+			if attacker.energy > attacker.capacity_energy {
+				attacker.energy = attacker.capacity_energy
+			}
+			attacker.mu.Unlock()
+		}
 	}
 
-	// Grant conqueror buff to the player/bot who destroyed the core
-	if attacker != nil && attacker.IsAlive() {
-		attacker.mu.Lock()
-		attacker.max_life += BunkerRewardMaxLifeBonus
-		attacker.life += BunkerRewardHealAmount
-		if attacker.life > attacker.max_life {
-			attacker.life = attacker.max_life
-		}
-		attacker.capacity_energy += BunkerRewardMaxEnergyBonus
-		attacker.energy += BunkerRewardEnergyRefill
-		if attacker.energy > attacker.capacity_energy {
-			attacker.energy = attacker.capacity_energy
-		}
-		attacker.mu.Unlock()
-	}
-
-	glog.Infof("[tick %d] BUNKER DESTROYED! %s shattered %s core (+%d MaxHP, +%d Heal, +%d MaxEnergy)",
-		self.tick, attackerName, bunker.Name, BunkerRewardMaxLifeBonus, BunkerRewardHealAmount, BunkerRewardMaxEnergyBonus)
+	glog.Infof("[tick %d] BUNKER CAPTURED! %s took control of %s (core & all %d turrets restored!)",
+		self.tick, ownerName, bunker.Name, len(bunker.Turrets))
 	self.recordEvent(FrameEvent{
-		Type:   "bunker_destroyed",
-		Actor:  attackerName,
+		Type:   "bunker_captured",
+		Actor:  ownerName,
 		Target: bunker.Name,
 		Pos:    toVec3(hitPos),
-		Detail: "core destroyed",
+		Detail: fmt.Sprintf("captured by %s", ownerName),
 	})
 }
 
@@ -414,8 +471,14 @@ func (self *Ground) applyMortarSplash(ball *Ball, impactPos ui.Vector) {
 		Detail: fmt.Sprintf("r=%.1f", ball.splashRadius),
 	})
 
+	srcBunker := self.BunkerByID(ball.bunkerOwnerID)
+
 	for _, cata := range self.catapults {
 		if cata == nil || !cata.IsAlive() {
+			continue
+		}
+		// Never splash-damage the bunker's own owner or allied vehicles
+		if srcBunker != nil && srcBunker.IsAlliedWith(cata) {
 			continue
 		}
 		cata.mu.RLock()
@@ -524,6 +587,9 @@ func (self *Ground) updateBunkers() {
 		if bunker == nil || bunker.Destroyed {
 			continue
 		}
+		if bunker.DeployCooldownRemain > 0 {
+			bunker.DeployCooldownRemain--
+		}
 		for _, turret := range bunker.Turrets {
 			if turret == nil || !turret.Alive {
 				continue
@@ -556,6 +622,9 @@ func (self *Ground) updateBunkers() {
 				bestDist := math.Inf(1)
 				for i := range targets {
 					t := &targets[i]
+					if bunker.IsAlliedWith(t.cata) {
+						continue
+					}
 					d := math.Hypot(t.pos.X-turret.Pos.X, t.pos.Y-turret.Pos.Y)
 					if d >= turret.RangeMin && d <= turret.RangeMax && d < bestDist {
 						bestDist = d
@@ -571,6 +640,12 @@ func (self *Ground) updateBunkers() {
 					leadPos.Z = self.HeightAt(leadPos.X, leadPos.Y)
 					self.fireBunkerMortar(bunker, turret, leadPos)
 					turret.CooldownRemain = turret.CooldownTicks
+				} else if bunker.Captured {
+					// If no enemy vehicle is in range, engage enemy bunker turrets within weapon range
+					if enemyTurPos, ok := self.findEnemyBunkerTurretTarget(bunker, turret, false); ok {
+						self.fireBunkerMortar(bunker, turret, enemyTurPos)
+						turret.CooldownRemain = turret.CooldownTicks
+					}
 				}
 
 			case TurretAutocannon:
@@ -578,6 +653,9 @@ func (self *Ground) updateBunkers() {
 				bestDist := math.Inf(1)
 				for i := range targets {
 					t := &targets[i]
+					if bunker.IsAlliedWith(t.cata) {
+						continue
+					}
 					d := math.Hypot(t.pos.X-turret.Pos.X, t.pos.Y-turret.Pos.Y)
 					if d < turret.RangeMin || d > turret.RangeMax || d >= bestDist {
 						continue
@@ -599,6 +677,13 @@ func (self *Ground) updateBunkers() {
 					self.fireAutocannonRound(bunker, turret, aimPt)
 					turret.BurstRemain = 2 // 3 rounds total per burst
 					turret.CooldownRemain = 4
+				} else if bunker.Captured {
+					if enemyTurPos, ok := self.findEnemyBunkerTurretTarget(bunker, turret, true); ok {
+						turret.BurstTarget = enemyTurPos
+						self.fireAutocannonRound(bunker, turret, enemyTurPos)
+						turret.BurstRemain = 2
+						turret.CooldownRemain = 4
+					}
 				}
 
 			case TurretInterceptor:
@@ -611,6 +696,9 @@ func (self *Ground) updateBunkers() {
 				bestDist := math.Inf(1)
 				for i := range targets {
 					t := &targets[i]
+					if bunker.IsAlliedWith(t.cata) {
+						continue
+					}
 					d := math.Hypot(t.pos.X-turret.Pos.X, t.pos.Y-turret.Pos.Y)
 					if d < turret.RangeMin || d > turret.RangeMax || d >= bestDist {
 						continue
@@ -629,6 +717,43 @@ func (self *Ground) updateBunkers() {
 			}
 		}
 	}
+}
+
+// findEnemyBunkerTurretTarget searches for an alive turret on an opposing bunker within weapon range
+// (used by captured bunkers when no enemy vehicles are in range).
+func (self *Ground) findEnemyBunkerTurretTarget(srcBunker *Bunker, srcTurret *BunkerTurret, requireLOS bool) (ui.Vector, bool) {
+	if srcBunker == nil || !srcBunker.Captured || srcTurret == nil {
+		return ui.Vector{}, false
+	}
+	srcKey := srcBunker.FactionKey()
+	var bestPos ui.Vector
+	bestDist := math.Inf(1)
+	found := false
+
+	for _, other := range self.bunkers {
+		if other == nil || other == srcBunker || other.Destroyed {
+			continue
+		}
+		if other.Captured && other.FactionKey() == srcKey {
+			continue
+		}
+		for _, ot := range other.Turrets {
+			if ot == nil || !ot.Alive {
+				continue
+			}
+			d := math.Hypot(ot.Pos.X-srcTurret.Pos.X, ot.Pos.Y-srcTurret.Pos.Y)
+			if d < srcTurret.RangeMin || d > srcTurret.RangeMax || d >= bestDist {
+				continue
+			}
+			if requireLOS && self.segmentBlockedByBunker(srcTurret.Pos, ot.Pos) {
+				continue
+			}
+			bestDist = d
+			bestPos = ot.Pos
+			found = true
+		}
+	}
+	return bestPos, found
 }
 
 func (self *Ground) fireBunkerMortar(bunker *Bunker, turret *BunkerTurret, target ui.Vector) {
@@ -755,6 +880,15 @@ func (self *Ground) tryFireInterceptor(bunker *Bunker, turret *BunkerTurret) boo
 		if b == nil || b.destroyed || !b.in_flight || b.bunkerOwnerID == bunker.ID || b.isInterceptor {
 			continue
 		}
+		// Do not shoot down shells fired by our own owner or allied vehicles
+		if b.owner != nil && bunker.IsAlliedWith(b.owner) {
+			continue
+		}
+		if b.bunkerOwnerID > 0 {
+			if srcB := self.BunkerByID(b.bunkerOwnerID); srcB != nil && srcB.Captured && bunker.Captured && srcB.FactionKey() == bunker.FactionKey() {
+				continue
+			}
+		}
 		// Only intercept shells that are approaching this bunker
 		distNow := math.Hypot(b.pos.X-bunker.Center.X, b.pos.Y-bunker.Center.Y)
 		if distNow > turret.RangeMax || distNow < turret.RangeMin {
@@ -850,11 +984,13 @@ func (self *Ground) fireBunkerLaser(bunker *Bunker, turret *BunkerTurret, target
 	target.mu.Unlock()
 
 	self.bunkerLaserBeams = append(self.bunkerLaserBeams, &BunkerLaserBeam{
-		BunkerID: bunker.ID,
-		TurretID: turret.ID,
-		From:     turret.Pos,
-		To:       aimPt,
-		TTL:      4,
+		BunkerID:      bunker.ID,
+		TurretID:      turret.ID,
+		OwnerPlayerID: bunker.OwnerPlayerID,
+		Captured:      bunker.Captured,
+		From:          turret.Pos,
+		To:            aimPt,
+		TTL:           4,
 	})
 
 	self.recordEvent(FrameEvent{

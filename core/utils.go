@@ -440,6 +440,88 @@ func (self *Ground) EnqueueSpawn(ctx context.Context, bot ui.AI, controller, pla
 	}
 }
 
+// EnqueueAlliedSpawn queues an allied AI catapult to be deployed from a captured bunker.
+func (self *Ground) EnqueueAlliedSpawn(ctx context.Context, bot ui.AI, ownerName, ownerPlayerID string, bunkerID int) (*Catapult, error) {
+	if bot == nil {
+		return nil, fmt.Errorf("bot is nil")
+	}
+	bunker := self.BunkerByID(bunkerID)
+	if bunker == nil || bunker.Destroyed || !bunker.Captured {
+		return nil, fmt.Errorf("bunker %d is not captured", bunkerID)
+	}
+	pos, facing := self.ChooseBunkerDeployPos(bunker)
+	bunker.DeployCooldownRemain = BunkerDeployCooldownTicks
+
+	resCh := make(chan *Catapult, 1)
+	posCopy := pos
+	facingCopy := facing
+
+	self.spawnMu.Lock()
+	select {
+	case <-self.doneCh:
+		self.spawnMu.Unlock()
+		return nil, fmt.Errorf("match already stopped")
+	default:
+	}
+	self.pendingSpawns = append(self.pendingSpawns, spawnRequest{
+		bot:           bot,
+		controller:    "ai",
+		ownerName:     ownerName,
+		ownerPlayerID: ownerPlayerID,
+		fromBunkerID:  bunkerID,
+		pos:           &posCopy,
+		facing:        &facingCopy,
+		resultCh:      resCh,
+	})
+	self.spawnMu.Unlock()
+
+	select {
+	case cata, ok := <-resCh:
+		if !ok || cata == nil {
+			return nil, fmt.Errorf("match stopped before spawn completed")
+		}
+		self.recordEvent(FrameEvent{
+			Type:      "bunker_deploy",
+			Actor:     ownerName,
+			Target:    bot.GetName(),
+			Pos:       toVec3(posCopy),
+			Direction: facingCopy,
+			Detail:    bunker.Name,
+		})
+		return cata, nil
+	case <-self.doneCh:
+		return nil, fmt.Errorf("match stopped")
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// PlayerPosition returns the current position and alive status of a human player's catapult.
+func (self *Ground) PlayerPosition(playerID string) (ui.Vector, string, bool) {
+	if playerID == "" {
+		return ui.Vector{}, "", false
+	}
+	self.cataMu.RLock()
+	catas := make([]*Catapult, len(self.catapults))
+	copy(catas, self.catapults)
+	self.cataMu.RUnlock()
+
+	for _, c := range catas {
+		if c == nil {
+			continue
+		}
+		c.mu.RLock()
+		match := c.playerID == playerID && c.alive && c.life > 0
+		pos := c.pos
+		name := c.name
+		c.mu.RUnlock()
+		if match {
+			return pos, name, true
+		}
+	}
+	return ui.Vector{}, "", false
+}
+
 // EnqueueRetirePlayer queues an active human-controlled catapult to be retired on the simulation goroutine.
 func (self *Ground) EnqueueRetirePlayer(playerID string) bool {
 	if playerID == "" {
@@ -538,7 +620,7 @@ func (self *Ground) ProcessPendingSpawns() {
 	}
 
 	for _, req := range reqs {
-		cata := self.spawnDynamicCatapult(req.bot, req.controller, req.playerID, req.pos)
+		cata := self.spawnDynamicCatapult(req)
 		if req.resultCh != nil {
 			req.resultCh <- cata
 		}
@@ -586,24 +668,31 @@ func (self *Ground) chooseSafeSpawnPos() ui.Vector {
 	return bestPos
 }
 
-func (self *Ground) spawnDynamicCatapult(bot ui.AI, controller, playerID string, pos *ui.Vector) *Catapult {
+func (self *Ground) spawnDynamicCatapult(req spawnRequest) *Catapult {
+	bot := req.bot
 	bot.Init()
 	var spawnPos ui.Vector
-	if pos != nil {
-		x := clampFloat(pos.X, -self.halfSize*0.9, self.halfSize*0.9)
-		y := clampFloat(pos.Y, -self.halfSize*0.9, self.halfSize*0.9)
+	if req.pos != nil {
+		x := clampFloat(req.pos.X, -self.halfSize*0.9, self.halfSize*0.9)
+		y := clampFloat(req.pos.Y, -self.halfSize*0.9, self.halfSize*0.9)
 		spawnPos = ui.Vector{X: x, Y: y, Z: self.HeightAt(x, y)}
 	} else {
 		spawnPos = self.chooseSafeSpawnPos()
 	}
 
 	facing := normalizeAngle(math.Atan2(-spawnPos.Y, -spawnPos.X) * 180.0 / math.Pi)
+	if req.facing != nil {
+		facing = normalizeAngle(*req.facing)
+	}
 	profile := DefaultVehicleCollisionProfile()
 	cata := &Catapult{
 		ground:           self,
 		name:             bot.GetName(),
-		controller:       controller,
-		playerID:         playerID,
+		controller:       req.controller,
+		playerID:         req.playerID,
+		ownerName:        req.ownerName,
+		ownerPlayerID:    req.ownerPlayerID,
+		fromBunkerID:     req.fromBunkerID,
 		pos:              spawnPos,
 		prevPos:          spawnPos,
 		direction:        facing,
@@ -641,8 +730,8 @@ func (self *Ground) spawnDynamicCatapult(bot ui.AI, controller, playerID string,
 	self.catapults = append(self.catapults, cata)
 	total := len(self.catapults)
 	self.cataMu.Unlock()
-	glog.Infof("dynamic catapult(%s, controller=%s, player_id=%s) spawned at (%.1f, %.1f), total=%d",
-		cata.name, controller, playerID, spawnPos.X, spawnPos.Y, total)
+	glog.Infof("dynamic catapult(%s, controller=%s, player_id=%s, owner=%s) spawned at (%.1f, %.1f), total=%d",
+		cata.name, req.controller, req.playerID, req.ownerName, spawnPos.X, spawnPos.Y, total)
 	return cata
 }
 
@@ -734,6 +823,10 @@ func (self *Ground) scan(scanner *Catapult, origin ui.Vector, direction float64,
 		if cata == nil || cata == scanner || !cata.IsAlive() {
 			continue
 		}
+		// Never report allied vehicles as hostile targets to AI scanners
+		if scanner != nil && sameFaction(scanner, cata) {
+			continue
+		}
 		cata.mu.RLock()
 		pos := cata.pos
 		cata.mu.RUnlock()
@@ -765,6 +858,10 @@ func (self *Ground) scan(scanner *Catapult, origin ui.Vector, direction float64,
 	foundBunkers := make([]*ui.BunkerTarget, 0)
 	for _, b := range self.bunkers {
 		if b == nil || b.Destroyed {
+			continue
+		}
+		// Never report a bunker owned by the scanner's own faction as a hostile target
+		if scanner != nil && b.IsAlliedWith(scanner) {
 			continue
 		}
 		for _, seg := range b.Segments {
@@ -814,35 +911,70 @@ func (self *Ground) AliveCatapults() []*Catapult {
 	return alive
 }
 
-func (self *Ground) ActiveBunkers() int {
+// ActiveHostileBunkers returns the number of active bunkers that are not owned by factionKey.
+// If factionKey is empty, counts all non-destroyed bunkers.
+func (self *Ground) ActiveHostileBunkers(factionKey string) int {
 	count := 0
 	for _, b := range self.bunkers {
-		if b != nil && !b.Destroyed {
-			count++
+		if b == nil || b.Destroyed {
+			continue
 		}
+		if factionKey != "" && b.Captured && b.FactionKey() == factionKey {
+			continue
+		}
+		count++
 	}
 	return count
 }
 
+func (self *Ground) ActiveBunkers() int {
+	return self.ActiveHostileBunkers("")
+}
+
+// WinnerName returns the winning player/commander name when the match is over, or "" for a draw.
+func (self *Ground) WinnerName() string {
+	alive := self.AliveCatapults()
+	if len(alive) == 0 {
+		return ""
+	}
+	firstKey := alive[0].FactionKey()
+	winnerName, _ := alive[0].OwnerIdentity()
+	for _, c := range alive[1:] {
+		if c.FactionKey() != firstKey {
+			return ""
+		}
+	}
+	return winnerName
+}
+
 func (self *Ground) IsGameOver() bool {
-	alive := len(self.AliveCatapults())
-	if alive == 0 {
+	alive := self.AliveCatapults()
+	if len(alive) == 0 {
 		return true
 	}
-	if self.ActiveBunkers() > 0 {
+	firstKey := alive[0].FactionKey()
+	for _, c := range alive[1:] {
+		if c.FactionKey() != firstKey {
+			// Multiple opposing factions are still alive
+			return false
+		}
+	}
+	// Only one faction survives: match continues if any bunker is still hostile to this faction
+	if self.ActiveHostileBunkers(firstKey) > 0 {
 		return false
 	}
 	if len(self.catapults) <= 1 {
 		return len(self.bunkers) > 0
 	}
-	return alive <= 1
+	return true
 }
 
 func (self *Ground) Summary() string {
 	var b strings.Builder
 	alive := self.AliveCatapults()
-	if len(alive) == 1 {
-		fmt.Fprintf(&b, "Winner: %s (tick=%d)\n", alive[0].name, self.tick)
+	winner := self.WinnerName()
+	if winner != "" {
+		fmt.Fprintf(&b, "Winner: %s (tick=%d)\n", winner, self.tick)
 	} else if len(alive) == 0 {
 		fmt.Fprintf(&b, "Draw: all catapults destroyed (tick=%d)\n", self.tick)
 	} else {

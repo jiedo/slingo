@@ -78,14 +78,50 @@ type BunkerTurret struct {
 // breachable blast gates, interior cover, an overhead core canopy, a central reactor core,
 // and multiple automated weapon systems.
 type Bunker struct {
-	ID          int
-	Name        string
-	Center      ui.Vector // X, Y, BaseZ
-	HalfSize    float64
-	Destroyed   bool
-	DestroyedBy string
-	Segments    []*BunkerSegment
-	Turrets     []*BunkerTurret
+	ID                   int
+	Name                 string
+	Center               ui.Vector // X, Y, BaseZ
+	HalfSize             float64
+	Destroyed            bool
+	DestroyedBy          string
+	Captured             bool
+	OwnerName            string
+	OwnerPlayerID        string
+	CaptureCount         int
+	DeployCooldownRemain int
+	Segments             []*BunkerSegment
+	Turrets              []*BunkerTurret
+}
+
+// FactionKey returns the owning faction key for a captured bunker, or "" if hostile/neutral.
+func (b *Bunker) FactionKey() string {
+	if b == nil || !b.Captured {
+		return ""
+	}
+	if b.OwnerPlayerID != "" {
+		return "player:" + b.OwnerPlayerID
+	}
+	if b.OwnerName != "" {
+		return "bot:" + b.OwnerName
+	}
+	return ""
+}
+
+// IsAlliedWith reports whether the given catapult belongs to the same faction as this captured bunker.
+func (b *Bunker) IsAlliedWith(c *Catapult) bool {
+	if b == nil || !b.Captured || c == nil {
+		return false
+	}
+	bk := b.FactionKey()
+	return bk != "" && bk == c.FactionKey()
+}
+
+// IsAlliedWithPlayer reports whether this captured bunker is owned by the specified human playerID.
+func (b *Bunker) IsAlliedWithPlayer(playerID string) bool {
+	if b == nil || !b.Captured || playerID == "" {
+		return false
+	}
+	return b.OwnerPlayerID == playerID
 }
 
 // MortarWarning marks the predicted impact zone of an in-flight bunker mortar shell.
@@ -100,11 +136,13 @@ type MortarWarning struct {
 
 // BunkerLaserBeam represents a short-lived visual laser shot from an inner defense laser turret.
 type BunkerLaserBeam struct {
-	BunkerID int
-	TurretID string
-	From     ui.Vector
-	To       ui.Vector
-	TTL      int
+	BunkerID      int
+	TurretID      string
+	OwnerPlayerID string
+	Captured      bool
+	From          ui.Vector
+	To            ui.Vector
+	TTL           int
 }
 
 // ConfigureBunkers generates 0, 1, or 2 fortified bunkers on the arena, levels their terrain pads,
@@ -337,4 +375,140 @@ func (b *Bunker) CoreSegment() *BunkerSegment {
 		}
 	}
 	return nil
+}
+
+// BunkerByID finds a bunker by its numeric ID.
+func (self *Ground) BunkerByID(id int) *Bunker {
+	if id <= 0 {
+		return nil
+	}
+	for _, b := range self.bunkers {
+		if b != nil && b.ID == id {
+			return b
+		}
+	}
+	return nil
+}
+
+// CountAliveAlliesForBunker returns the number of currently alive allied catapults deployed from bunkerID.
+func (self *Ground) CountAliveAlliesForBunker(bunkerID int) int {
+	if bunkerID <= 0 {
+		return 0
+	}
+	self.cataMu.RLock()
+	catas := make([]*Catapult, len(self.catapults))
+	copy(catas, self.catapults)
+	self.cataMu.RUnlock()
+
+	count := 0
+	for _, c := range catas {
+		if c == nil || !c.IsAlive() {
+			continue
+		}
+		c.mu.RLock()
+		match := c.fromBunkerID == bunkerID
+		c.mu.RUnlock()
+		if match {
+			count++
+		}
+	}
+	return count
+}
+
+// ChooseBunkerDeployPos picks a clear vehicle launch point at a breached gate/wall exit of the bunker
+// (or just outside the East gate if all perimeter walls are somehow intact) and an outward facing angle.
+func (self *Ground) ChooseBunkerDeployPos(b *Bunker) (ui.Vector, float64) {
+	if b == nil {
+		return self.chooseSafeSpawnPos(), 0
+	}
+
+	type candidate struct {
+		pos    ui.Vector
+		facing float64
+	}
+	var cands []candidate
+
+	// 1. Prefer breached blast gates (drive straight out through the breached gate!)
+	for _, seg := range b.Segments {
+		if seg == nil || seg.Kind != BunkerSegGate || !seg.Destroyed {
+			continue
+		}
+		c := seg.Center()
+		if c.X >= b.Center.X {
+			// East gate -> face East (0 deg)
+			cands = append(cands,
+				candidate{pos: ui.Vector{X: seg.MaxX + 2.5, Y: c.Y}, facing: 0},
+				candidate{pos: ui.Vector{X: seg.MaxX + 2.5, Y: c.Y + 4.5}, facing: 0},
+				candidate{pos: ui.Vector{X: seg.MaxX + 2.5, Y: c.Y - 4.5}, facing: 0},
+			)
+		} else {
+			// West gate -> face West (180 deg)
+			cands = append(cands,
+				candidate{pos: ui.Vector{X: seg.MinX - 2.5, Y: c.Y}, facing: 180},
+				candidate{pos: ui.Vector{X: seg.MinX - 2.5, Y: c.Y + 4.5}, facing: 180},
+				candidate{pos: ui.Vector{X: seg.MinX - 2.5, Y: c.Y - 4.5}, facing: 180},
+			)
+		}
+	}
+
+	// 2. Also consider any breached outer wall segment
+	for _, seg := range b.Segments {
+		if seg == nil || seg.Kind != BunkerSegWall || !seg.Destroyed {
+			continue
+		}
+		c := seg.Center()
+		dx := c.X - b.Center.X
+		dy := c.Y - b.Center.Y
+		d := math.Hypot(dx, dy)
+		if d < 1e-3 {
+			continue
+		}
+		facing := normalizeAngle(math.Atan2(dy, dx) * 180.0 / math.Pi)
+		cands = append(cands, candidate{
+			pos:    ui.Vector{X: c.X + (dx/d)*4.5, Y: c.Y + (dy/d)*4.5},
+			facing: facing,
+		})
+	}
+
+	// 3. Fallback: perimeter launch apron outside East/West gates
+	cands = append(cands,
+		candidate{pos: ui.Vector{X: b.Center.X + b.HalfSize + 5.0, Y: b.Center.Y}, facing: 0},
+		candidate{pos: ui.Vector{X: b.Center.X - b.HalfSize - 5.0, Y: b.Center.Y}, facing: 180},
+		candidate{pos: ui.Vector{X: b.Center.X, Y: b.Center.Y + b.HalfSize + 5.0}, facing: 90},
+		candidate{pos: ui.Vector{X: b.Center.X, Y: b.Center.Y - b.HalfSize - 5.0}, facing: 270},
+	)
+
+	// Pick the first candidate that doesn't overlap an alive vehicle
+	self.cataMu.RLock()
+	catas := make([]*Catapult, len(self.catapults))
+	copy(catas, self.catapults)
+	self.cataMu.RUnlock()
+
+	best := cands[0]
+	bestMinDist := -1.0
+	for _, cand := range cands {
+		px := clampFloat(cand.pos.X, -self.halfSize+6, self.halfSize-6)
+		py := clampFloat(cand.pos.Y, -self.halfSize+6, self.halfSize-6)
+		minD := 1e9
+		for _, c := range catas {
+			if c == nil || !c.IsAlive() {
+				continue
+			}
+			c.mu.RLock()
+			d := math.Hypot(px-c.pos.X, py-c.pos.Y)
+			c.mu.RUnlock()
+			if d < minD {
+				minD = d
+			}
+		}
+		if minD >= CatapultRadius*2.4 {
+			return ui.Vector{X: px, Y: py, Z: self.HeightAt(px, py)}, cand.facing
+		}
+		if minD > bestMinDist {
+			bestMinDist = minD
+			best = candidate{pos: ui.Vector{X: px, Y: py}, facing: cand.facing}
+		}
+	}
+	best.pos.Z = self.HeightAt(best.pos.X, best.pos.Y)
+	return best.pos, best.facing
 }

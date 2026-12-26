@@ -1939,7 +1939,8 @@ function clearBunkerVisuals() {
 }
 
 function updateBunkers3D(frame, dt = 0.016) {
-  if (bunkerSystem) bunkerSystem.updateBunkers3D(frame, dt);
+  const myPid = playerCtrl ? playerCtrl.playerId : '';
+  if (bunkerSystem) bunkerSystem.updateBunkers3D(frame, dt, myPid);
 }
 
 const trailGroup = new THREE.Group();
@@ -4144,6 +4145,16 @@ const fxSystem = (() => {
       spawnParticles(x, y + 1.5, z, 48, 28, 0x38bdf8, 1.0, 1.5, 18);
       spawnParticles(x, y + 1.0, z, 36, 24, 0xf97316, 0.9, 1.4, 22);
       camCtrl.addShake(0.85 * Math.max(0.25, proxShake));
+    } else if (ev.type === 'bunker_captured') {
+      if (bunkerSystem) bunkerSystem.onBunkerEvent(ev);
+      spawnRing(x, y + 0.5, z, 30.0, 0x22c55e, 1.2);
+      spawnRing(x, y + 1.5, z, 20.0, 0x38bdf8, 0.95);
+      spawnParticles(x, y + 1.5, z, 42, 26, 0x22c55e, 0.95, 1.45, 14);
+      spawnParticles(x, y + 1.0, z, 26, 20, 0x86efac, 0.85, 1.2, 10);
+      camCtrl.addShake(0.65 * Math.max(0.2, proxShake));
+    } else if (ev.type === 'bunker_deploy') {
+      spawnRing(x, y + 0.3, z, 11.0, 0x22c55e, 0.75);
+      spawnParticles(x, y + 0.6, z, 22, 16, 0x4ade80, 0.7, 1.0, 10);
     } else if (ev.type === 'bunker_mortar_impact') {
       if (bunkerSystem) bunkerSystem.onBunkerEvent(ev);
       spawnRing(x, y, z, 10.5, 0xef4444, 0.65);
@@ -4500,16 +4511,18 @@ function renderCombatRadar(frame, mine) {
   }
 
   // Fortified bunkers on combat radar
+  const myPidRadar = playerCtrl ? playerCtrl.playerId : '';
   for (const bk of (frame && frame.bunkers) || []) {
+    const isMyBunker = !!(bk.captured && myPidRadar && bk.owner_player_id === myPidRadar);
     for (const seg of bk.segments || []) {
       if (seg.destroyed || seg.kind === 'roof') continue;
       const p1 = toR(seg.min_x, seg.max_y);
       const p2 = toR(seg.max_x, seg.min_y);
       const w = Math.max(1.5, p2.x - p1.x);
       const h = Math.max(1.5, p2.y - p1.y);
-      if (seg.kind === 'core') ctx.fillStyle = '#38bdf8';
-      else if (seg.kind === 'gate') ctx.fillStyle = '#f59e0b';
-      else ctx.fillStyle = 'rgba(148, 163, 184, 0.85)';
+      if (seg.kind === 'core') ctx.fillStyle = isMyBunker ? '#22c55e' : (bk.captured ? '#a855f7' : '#38bdf8');
+      else if (seg.kind === 'gate') ctx.fillStyle = isMyBunker ? '#4ade80' : '#f59e0b';
+      else ctx.fillStyle = isMyBunker ? 'rgba(34, 197, 94, 0.78)' : 'rgba(148, 163, 184, 0.85)';
       ctx.fillRect(p1.x, p1.y, w, h);
     }
   }
@@ -4593,12 +4606,19 @@ function renderCombatRadar(frame, mine) {
       ctx.stroke();
       ctx.restore();
     } else if (c.alive) {
-      const color = BOT_HEX[getBotIdx(c.name) % BOT_HEX.length];
+      const isAlly = !!(myPidRadar && c.owner_player_id === myPidRadar);
+      const color = isAlly ? '#22c55e' : BOT_HEX[getBotIdx(c.name) % BOT_HEX.length];
       ctx.fillStyle = color;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 3.6, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, isAlly ? 4.0 : 3.6, 0, Math.PI * 2);
       ctx.fill();
-      if (c.name === lockedName) {
+      if (isAlly) {
+        ctx.strokeStyle = '#bbf7d0';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 5.8, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (c.name === lockedName) {
         ctx.strokeStyle = '#22c55e';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
@@ -4701,8 +4721,10 @@ function renderCombatOverlay(frame, mine) {
   const lockedInRange = !!(lockedSol && lockedSol.inRange);
   const margin = 34;
 
+  const myPidOverlay = playerCtrl ? playerCtrl.playerId : '';
   for (const c of frame.catapults || []) {
     if (!c.alive || c.name === mine.name) continue;
+    if (myPidOverlay && c.owner_player_id === myPidOverlay) continue;
     const cObj = catapultMeshes.get(c.name);
     const myObj = catapultMeshes.get(mine.name);
     const cx = cObj ? cObj.root.position.x : c.pos.x;

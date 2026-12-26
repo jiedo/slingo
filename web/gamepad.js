@@ -138,12 +138,13 @@
    * Collects key destructible bunker targets (core, alive defense turrets, intact blast gates)
    * with their exact 3D hitbox centers for auto-aim locking and gunner scope rendering.
    */
-  function collectBunkerKeyTargets(frame) {
+  function collectBunkerKeyTargets(frame, myPlayerId = '') {
     if (!frame || !Array.isArray(frame.bunkers) || frame.bunkers.length === 0) return [];
     const multiBunker = frame.bunkers.length > 1;
     const out = [];
     for (const b of frame.bunkers) {
       if (!b || b.destroyed) continue;
+      if (b.captured && myPlayerId && b.owner_player_id === myPlayerId) continue;
       const prefix = multiBunker ? `${(b.name || '地堡').replace(/^Citadel-/i, '')}·` : '';
 
       if (Array.isArray(b.segments)) {
@@ -451,6 +452,10 @@
       this._aabMeta = null;
       this._aabHpFill = null;
       this._lastLockBannerKey = '';
+      this.nearbyOwnedBunker = null;
+      this._deployingAlly = false;
+      this._bunkerConsoleEl = null;
+      this._lastBunkerConsoleKey = '';
 
       this._initClientSession();
       this._bindEvents();
@@ -634,6 +639,8 @@
             this.toggleScope();
           } else if (code === 'KeyL') {
             this.toggleTurretLock();
+          } else if (code === 'KeyB' && this.nearbyOwnedBunker) {
+            this.deployBunkerAlly();
           }
         }
       });
@@ -945,9 +952,11 @@
       this._rtHistory = [];
       this.manualRangeOverrideUntil = 0;
       this.lockedSolution = null;
+      this.nearbyOwnedBunker = null;
       this.onPlayerChange(null);
       this._renderHUD(true);
       this._renderLockBanner();
+      this._renderBunkerConsole(true);
       try {
         await fetch('/api/player/remove', {
           method: 'POST',
@@ -986,12 +995,14 @@
       this.rightForce = 0;
       this.terrain = null;
       this.lockedSolution = null;
+      this.nearbyOwnedBunker = null;
       this.playerId = '';
       this.playerName = '';
       this.alive = false;
       this.onPlayerChange(null);
       this._renderHUD(true);
       this._renderLockBanner();
+      this._renderBunkerConsole(true);
       if (this._clientIdReady) {
         this.syncMyPlayer();
       }
@@ -1043,6 +1054,7 @@
       }
 
       this._updateAutoLock(frame, mine);
+      this._updateNearbyOwnedBunker(frame, mine);
 
       if (frame.tick !== this.lastProcessedTick) {
         this.lastProcessedTick = frame.tick;
@@ -1050,6 +1062,61 @@
       }
       this._renderHUD(false);
       this._renderGunnerScope(frame, mine, false);
+    }
+
+    _updateNearbyOwnedBunker(frame, mine) {
+      let found = null;
+      if (frame && mine && mine.alive && this.playerId && Array.isArray(frame.bunkers)) {
+        let bestDist = 24.0;
+        for (const b of frame.bunkers) {
+          if (!b || b.destroyed || !b.captured || b.owner_player_id !== this.playerId) continue;
+          const d = Math.hypot(mine.pos.x - b.center.x, mine.pos.y - b.center.y);
+          if (d <= bestDist) {
+            bestDist = d;
+            found = b;
+          }
+        }
+      }
+      this.nearbyOwnedBunker = found;
+      this._renderBunkerConsole();
+    }
+
+    async deployBunkerAlly() {
+      if (!this.playerId || !this.alive || !this.nearbyOwnedBunker || this._deployingAlly) return;
+      const b = this.nearbyOwnedBunker;
+      if ((b.deploy_cooldown_ticks || 0) > 0) {
+        const sec = ((b.deploy_cooldown_ticks || 0) * 0.1).toFixed(1);
+        this.flashStatus(`地堡正在修补战车，还需 ${sec} 秒`, 1800);
+        return;
+      }
+      if ((b.alive_allies || 0) >= (b.max_allies || 4)) {
+        this.flashStatus(`该地堡友军战车已达上限 (${b.alive_allies}/${b.max_allies || 4})`, 2200);
+        return;
+      }
+      this._deployingAlly = true;
+      this._renderBunkerConsole(true);
+      try {
+        const resp = await fetch('/api/bunker/deploy', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            player_id: this.playerId,
+            bunker_id: b.id,
+          }),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          this.flashStatus(data.error || '释放战车失败', 2400);
+          return;
+        }
+        this._rumble(120, 0.35, 0.5);
+        this.flashStatus(`🚀 地堡已释放友军战车: ${data.name} (${data.alive_allies}/${data.max_allies})！`, 3000);
+      } catch (err) {
+        this.flashStatus('释放战车失败: ' + err.message, 2400);
+      } finally {
+        this._deployingAlly = false;
+        this._renderBunkerConsole(true);
+      }
     }
 
     _updateAutoLock(frame, mine, force = false) {
@@ -1098,12 +1165,13 @@
 
       if (Array.isArray(frame.catapults)) {
         for (const c of frame.catapults) {
-          if (!c || !c.alive || c.name === mine.name || (this.playerId && c.player_id === this.playerId)) continue;
+          if (!c || !c.alive || c.name === mine.name) continue;
+          if (this.playerId && (c.player_id === this.playerId || c.owner_player_id === this.playerId)) continue;
           considerCandidate(c);
         }
       }
 
-      const bunkerTargets = collectBunkerKeyTargets(frame);
+      const bunkerTargets = collectBunkerKeyTargets(frame, this.playerId);
       for (const bt of bunkerTargets) {
         considerCandidate(bt);
       }
@@ -1164,6 +1232,9 @@
           this._rumble(210, 0.75, 0.9);
         } else if (ev.type === 'destroy' && ev.target === this.playerName) {
           this._rumble(420, 1.0, 1.0);
+        } else if (ev.type === 'bunker_captured' && ev.actor === this.playerName) {
+          this._rumble(260, 0.5, 0.85);
+          this.flashStatus(`🏰 已攻占 ${ev.target}！核心与炮塔全部恢复，靠近核心按 A 释放友军战车！`, 4800);
         }
       }
     }
@@ -1280,10 +1351,14 @@
             this.enqueueAction({ name: 'reload', material: this.preferredAmmo });
             this.flashStatus(`装填 ${this.preferredAmmo === 'plumbum' ? '铅弹' : '石弹'}`);
           }
-          // A (0): pick up ammo
+          // A (0): deploy allied tank when near captured bunker core, otherwise pick up ammo
           if (justPressed(0)) {
-            this.enqueueAction({ name: 'pick_up', number: 2 });
-            this.flashStatus('拾取附近弹药');
+            if (this.nearbyOwnedBunker) {
+              this.deployBunkerAlly();
+            } else {
+              this.enqueueAction({ name: 'pick_up', number: 2 });
+              this.flashStatus('拾取附近弹药');
+            }
           }
           // B (1): throw away ammo
           if (justPressed(1)) {
@@ -1591,6 +1666,49 @@
           :fullscreen .aab-meta, :-webkit-full-screen .aab-meta, .pseudo-fullscreen .aab-meta {
             font-size: clamp(18px, 1.8vw, 26px);
           }
+          .bunker-deploy-console {
+            position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%);
+            z-index: 28; pointer-events: auto; user-select: none;
+            display: none; flex-direction: column; align-items: center; gap: 8px;
+            background: rgba(5, 36, 22, 0.94);
+            border: 2px solid #22c55e;
+            border-radius: 14px;
+            padding: 12px 22px;
+            min-width: 310px;
+            box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65), 0 0 26px rgba(34, 197, 94, 0.35);
+            backdrop-filter: blur(8px);
+            color: #ecfdf5;
+          }
+          .bunker-deploy-console.visible { display: flex; }
+          .bdc-title {
+            font-size: 16px; font-weight: 800; color: #86efac; letter-spacing: 0.4px;
+            display: flex; align-items: center; gap: 8px;
+          }
+          .bdc-sub {
+            font-size: 13px; color: #a7f3d0;
+          }
+          .bdc-btn {
+            background: linear-gradient(135deg, #16a34a, #059669);
+            border: 1.5px solid #4ade80;
+            color: #ffffff;
+            font-size: 15px; font-weight: 800;
+            padding: 8px 20px; border-radius: 9px;
+            cursor: pointer;
+            display: inline-flex; align-items: center; gap: 8px;
+            box-shadow: 0 4px 14px rgba(16, 185, 129, 0.4);
+            transition: transform 0.1s ease, filter 0.15s ease;
+          }
+          .bdc-btn:hover:not(:disabled) { filter: brightness(1.12); transform: translateY(-1px); }
+          .bdc-btn:disabled {
+            background: #1e293b; border-color: #475569; color: #94a3b8;
+            box-shadow: none; cursor: not-allowed;
+          }
+          .bdc-key {
+            display: inline-flex; align-items: center; justify-content: center;
+            min-width: 24px; height: 24px; padding: 0 6px;
+            border-radius: 999px; background: #fef08a; color: #052e16;
+            font-size: 13px; font-weight: 900;
+          }
         `;
         document.head.appendChild(style);
       }
@@ -1720,10 +1838,24 @@
         <div class="aab-hp-track"><div class="aab-hp-fill"></div></div>
       `;
 
+      const bunkerConsole = document.createElement('div');
+      bunkerConsole.className = 'bunker-deploy-console';
+      bunkerConsole.innerHTML = `
+        <div class="bdc-title"></div>
+        <div class="bdc-sub"></div>
+        <button class="bdc-btn" type="button"><span class="bdc-key">A</span><span class="bdc-btn-text">释放友军战车</span></button>
+      `;
+      bunkerConsole.addEventListener('pointerdown', (e) => e.stopPropagation());
+      bunkerConsole.querySelector('.bdc-btn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.deployBunkerAlly();
+      });
+
       dock.appendChild(scope);
       dock.appendChild(hud);
       parentEl.appendChild(dock);
       parentEl.appendChild(lockBanner);
+      parentEl.appendChild(bunkerConsole);
 
       this._dockRoot = dock;
       this._scopeRoot = scope;
@@ -1735,8 +1867,52 @@
       this._aabName = lockBanner.querySelector('.aab-name');
       this._aabMeta = lockBanner.querySelector('.aab-meta');
       this._aabHpFill = lockBanner.querySelector('.aab-hp-fill');
+      this._bunkerConsoleEl = bunkerConsole;
+      this._bdcTitle = bunkerConsole.querySelector('.bdc-title');
+      this._bdcSub = bunkerConsole.querySelector('.bdc-sub');
+      this._bdcBtn = bunkerConsole.querySelector('.bdc-btn');
+      this._bdcBtnText = bunkerConsole.querySelector('.bdc-btn-text');
       this._renderHUD();
       this._renderLockBanner();
+      this._renderBunkerConsole(true);
+    }
+
+    _renderBunkerConsole(force = false) {
+      if (!this._bunkerConsoleEl) return;
+      const b = this.nearbyOwnedBunker;
+      const show = !!(b && this.playerId && this.alive);
+      if (!show) {
+        if (this._lastBunkerConsoleKey !== '' || force) {
+          this._bunkerConsoleEl.classList.remove('visible');
+          this._lastBunkerConsoleKey = '';
+        }
+        return;
+      }
+      const allies = b.alive_allies || 0;
+      const maxAllies = b.max_allies || 4;
+      const cdTicks = b.deploy_cooldown_ticks || 0;
+      const full = allies >= maxAllies;
+      const busy = this._deployingAlly || cdTicks > 0 || full;
+      const key = `${b.id}|${allies}|${maxAllies}|${cdTicks}|${this._deployingAlly ? 1 : 0}`;
+      if (!force && key === this._lastBunkerConsoleKey) return;
+      this._lastBunkerConsoleKey = key;
+
+      this._bunkerConsoleEl.classList.add('visible');
+      this._bdcTitle.textContent = `🏰 ${b.name || '地堡'} · 你的地堡操作台`;
+      if (full) {
+        this._bdcSub.textContent = `友军战车 ${allies}/${maxAllies} · 编队已满员`;
+        this._bdcBtnText.textContent = '编队已满';
+      } else if (cdTicks > 0) {
+        this._bdcSub.textContent = `友军战车 ${allies}/${maxAllies} · 地下机库修补中 (${(cdTicks * 0.1).toFixed(1)}s)`;
+        this._bdcBtnText.textContent = `修补中 ${(cdTicks * 0.1).toFixed(1)}s`;
+      } else if (this._deployingAlly) {
+        this._bdcSub.textContent = `友军战车 ${allies}/${maxAllies} · 正在出库...`;
+        this._bdcBtnText.textContent = '正在释放...';
+      } else {
+        this._bdcSub.textContent = `友军战车 ${allies}/${maxAllies} · 地下机库就绪（手柄 A / 键盘 B / 点击）`;
+        this._bdcBtnText.textContent = '释放一辆友军战车';
+      }
+      this._bdcBtn.disabled = busy;
     }
 
     _renderLockBanner() {
@@ -1925,12 +2101,13 @@
       const scopeItems = [];
       if (Array.isArray(frame.catapults)) {
         for (const c of frame.catapults) {
-          if (!c || !c.alive || c.name === mine.name || (this.playerId && c.player_id === this.playerId)) continue;
+          if (!c || !c.alive || c.name === mine.name) continue;
+          if (this.playerId && (c.player_id === this.playerId || c.owner_player_id === this.playerId)) continue;
           const pr = project3D(c.pos.x, c.pos.y, c.pos.z + 1.2);
           if (pr) scopeItems.push({ target: c, lockKey: c.name, isBunker: false, pr });
         }
       }
-      for (const bt of collectBunkerKeyTargets(frame)) {
+      for (const bt of collectBunkerKeyTargets(frame, this.playerId)) {
         const pr = project3D(bt.pos.x, bt.pos.y, bt.pos.z);
         if (pr) scopeItems.push({ target: bt, lockKey: bt.lockKey, isBunker: true, pr });
       }

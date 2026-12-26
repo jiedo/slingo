@@ -124,7 +124,7 @@ func TestBunkerRoofBlocksHighArcCoreShot(t *testing.T) {
 	}
 }
 
-func TestBunkerCoreDestructionDropsLootAndBuffsAttacker(t *testing.T) {
+func TestBunkerCoreCaptureRestoresCoreAndTurretsAndBuffsAttacker(t *testing.T) {
 	g := NewGround()
 	g.SetSeed(19)
 	g.ConfigureEnvironment("flat", false)
@@ -132,11 +132,18 @@ func TestBunkerCoreDestructionDropsLootAndBuffsAttacker(t *testing.T) {
 
 	b := g.Bunkers()[0]
 	core := b.CoreSegment()
-	core.HP = 10 // low HP so a single direct shot destroys it
+	core.HP = 10 // low HP so a single direct shot captures it
+
+	// Destroy two turrets beforehand to verify capture restores ALL turrets
+	b.Turrets[0].Alive = false
+	b.Turrets[0].HP = 0
+	b.Turrets[1].Alive = false
+	b.Turrets[1].HP = 0
 
 	attacker := g.New_catapult_at(0, 2)
 	attacker.mu.Lock()
 	attacker.name = "raider-1"
+	attacker.playerID = "human-1"
 	attacker.life = 90
 	attacker.energy = 40
 	initMaxLife := attacker.max_life
@@ -155,16 +162,22 @@ func TestBunkerCoreDestructionDropsLootAndBuffsAttacker(t *testing.T) {
 
 	g.resolveBunkerProjectileHits()
 
-	if !b.Destroyed {
-		t.Fatalf("expected bunker to be marked destroyed")
+	if b.Destroyed {
+		t.Fatalf("captured bunker should remain active (Destroyed=false)")
 	}
-	if b.DestroyedBy != "raider-1" {
-		t.Fatalf("expected DestroyedBy=raider-1, got %q", b.DestroyedBy)
+	if !b.Captured {
+		t.Fatalf("expected bunker to be marked Captured=true")
 	}
-	// All turrets should be powered down
+	if b.OwnerName != "raider-1" || b.OwnerPlayerID != "human-1" {
+		t.Fatalf("expected Owner=(raider-1, human-1), got (%q, %q)", b.OwnerName, b.OwnerPlayerID)
+	}
+	if core.Destroyed || core.HP != core.MaxHP {
+		t.Fatalf("expected core to reload to full HP (%d), got destroyed=%v hp=%d", core.MaxHP, core.Destroyed, core.HP)
+	}
+	// All turrets should be restored to full operational HP
 	for _, tur := range b.Turrets {
-		if tur.Alive {
-			t.Errorf("turret %s should be disabled after core destruction", tur.ID)
+		if !tur.Alive || tur.HP != tur.MaxHP {
+			t.Errorf("turret %s should be restored after capture: alive=%v hp=%d/%d", tur.ID, tur.Alive, tur.HP, tur.MaxHP)
 		}
 	}
 	// Loot packs spawned
@@ -190,6 +203,94 @@ func TestBunkerCoreDestructionDropsLootAndBuffsAttacker(t *testing.T) {
 	}
 	if gotEnergy <= 40 {
 		t.Errorf("expected attacker energy refill, energy=%d", gotEnergy)
+	}
+}
+
+func TestCapturedBunkerFriendlyFireAndAlliedScan(t *testing.T) {
+	g := NewGround()
+	g.SetSeed(53)
+	g.ConfigureEnvironment("flat", false)
+	g.ConfigureBunkers(1)
+
+	b := g.Bunkers()[0]
+	b.Captured = true
+	b.OwnerName = "Player-1"
+	b.OwnerPlayerID = "human-1"
+
+	// Owner standing right inside the core chamber within laser range
+	owner := g.New_catapult_at(0, 3)
+	owner.mu.Lock()
+	owner.name = "Player-1"
+	owner.playerID = "human-1"
+	owner.pos = ui.Vector{X: b.Center.X + 6.0, Y: b.Center.Y + 6.0, Z: b.Center.Z}
+	ownerLifeBefore := owner.life
+	owner.mu.Unlock()
+
+	// Allied tank deployed from this bunker
+	ally := g.New_catapult_at(1, 3)
+	ally.mu.Lock()
+	ally.name = "铁拳·突击"
+	ally.ownerName = "Player-1"
+	ally.ownerPlayerID = "human-1"
+	ally.fromBunkerID = b.ID
+	ally.pos = ui.Vector{X: b.Center.X + 8.0, Y: b.Center.Y - 6.0, Z: b.Center.Z}
+	allyLifeBefore := ally.life
+	ally.mu.Unlock()
+
+	// Enemy tank outside within autocannon/mortar range
+	enemy := g.New_catapult_at(2, 3)
+	enemy.mu.Lock()
+	enemy.name = "enemy-bot"
+	enemy.pos = ui.Vector{X: b.Center.X + 10.0, Y: b.Center.Y, Z: b.Center.Z}
+	enemyLifeBefore := enemy.life
+	enemy.mu.Unlock()
+
+	for _, tur := range b.Turrets {
+		tur.CooldownRemain = 0
+	}
+	g.updateBunkers()
+
+	owner.mu.RLock()
+	ownerLifeAfter := owner.life
+	owner.mu.RUnlock()
+	ally.mu.RLock()
+	allyLifeAfter := ally.life
+	ally.mu.RUnlock()
+	enemy.mu.RLock()
+	enemyLifeAfter := enemy.life
+	enemy.mu.RUnlock()
+
+	if ownerLifeAfter != ownerLifeBefore {
+		t.Errorf("captured bunker should NOT shoot owner: life %d -> %d", ownerLifeBefore, ownerLifeAfter)
+	}
+	if allyLifeAfter != allyLifeBefore {
+		t.Errorf("captured bunker should NOT shoot allied vehicle: life %d -> %d", allyLifeBefore, allyLifeAfter)
+	}
+	if enemyLifeAfter >= enemyLifeBefore {
+		t.Errorf("captured bunker SHOULD shoot enemy vehicle: life %d -> %d", enemyLifeBefore, enemyLifeAfter)
+	}
+
+	// Verify allied vehicle scan skips owner and own bunker, but sees enemy
+	_, foundCatas, _, _, foundBunkers := g.scan(ally, ally.pos, 0, 360, 200)
+	for _, c := range foundCatas {
+		if c == owner {
+			t.Errorf("allied vehicle scan must NOT report owner as hostile target")
+		}
+	}
+	if len(foundCatas) != 1 || foundCatas[0] != enemy {
+		t.Errorf("allied vehicle scan expected only enemy, got %d targets", len(foundCatas))
+	}
+	if len(foundBunkers) != 0 {
+		t.Errorf("allied vehicle scan must NOT report own captured bunker as hostile target, got %d", len(foundBunkers))
+	}
+
+	// Killing enemy while owner + ally + owned bunker remain -> Victory for Player-1!
+	enemy.kill()
+	if !g.IsGameOver() {
+		t.Fatalf("expected match to end in victory when only owner + allies + owned bunker remain")
+	}
+	if w := g.WinnerName(); w != "Player-1" {
+		t.Fatalf("expected WinnerName=Player-1, got %q", w)
 	}
 }
 
