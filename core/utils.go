@@ -557,7 +557,102 @@ func (self *Ground) CatapultNames() []string {
 	return names
 }
 
-// IsPlayerAlive reports whether a catapult bound to playerID exists on this ground and is alive.
+// SetRespawnEnabled toggles automatic vehicle respawn after destruction.
+func (self *Ground) SetRespawnEnabled(enabled bool) {
+	self.respawnEnabled = enabled
+}
+
+// RespawnEnabled reports whether destroyed vehicles automatically respawn.
+func (self *Ground) RespawnEnabled() bool {
+	return self.respawnEnabled
+}
+
+// processRespawns decrements respawn timers for dead non-retired vehicles and revives them at a safe location.
+func (self *Ground) processRespawns() {
+	if !self.respawnEnabled {
+		return
+	}
+	for _, cata := range self.catapults {
+		if cata == nil {
+			continue
+		}
+		cata.mu.Lock()
+		if cata.alive || cata.retired {
+			cata.mu.Unlock()
+			continue
+		}
+		if cata.respawnTicks > 1 {
+			cata.respawnTicks--
+			cata.mu.Unlock()
+			continue
+		}
+		// Revive this catapult!
+		fromBunkerID := cata.fromBunkerID
+		cata.mu.Unlock()
+
+		var spawnPos ui.Vector
+		var facing float64
+		if fromBunkerID > 0 {
+			if b := self.BunkerByID(fromBunkerID); b != nil && !b.Destroyed && b.IsAlliedWith(cata) {
+				spawnPos, facing = self.ChooseBunkerDeployPos(b)
+			} else {
+				spawnPos = self.chooseSafeSpawnPos()
+				facing = normalizeAngle(math.Atan2(-spawnPos.Y, -spawnPos.X) * 180.0 / math.Pi)
+			}
+		} else {
+			spawnPos = self.chooseSafeSpawnPos()
+			facing = normalizeAngle(math.Atan2(-spawnPos.Y, -spawnPos.X) * 180.0 / math.Pi)
+		}
+
+		// Replenish initial ammo pack
+		newBalls := make([]*Ball, 0, InitialStoneCount+InitialPlumbumCount)
+		for i := 0; i < InitialStoneCount; i++ {
+			newBalls = append(newBalls, self.NewBall(ui.Stone, spawnPos, true))
+		}
+		for i := 0; i < InitialPlumbumCount; i++ {
+			newBalls = append(newBalls, self.NewBall(ui.Plumbum, spawnPos, true))
+		}
+
+		cata.mu.Lock()
+		if cata.retired {
+			cata.mu.Unlock()
+			continue
+		}
+		cata.alive = true
+		cata.life = cata.max_life
+		cata.energy = cata.capacity_energy
+		cata.respawnTicks = 0
+		cata.respawns++
+		cata.pos = spawnPos
+		cata.prevPos = spawnPos
+		cata.direction = facing
+		cata.aim_direction = facing
+		cata.aim_elevation = 35.0
+		cata.left_wheel_force = 0
+		cata.right_wheel_force = 0
+		cata.left_speed_scalar = 0
+		cata.right_speed_scalar = 0
+		cata.left_wheel_speed = ui.Vector{}
+		cata.right_wheel_speed = ui.Vector{}
+		cata.load_slot = nil
+		cata.balls = newBalls
+		name := cata.name
+		deaths := cata.deaths
+		respawns := cata.respawns
+		cata.mu.Unlock()
+
+		glog.Infof("[tick %d] RESPAWN! %s revived at (%.1f, %.1f) (deaths=%d, respawns=%d)",
+			self.tick, name, spawnPos.X, spawnPos.Y, deaths, respawns)
+		self.recordEvent(FrameEvent{
+			Type:   "respawn",
+			Actor:  name,
+			Pos:    toVec3(spawnPos),
+			Detail: fmt.Sprintf("deaths=%d respawns=%d", deaths, respawns),
+		})
+	}
+}
+
+// IsPlayerAlive reports whether a catapult bound to playerID exists on this ground and is alive (or pending respawn).
 func (self *Ground) IsPlayerAlive(playerID string) bool {
 	if playerID == "" {
 		return false
@@ -572,7 +667,7 @@ func (self *Ground) IsPlayerAlive(playerID string) bool {
 			continue
 		}
 		c.mu.RLock()
-		match := c.playerID == playerID && c.alive && c.life > 0
+		match := c.playerID == playerID && !c.retired && ((c.alive && c.life > 0) || (self.respawnEnabled && c.respawnTicks > 0))
 		c.mu.RUnlock()
 		if match {
 			return true
@@ -610,10 +705,19 @@ func (self *Ground) ProcessPendingSpawns() {
 			c.mu.RLock()
 			pid := c.playerID
 			alive := c.alive
+			pendingRespawn := c.respawnTicks > 0
 			c.mu.RUnlock()
-			if alive && pid != "" {
+			if (alive || pendingRespawn) && pid != "" {
 				if _, ok := retireSet[pid]; ok {
-					c.kill()
+					c.mu.Lock()
+					c.retired = true
+					c.respawnTicks = 0
+					c.mu.Unlock()
+					if alive {
+						c.kill()
+					} else {
+						c.stopGoroutines()
+					}
 				}
 			}
 		}
@@ -948,6 +1052,10 @@ func (self *Ground) WinnerName() string {
 }
 
 func (self *Ground) IsGameOver() bool {
+	// When automatic respawn is enabled, the battle runs continuously until max_ticks or manual stop.
+	if self.respawnEnabled {
+		return false
+	}
 	alive := self.AliveCatapults()
 	if len(alive) == 0 {
 		return true

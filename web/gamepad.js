@@ -2376,12 +2376,21 @@
           <div class="ph-row" style="font-size:13.5px;">
             <span>手柄: <b style="color:${gpConnected ? '#4ade80' : '#94a3b8'}">${gpConnected ? escapeHtml(this.shortGamepadName()) : '未连接 (可用键鼠)'}</b>${this.lastButtonText ? ` <span style="color:#38bdf8">[${escapeHtml(this.lastButtonText)}]</span>` : ''}</span>
           </div>
-          ${!this.playerId || !this.alive ? `
+          ${!this.playerId ? `
             <div class="ph-row">
               <input class="ph-name-in" type="text" maxlength="20" value="${escapeHtml(this.preferredName)}" placeholder="我的战车名 (留空自动分配 Player-1/2…)" />
-              <button class="ph-btn primary" data-act="spawn">${this.playerId ? '复活' : '加入'}</button>
+              <button class="ph-btn primary" data-act="spawn">加入</button>
             </div>
-          ` : ''}
+          ` : (!this.alive && mine && (mine.respawn_ticks || 0) > 0 ? `
+            <div class="ph-row" style="color:#38bdf8;font-weight:700;">
+              <span>⏳ 战车正在自动复活：${(mine.respawn_ticks * 0.1).toFixed(1)}s ...</span>
+            </div>
+          ` : (!this.alive ? `
+            <div class="ph-row">
+              <input class="ph-name-in" type="text" maxlength="20" value="${escapeHtml(this.preferredName)}" placeholder="我的战车名 (留空自动分配 Player-1/2…)" />
+              <button class="ph-btn primary" data-act="spawn">复活</button>
+            </div>
+          ` : ''))}
           ${mine ? `
             <div class="ph-row">
               <span style="width:44px;">HP</span>
@@ -2400,7 +2409,7 @@
             </div>
             <div class="ph-grid">
               <div>瞄准: <b>${this.aimDir.toFixed(0)}° / 仰${this.aimElev.toFixed(0)}°${this.turretLocked ? ' 🔒' : ''}</b></div>
-              <div>轮力: <b>L${this.leftForce} R${this.rightForce}</b></div>
+              <div>战绩: <b>💀死${mine.deaths || 0} · ♻活${mine.respawns || 0}</b></div>
               <div>弹药: <b>石${mine.stone_count} 铅${mine.plumbum_count}</b></div>
               <div>炮膛: <b>${mine.loaded ? (mine.loaded_material === 'plumbum' ? '已装铅弹' : '已装石弹') : '空膛'}</b></div>
             </div>

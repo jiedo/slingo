@@ -542,7 +542,7 @@
       </div>
       <div class="form-field">
         <span>最大 Tick 数</span>
-        <input type="number" id="cfgMaxTicks" min="50" max="20000" value="2000" />
+        <input type="number" id="cfgMaxTicks" min="50" max="10000000" value="2000000" />
       </div>
       <div class="form-field">
         <span>能量恢复 (/tick，0=禁用)</span>
@@ -940,7 +940,7 @@
       cfgTerrain.value = cfg.terrain || 'hills';
       cfgWind.value = String(cfg.wind !== false);
       cfgTickMs.value = cfg.tick_ms != null ? cfg.tick_ms : 50;
-      cfgMaxTicks.value = cfg.max_ticks != null ? cfg.max_ticks : 2000;
+      cfgMaxTicks.value = cfg.max_ticks != null ? cfg.max_ticks : 2000000;
       cfgEnergyRegen.value = cfg.energy_regen != null ? cfg.energy_regen : 0;
       cfgEnergyPacks.value = String(cfg.energy_packs !== false);
       if (cfgBunkers) cfgBunkers.value = String(cfg.bunkers != null ? cfg.bunkers : 1);
@@ -1033,7 +1033,7 @@
       terrain: cfgTerrain.value,
       wind: cfgWind.value === 'true',
       tick_ms: Math.max(0, parseInt(cfgTickMs.value, 10) || 0),
-      max_ticks: Math.max(50, parseInt(cfgMaxTicks.value, 10) || 2000),
+      max_ticks: Math.max(50, parseInt(cfgMaxTicks.value, 10) || 2000000),
       energy_regen: Number.isFinite(regenVal) ? Math.max(0, regenVal) : 0,
       energy_packs: cfgEnergyPacks.value === 'true',
       bunkers: cfgBunkers ? (parseInt(cfgBunkers.value, 10) || 0) : 1,

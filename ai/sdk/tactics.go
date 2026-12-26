@@ -145,6 +145,114 @@ func PickBunkerTarget(pos ui.Vector, targets []*ui.BunkerTarget) (*ui.BunkerTarg
 	return best, bestDist
 }
 
+// PatrolPoint returns a wide outer-ring patrol waypoint (radius ~115m) so bots never
+// drive blindly into the arena center (0, 0) where a central bunker fortress sits.
+func PatrolPoint(pos ui.Vector, step int) ui.Vector {
+	baseAng := math.Atan2(pos.Y, pos.X)
+	if math.Hypot(pos.X, pos.Y) < 25.0 {
+		baseAng = float64(step) * 0.4
+	}
+	ang := baseAng + 0.55
+	return ui.Vector{
+		X: 115.0 * math.Cos(ang),
+		Y: 115.0 * math.Sin(ang),
+	}
+}
+
+// WallUnstuck detects when a bot is pinned against a bunker wall or obstacle and outputs
+// a brief lateral/reverse escape maneuver so it skirts smoothly around the barrier.
+type WallUnstuck struct {
+	hasLast      bool
+	lastPos      ui.Vector
+	stuckCount   int
+	escapeSteps  int
+	escapeSign   float64
+	escapeTarget ui.Vector
+}
+
+// Check inspects movement progress and returns an escape wheel-force command when stuck.
+func (w *WallUnstuck) Check(pos ui.Vector, dir float64, maxForce float64) (float64, float64, bool) {
+	if w.escapeSteps > 0 {
+		w.escapeSteps--
+		w.lastPos = pos
+		lf, rf := SteerTowards(pos, dir, w.escapeTarget, maxForce)
+		return lf, rf, true
+	}
+	if !w.hasLast {
+		w.hasLast = true
+		w.lastPos = pos
+		w.escapeSign = 1.0
+		return 0, 0, false
+	}
+	moved := Dist2D(pos, w.lastPos)
+	w.lastPos = pos
+	if moved < 1.4 {
+		w.stuckCount++
+	} else {
+		w.stuckCount = 0
+		return 0, 0, false
+	}
+	if w.stuckCount >= 3 {
+		w.stuckCount = 0
+		w.escapeSign = -w.escapeSign
+		// Sidestep 105 degrees off current heading (combines backing off + skirting around the wall)
+		escAng := NormalizeAngle(dir + 105.0*w.escapeSign)
+		rad := escAng * math.Pi / 180.0
+		w.escapeTarget = ui.Vector{
+			X: pos.X + 36.0*math.Cos(rad),
+			Y: pos.Y + 36.0*math.Sin(rad),
+		}
+		if math.Abs(w.escapeTarget.X) > arenaSafeMargin {
+			w.escapeTarget.X = math.Copysign(arenaSafeMargin, w.escapeTarget.X)
+		}
+		if math.Abs(w.escapeTarget.Y) > arenaSafeMargin {
+			w.escapeTarget.Y = math.Copysign(arenaSafeMargin, w.escapeTarget.Y)
+		}
+		w.escapeSteps = 2
+		lf, rf := SteerTowards(pos, dir, w.escapeTarget, maxForce)
+		return lf, rf, true
+	}
+	return 0, 0, false
+}
+
+// EngageBunkerTarget maneuvers toward and fires upon a hostile bunker target (gate, turret, or core).
+// Returns true if a bunker target was engaged.
+func EngageBunkerTarget(b *BaseBot, pos ui.Vector, dir float64, energy int, bunkerTargets []*ui.BunkerTarget, maxForce float64) bool {
+	bt, btDist := PickBunkerTarget(pos, bunkerTargets)
+	if bt == nil {
+		return false
+	}
+	standoff := 34.0
+	if bt.Kind == "core" {
+		standoff = 22.0
+	}
+	if btDist > standoff {
+		lf, rf := SteerTowards(pos, dir, bt.Pos, maxForce)
+		b.Run(lf, rf)
+	} else if btDist < standoff*0.55 {
+		// Keep a bit of clearance so shots don't clip right at the muzzle
+		awayAng := NormalizeAngle(Bearing(bt.Pos, pos))
+		rad := awayAng * math.Pi / 180.0
+		backPt := ui.Vector{X: pos.X + 18.0*math.Cos(rad), Y: pos.Y + 18.0*math.Sin(rad)}
+		lf, rf := SteerTowards(pos, dir, backPt, maxForce*0.85)
+		b.Run(lf, rf)
+	} else {
+		b.Run(0, 0)
+	}
+
+	if b.IsLoaded() && energy >= 32 {
+		prefElev := 24.0
+		if bt.Kind == "core" && btDist < 40.0 {
+			prefElev = 13.0 // flat direct shot underneath the overhead armored canopy
+		}
+		bearing, elev, speed, _, ok := SolveBallistic3D(pos, bt.Pos, prefElev)
+		if ok && b.Aim(bearing, elev) {
+			b.Fire(speed)
+		}
+	}
+	return true
+}
+
 // SolveBallistic3D computes bearing, adjusted elevation, launch speed, and flight time
 // accounting for 3D elevation delta (target.Z - muzzle.Z) and first-order air drag.
 func SolveBallistic3D(shooter, target ui.Vector, preferredElev float64) (bearing, elev, speed, flightTime float64, ok bool) {
