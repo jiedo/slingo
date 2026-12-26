@@ -149,6 +149,8 @@ const (
 	BunkerDeployRadius         float64 = 24.0 // proximity radius around captured bunker core to open deploy console
 	BunkerDeployCooldownTicks  int     = 30   // 3.0s cooldown between allied vehicle deployments
 	BunkerMaxAlliesPerBunker   int     = 4    // max simultaneously alive allied vehicles per captured bunker
+	BunkerRepairCooldownTicks  int     = 20   // 2.0s cooldown between bunker console repair actions
+	BunkerGateAutoOpenRadius   float64 = 15.0 // proximity radius for allied vehicles to auto-open captured blast gates
 	RespawnDelayTicks          int     = 30   // 3.0s respawn countdown after vehicle destruction
 )
 

@@ -28,15 +28,17 @@ const (
 
 // BunkerSegment is an axis-aligned 3D structural box belonging to a bunker fortress.
 type BunkerSegment struct {
-	ID         string
-	Kind       BunkerSegmentKind
-	MinX, MaxX float64
-	MinY, MaxY float64
-	MinZ, MaxZ float64
-	HP         int
-	MaxHP      int
-	Destroyed  bool
-	BlocksMove bool
+	ID            string
+	Kind          BunkerSegmentKind
+	MinX, MaxX    float64
+	MinY, MaxY    float64
+	MinZ, MaxZ    float64
+	HP            int
+	MaxHP         int
+	Destroyed     bool
+	BlocksMove    bool
+	GateOpen      bool    // true when an allied vehicle is approaching this captured blast gate
+	GateOpenRatio float64 // [0, 1] smooth hydraulic lift progress for 3D rendering
 }
 
 func (s *BunkerSegment) Center() ui.Vector {
@@ -89,6 +91,7 @@ type Bunker struct {
 	OwnerPlayerID        string
 	CaptureCount         int
 	DeployCooldownRemain int
+	RepairCooldownRemain int
 	Segments             []*BunkerSegment
 	Turrets              []*BunkerTurret
 }
@@ -532,4 +535,104 @@ func (self *Ground) ChooseBunkerDeployPos(b *Bunker) (ui.Vector, float64) {
 	}
 	best.pos.Z = self.HeightAt(best.pos.X, best.pos.Y)
 	return best.pos, best.facing
+}
+
+// RepairBunker performs a bunker command console repair action ("walls", "turrets", or "core")
+// on a captured bunker owned by playerID.
+func (self *Ground) RepairBunker(bunkerID int, playerID, kind string) (int, string, error) {
+	b := self.BunkerByID(bunkerID)
+	if b == nil || b.Destroyed || !b.Captured || !b.IsAlliedWithPlayer(playerID) {
+		return 0, "", fmt.Errorf("尚未占领该地堡")
+	}
+	if b.RepairCooldownRemain > 0 {
+		return 0, "", fmt.Errorf("维修系统冷却中，还需 %.1f 秒", float64(b.RepairCooldownRemain)*TickDT)
+	}
+
+	repaired := 0
+	var msg string
+	switch kind {
+	case "walls":
+		for _, seg := range b.Segments {
+			if seg == nil || seg.Kind == BunkerSegCore {
+				continue
+			}
+			if seg.Destroyed || seg.HP < seg.MaxHP {
+				seg.Destroyed = false
+				seg.HP = seg.MaxHP
+				repaired++
+			}
+		}
+		if repaired == 0 {
+			return 0, "城墙与城门均已完好，无需修复", nil
+		}
+		msg = fmt.Sprintf("已修复 %d 处城墙与城门！", repaired)
+	case "turrets":
+		for i, tur := range b.Turrets {
+			if tur == nil {
+				continue
+			}
+			if !tur.Alive || tur.HP < tur.MaxHP {
+				tur.Alive = true
+				tur.HP = tur.MaxHP
+				tur.BurstRemain = 0
+				if tur.CooldownRemain > 12 {
+					tur.CooldownRemain = 6 + (i*3)%10
+				}
+				repaired++
+			}
+		}
+		if repaired == 0 {
+			return 0, "全部大炮与炮塔均已满血，无需修复", nil
+		}
+		msg = fmt.Sprintf("已修复 %d 座大炮与防御炮塔！", repaired)
+	case "core":
+		coreSeg := b.CoreSegment()
+		if coreSeg != nil && (coreSeg.Destroyed || coreSeg.HP < coreSeg.MaxHP) {
+			coreSeg.Destroyed = false
+			coreSeg.HP = coreSeg.MaxHP
+			repaired++
+		}
+		// Also top up the owner's own tank HP & energy while docked at the core console
+		self.cataMu.RLock()
+		catas := make([]*Catapult, len(self.catapults))
+		copy(catas, self.catapults)
+		self.cataMu.RUnlock()
+		for _, c := range catas {
+			if c == nil || !c.IsAlive() {
+				continue
+			}
+			c.mu.Lock()
+			if c.playerID == playerID {
+				if c.life < c.max_life || c.energy < c.capacity_energy {
+					c.life += 45
+					if c.life > c.max_life {
+						c.life = c.max_life
+					}
+					c.energy += 35
+					if c.energy > c.capacity_energy {
+						c.energy = c.capacity_energy
+					}
+					repaired++
+				}
+			}
+			c.mu.Unlock()
+		}
+		if repaired == 0 {
+			return 0, "核心与战车均已满状态，无需充能", nil
+		}
+		msg = "核心护盾已充满，战车已补给修复！"
+	default:
+		return 0, "", fmt.Errorf("未知的修复类型: %s", kind)
+	}
+
+	b.RepairCooldownRemain = BunkerRepairCooldownTicks
+	self.recordEvent(FrameEvent{
+		Type:   "bunker_repair",
+		Actor:  b.OwnerName,
+		Target: b.Name,
+		Pos:    toVec3(b.Center),
+		Damage: repaired,
+		Detail: kind,
+	})
+	return repaired, msg, nil
 }

@@ -595,3 +595,95 @@ func TestBunkerRecaptureTransfersProtectionAndDeployClearance(t *testing.T) {
 		t.Errorf("recaptured bunker must attack previous owner bot-A: life %d -> %d", aBefore, aAfter)
 	}
 }
+
+func TestCapturedGateAutoOpensForAlliesAndBunkerRepairMenu(t *testing.T) {
+	g := NewGround()
+	g.SetSeed(89)
+	g.ConfigureEnvironment("flat", false)
+	g.ConfigureBunkers(1)
+
+	b := g.Bunkers()[0]
+	b.Captured = true
+	b.OwnerName = "Player-1"
+	b.OwnerPlayerID = "human-1"
+
+	var eastGate *BunkerSegment
+	for _, seg := range b.Segments {
+		if seg.Kind == BunkerSegGate && seg.MinX > b.Center.X {
+			eastGate = seg
+			break
+		}
+	}
+	if eastGate == nil {
+		t.Fatalf("expected east gate")
+	}
+
+	// Enemy near the gate must NOT open it
+	enemy := g.New_catapult_at(0, 2)
+	enemy.mu.Lock()
+	enemy.name = "enemy-1"
+	enemy.pos = ui.Vector{X: eastGate.MaxX + 4.0, Y: 0, Z: 0}
+	enemy.mu.Unlock()
+	g.updateBunkers()
+	if eastGate.GateOpen {
+		t.Fatalf("captured gate must NOT auto-open for an enemy")
+	}
+
+	// Owner approaching the gate MUST open it and allow passage without collision pushback
+	owner := g.New_catapult_at(1, 2)
+	owner.mu.Lock()
+	owner.name = "Player-1"
+	owner.playerID = "human-1"
+	owner.life = 80
+	owner.energy = 40
+	owner.pos = ui.Vector{X: eastGate.MaxX + 4.0, Y: 0, Z: 0}
+	owner.mu.Unlock()
+
+	g.updateBunkers()
+	if !eastGate.GateOpen || eastGate.GateOpenRatio <= 0 {
+		t.Fatalf("captured gate should auto-open when owner approaches: open=%v ratio=%.2f", eastGate.GateOpen, eastGate.GateOpenRatio)
+	}
+
+	// Place owner right inside the gate doorway and confirm collision solver lets them pass through
+	midGateX := (eastGate.MinX + eastGate.MaxX) * 0.5
+	owner.mu.Lock()
+	owner.pos = ui.Vector{X: midGateX, Y: 0, Z: 0}
+	owner.mu.Unlock()
+	g.resolveBunkerVehicleCollisions()
+	owner.mu.RLock()
+	gotX := owner.pos.X
+	owner.mu.RUnlock()
+	if math.Abs(gotX-midGateX) > 0.1 {
+		t.Fatalf("open friendly gate should allow passage without pushback, got X=%.2f want %.2f", gotX, midGateX)
+	}
+
+	// Test bunker repair menu: walls, turrets, and core
+	eastGate.Destroyed = true
+	eastGate.HP = 0
+	b.Turrets[0].Alive = false
+	b.Turrets[0].HP = 0
+	b.CoreSegment().HP = 100
+
+	repairedWalls, _, err := g.RepairBunker(b.ID, "human-1", "walls")
+	if err != nil || repairedWalls == 0 || eastGate.Destroyed || eastGate.HP != eastGate.MaxHP {
+		t.Fatalf("RepairBunker(walls) failed: count=%d err=%v destroyed=%v hp=%d", repairedWalls, err, eastGate.Destroyed, eastGate.HP)
+	}
+
+	b.RepairCooldownRemain = 0
+	repairedTurrets, _, err := g.RepairBunker(b.ID, "human-1", "turrets")
+	if err != nil || repairedTurrets == 0 || !b.Turrets[0].Alive || b.Turrets[0].HP != b.Turrets[0].MaxHP {
+		t.Fatalf("RepairBunker(turrets) failed: count=%d err=%v alive=%v hp=%d", repairedTurrets, err, b.Turrets[0].Alive, b.Turrets[0].HP)
+	}
+
+	b.RepairCooldownRemain = 0
+	repairedCore, _, err := g.RepairBunker(b.ID, "human-1", "core")
+	if err != nil || repairedCore == 0 || b.CoreSegment().HP != b.CoreSegment().MaxHP {
+		t.Fatalf("RepairBunker(core) failed: count=%d err=%v coreHP=%d", repairedCore, err, b.CoreSegment().HP)
+	}
+	owner.mu.RLock()
+	healedLife := owner.life
+	owner.mu.RUnlock()
+	if healedLife <= 80 {
+		t.Fatalf("expected RepairBunker(core) to also heal owner tank, life=%d", healedLife)
+	}
+}

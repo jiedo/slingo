@@ -456,6 +456,7 @@ func (m *SessionManager) RegisterRoutes(register func(pattern string, handler ht
 	register("/api/match/start", m.handleStart)
 	register("/api/match/stop", m.handleStop)
 	register("/api/bunker/deploy", m.handleBunkerDeploy)
+	register("/api/bunker/repair", m.handleBunkerRepair)
 	if m.playerMgr != nil {
 		m.playerMgr.RegisterRoutes(register)
 	}
@@ -656,6 +657,84 @@ func (m *SessionManager) handleBunkerDeploy(w http.ResponseWriter, r *http.Reque
 		"strategy":     strat.kind,
 		"alive_allies": aliveAllies + 1,
 		"max_allies":   core.BunkerMaxAlliesPerBunker,
+	})
+}
+
+func (m *SessionManager) handleBunkerRepair(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST required"})
+		return
+	}
+	var req struct {
+		PlayerID string `json:"player_id"`
+		BunkerID int    `json:"bunker_id,omitempty"`
+		Kind     string `json:"kind"` // "walls", "turrets", "core"
+	}
+	if r.Body != nil {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid JSON body"})
+			return
+		}
+	}
+	pid := strings.TrimSpace(req.PlayerID)
+	kind := strings.ToLower(strings.TrimSpace(req.Kind))
+	if pid == "" || kind == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "player_id and kind required"})
+		return
+	}
+	if m.playerMgr == nil {
+		writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "player manager unavailable"})
+		return
+	}
+	g := m.playerMgr.ActiveGround()
+	if g == nil {
+		writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "no active match running"})
+		return
+	}
+	pos, _, alive := g.PlayerPosition(pid)
+	if !alive {
+		writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "你的战车未存活，无法操作地堡"})
+		return
+	}
+
+	var targetBunker *core.Bunker
+	if req.BunkerID > 0 {
+		targetBunker = g.BunkerByID(req.BunkerID)
+	} else {
+		bestDist := math.Inf(1)
+		for _, b := range g.Bunkers() {
+			if b == nil || b.Destroyed || !b.Captured || !b.IsAlliedWithPlayer(pid) {
+				continue
+			}
+			d := math.Hypot(pos.X-b.Center.X, pos.Y-b.Center.Y)
+			if d < bestDist {
+				bestDist = d
+				targetBunker = b
+			}
+		}
+	}
+	if targetBunker == nil || targetBunker.Destroyed || !targetBunker.Captured || !targetBunker.IsAlliedWithPlayer(pid) {
+		writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "尚未占领该地堡"})
+		return
+	}
+	dist := math.Hypot(pos.X-targetBunker.Center.X, pos.Y-targetBunker.Center.Y)
+	if dist > core.BunkerDeployRadius+4.0 {
+		writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "请靠近地堡核心再操作维修台"})
+		return
+	}
+
+	repaired, msg, err := g.RepairBunker(targetBunker.ID, pid, kind)
+	if err != nil {
+		writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"bunker_id":   targetBunker.ID,
+		"bunker_name": targetBunker.Name,
+		"kind":        kind,
+		"repaired":    repaired,
+		"message":     msg,
 	})
 }
 

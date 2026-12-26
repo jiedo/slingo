@@ -96,18 +96,20 @@ type AmmoPackSnapshot struct {
 }
 
 type BunkerSegmentSnapshot struct {
-	ID         string  `json:"id"`
-	Kind       string  `json:"kind"` // wall, gate, baffle, roof, core
-	MinX       float64 `json:"min_x"`
-	MaxX       float64 `json:"max_x"`
-	MinY       float64 `json:"min_y"`
-	MaxY       float64 `json:"max_y"`
-	MinZ       float64 `json:"min_z"`
-	MaxZ       float64 `json:"max_z"`
-	HP         int     `json:"hp"`
-	MaxHP      int     `json:"max_hp"`
-	Destroyed  bool    `json:"destroyed"`
-	BlocksMove bool    `json:"blocks_move"`
+	ID            string  `json:"id"`
+	Kind          string  `json:"kind"` // wall, gate, baffle, roof, core
+	MinX          float64 `json:"min_x"`
+	MaxX          float64 `json:"max_x"`
+	MinY          float64 `json:"min_y"`
+	MaxY          float64 `json:"max_y"`
+	MinZ          float64 `json:"min_z"`
+	MaxZ          float64 `json:"max_z"`
+	HP            int     `json:"hp"`
+	MaxHP         int     `json:"max_hp"`
+	Destroyed     bool    `json:"destroyed"`
+	BlocksMove    bool    `json:"blocks_move"`
+	GateOpen      bool    `json:"gate_open,omitempty"`
+	GateOpenRatio float64 `json:"gate_open_ratio,omitempty"`
 }
 
 type BunkerTurretSnapshot struct {
@@ -133,6 +135,9 @@ type BunkerSnapshot struct {
 	OwnerName           string                  `json:"owner_name,omitempty"`
 	OwnerPlayerID       string                  `json:"owner_player_id,omitempty"`
 	DeployCooldownTicks int                     `json:"deploy_cooldown_ticks,omitempty"`
+	RepairCooldownTicks int                     `json:"repair_cooldown_ticks,omitempty"`
+	DamagedWalls        int                     `json:"damaged_walls,omitempty"`
+	DamagedTurrets      int                     `json:"damaged_turrets,omitempty"`
 	AliveAllies         int                     `json:"alive_allies,omitempty"`
 	MaxAllies           int                     `json:"max_allies,omitempty"`
 	CoreHP              int                     `json:"core_hp"`
@@ -326,6 +331,7 @@ func (self *Ground) Snapshot() FrameSnapshot {
 		}
 		segs := make([]BunkerSegmentSnapshot, 0, len(b.Segments))
 		coreHP, coreMaxHP := 0, 0
+		damagedWalls := 0
 		for _, s := range b.Segments {
 			if s == nil {
 				continue
@@ -333,26 +339,34 @@ func (self *Ground) Snapshot() FrameSnapshot {
 			if s.Kind == BunkerSegCore {
 				coreHP = s.HP
 				coreMaxHP = s.MaxHP
+			} else if s.Destroyed || s.HP < s.MaxHP {
+				damagedWalls++
 			}
 			segs = append(segs, BunkerSegmentSnapshot{
-				ID:         s.ID,
-				Kind:       string(s.Kind),
-				MinX:       s.MinX,
-				MaxX:       s.MaxX,
-				MinY:       s.MinY,
-				MaxY:       s.MaxY,
-				MinZ:       s.MinZ,
-				MaxZ:       s.MaxZ,
-				HP:         s.HP,
-				MaxHP:      s.MaxHP,
-				Destroyed:  s.Destroyed,
-				BlocksMove: s.BlocksMove,
+				ID:            s.ID,
+				Kind:          string(s.Kind),
+				MinX:          s.MinX,
+				MaxX:          s.MaxX,
+				MinY:          s.MinY,
+				MaxY:          s.MaxY,
+				MinZ:          s.MinZ,
+				MaxZ:          s.MaxZ,
+				HP:            s.HP,
+				MaxHP:         s.MaxHP,
+				Destroyed:     s.Destroyed,
+				BlocksMove:    s.BlocksMove,
+				GateOpen:      s.GateOpen,
+				GateOpenRatio: s.GateOpenRatio,
 			})
 		}
 		turrets := make([]BunkerTurretSnapshot, 0, len(b.Turrets))
+		damagedTurrets := 0
 		for _, t := range b.Turrets {
 			if t == nil {
 				continue
+			}
+			if !t.Alive || t.HP < t.MaxHP {
+				damagedTurrets++
 			}
 			turrets = append(turrets, BunkerTurretSnapshot{
 				ID:           t.ID,
@@ -377,6 +391,9 @@ func (self *Ground) Snapshot() FrameSnapshot {
 			OwnerName:           b.OwnerName,
 			OwnerPlayerID:       b.OwnerPlayerID,
 			DeployCooldownTicks: b.DeployCooldownRemain,
+			RepairCooldownTicks: b.RepairCooldownRemain,
+			DamagedWalls:        damagedWalls,
+			DamagedTurrets:      damagedTurrets,
 			AliveAllies:         self.CountAliveAlliesForBunker(b.ID),
 			MaxAllies:           BunkerMaxAlliesPerBunker,
 			CoreHP:              coreHP,
