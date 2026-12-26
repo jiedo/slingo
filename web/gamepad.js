@@ -1744,39 +1744,46 @@
             font-size: clamp(18px, 1.8vw, 26px);
           }
           .bunker-deploy-console {
-            position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%);
+            position: absolute; bottom: 16px; right: 12px;
             z-index: 28; pointer-events: auto; user-select: none;
-            display: none; flex-direction: column; align-items: center; gap: 8px;
+            display: none; flex-direction: column; align-items: stretch; gap: 7px;
             background: rgba(5, 36, 22, 0.94);
             border: 2px solid #22c55e;
             border-radius: 14px;
-            padding: 12px 18px;
-            min-width: 540px; max-width: 92vw;
+            padding: 11px 14px;
+            width: 356px; max-width: calc(100vw - 24px);
             box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65), 0 0 26px rgba(34, 197, 94, 0.35);
             backdrop-filter: blur(8px);
             color: #ecfdf5;
           }
+          :fullscreen .bunker-deploy-console,
+          :-webkit-full-screen .bunker-deploy-console,
+          .pseudo-fullscreen .bunker-deploy-console {
+            bottom: 64px;
+            right: 12px;
+          }
           .bunker-deploy-console.visible { display: flex; }
           .bdc-title {
-            font-size: 16px; font-weight: 800; color: #86efac; letter-spacing: 0.4px;
-            display: flex; align-items: center; gap: 8px;
+            font-size: 15px; font-weight: 800; color: #86efac; letter-spacing: 0.3px;
+            display: flex; align-items: center; justify-content: space-between; gap: 6px;
           }
           .bdc-sub {
-            font-size: 12.5px; color: #a7f3d0;
+            font-size: 12px; color: #a7f3d0; line-height: 1.35;
           }
           .bdc-actions {
-            display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 100%;
+            display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; width: 100%;
           }
           .bdc-btn {
             background: linear-gradient(135deg, #16a34a, #059669);
             border: 1.5px solid #4ade80;
             color: #ffffff;
-            font-size: 14px; font-weight: 800;
-            padding: 7px 14px; border-radius: 9px;
+            font-size: 13px; font-weight: 800;
+            padding: 7px 9px; border-radius: 9px;
             cursor: pointer;
-            display: inline-flex; align-items: center; gap: 7px;
+            display: inline-flex; align-items: center; justify-content: center; gap: 6px;
             box-shadow: 0 4px 12px rgba(16, 185, 129, 0.35);
             transition: transform 0.1s ease, filter 0.15s ease;
+            white-space: nowrap;
           }
           .bdc-btn.walls { background: linear-gradient(135deg, #d97706, #b45309); border-color: #fbbf24; box-shadow: 0 4px 12px rgba(245, 158, 11, 0.35); }
           .bdc-btn.turrets { background: linear-gradient(135deg, #0284c7, #0369a1); border-color: #38bdf8; box-shadow: 0 4px 12px rgba(56, 189, 248, 0.35); }
