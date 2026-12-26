@@ -23,6 +23,7 @@ func (ic *Interceptor) Start(commandChan chan ui.Command) {
 	step := 0
 	evadeHold := 0
 	var evadeGoal ui.Vector
+	var unstuck sdk.WallUnstuck
 
 	for !ic.IsStopped() {
 		step++
@@ -33,7 +34,7 @@ func (ic *Interceptor) Start(commandChan chan ui.Command) {
 
 		pos := ic.GetPosition()
 		dir := ic.GetDirection()
-		pills, enemies, packs := ic.ScanAll(0, 360, 270)
+		pills, enemies, packs, bunkerTargets := ic.ScanFull(0, 360, 280)
 		if ic.IsStopped() {
 			return
 		}
@@ -78,6 +79,10 @@ func (ic *Interceptor) Start(commandChan chan ui.Command) {
 			ic.Run(lf, rf)
 			continue
 		}
+		if lf, rf, stuck := unstuck.Check(pos, dir, 185); stuck {
+			ic.Run(lf, rf)
+			continue
+		}
 
 		// 2. Proactive repair and energy security
 		if life < 105 && energy >= 60 {
@@ -113,6 +118,12 @@ func (ic *Interceptor) Start(commandChan chan ui.Command) {
 		}
 
 		target, dist := sdk.PickOpportunisticTarget(pos, enemies, 48.0, 110.0)
+		bunkerTarget, bunkerDist := sdk.PickBunkerTarget(pos, bunkerTargets)
+		if bunkerTarget != nil && (target == nil || (dist > 55.0 && bunkerDist+12.0 < dist)) {
+			if sdk.EngageBunkerTarget(&ic.BaseBot, pos, dir, energy, bunkerTargets, 175) {
+				continue
+			}
+		}
 		if target != nil {
 			// Agile lateral strafing
 			toTarget := sdk.Bearing(pos, target.Pos)
@@ -140,7 +151,7 @@ func (ic *Interceptor) Start(commandChan chan ui.Command) {
 				}
 			}
 		} else {
-			lf, rf := sdk.SteerTowards(pos, dir, ui.Vector{}, 145)
+			lf, rf := sdk.SteerTowards(pos, dir, sdk.PatrolPoint(pos, step), 155)
 			ic.Run(lf, rf)
 		}
 	}

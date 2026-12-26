@@ -415,80 +415,100 @@ func (self *Ground) CountAliveAlliesForBunker(bunkerID int) int {
 	return count
 }
 
-// ChooseBunkerDeployPos picks a clear vehicle launch point at a breached gate/wall exit of the bunker
-// (or just outside the East gate if all perimeter walls are somehow intact) and an outward facing angle.
+// ChooseBunkerDeployPos picks a clear exterior launch apron well outside the bunker's outer walls
+// (12m beyond HalfSize) on the side closest to the nearest enemy, facing outward so deployed allied
+// vehicles immediately have an unobstructed path into battle instead of colliding with bunker walls.
 func (self *Ground) ChooseBunkerDeployPos(b *Bunker) (ui.Vector, float64) {
 	if b == nil {
 		return self.chooseSafeSpawnPos(), 0
 	}
 
-	type candidate struct {
-		pos    ui.Vector
-		facing float64
-	}
-	var cands []candidate
-
-	// 1. Prefer breached blast gates (drive straight out through the breached gate!)
-	for _, seg := range b.Segments {
-		if seg == nil || seg.Kind != BunkerSegGate || !seg.Destroyed {
-			continue
-		}
-		c := seg.Center()
-		if c.X >= b.Center.X {
-			// East gate -> face East (0 deg)
-			cands = append(cands,
-				candidate{pos: ui.Vector{X: seg.MaxX + 2.5, Y: c.Y}, facing: 0},
-				candidate{pos: ui.Vector{X: seg.MaxX + 2.5, Y: c.Y + 4.5}, facing: 0},
-				candidate{pos: ui.Vector{X: seg.MaxX + 2.5, Y: c.Y - 4.5}, facing: 0},
-			)
-		} else {
-			// West gate -> face West (180 deg)
-			cands = append(cands,
-				candidate{pos: ui.Vector{X: seg.MinX - 2.5, Y: c.Y}, facing: 180},
-				candidate{pos: ui.Vector{X: seg.MinX - 2.5, Y: c.Y + 4.5}, facing: 180},
-				candidate{pos: ui.Vector{X: seg.MinX - 2.5, Y: c.Y - 4.5}, facing: 180},
-			)
-		}
-	}
-
-	// 2. Also consider any breached outer wall segment
-	for _, seg := range b.Segments {
-		if seg == nil || seg.Kind != BunkerSegWall || !seg.Destroyed {
-			continue
-		}
-		c := seg.Center()
-		dx := c.X - b.Center.X
-		dy := c.Y - b.Center.Y
-		d := math.Hypot(dx, dy)
-		if d < 1e-3 {
-			continue
-		}
-		facing := normalizeAngle(math.Atan2(dy, dx) * 180.0 / math.Pi)
-		cands = append(cands, candidate{
-			pos:    ui.Vector{X: c.X + (dx/d)*4.5, Y: c.Y + (dy/d)*4.5},
-			facing: facing,
-		})
-	}
-
-	// 3. Fallback: perimeter launch apron outside East/West gates
-	cands = append(cands,
-		candidate{pos: ui.Vector{X: b.Center.X + b.HalfSize + 5.0, Y: b.Center.Y}, facing: 0},
-		candidate{pos: ui.Vector{X: b.Center.X - b.HalfSize - 5.0, Y: b.Center.Y}, facing: 180},
-		candidate{pos: ui.Vector{X: b.Center.X, Y: b.Center.Y + b.HalfSize + 5.0}, facing: 90},
-		candidate{pos: ui.Vector{X: b.Center.X, Y: b.Center.Y - b.HalfSize - 5.0}, facing: 270},
-	)
-
-	// Pick the first candidate that doesn't overlap an alive vehicle
 	self.cataMu.RLock()
 	catas := make([]*Catapult, len(self.catapults))
 	copy(catas, self.catapults)
 	self.cataMu.RUnlock()
 
+	// Find direction from bunker center toward the nearest hostile catapult or opposing bunker
+	hasEnemyDir := false
+	enemyAngle := 0.0
+	bestEnemyDist := math.Inf(1)
+	bKey := b.FactionKey()
+
+	for _, c := range catas {
+		if c == nil || !c.IsAlive() {
+			continue
+		}
+		if b.IsAlliedWith(c) {
+			continue
+		}
+		c.mu.RLock()
+		cPos := c.pos
+		c.mu.RUnlock()
+		d := math.Hypot(cPos.X-b.Center.X, cPos.Y-b.Center.Y)
+		if d < bestEnemyDist {
+			bestEnemyDist = d
+			enemyAngle = normalizeAngle(math.Atan2(cPos.Y-b.Center.Y, cPos.X-b.Center.X) * 180.0 / math.Pi)
+			hasEnemyDir = true
+		}
+	}
+	if !hasEnemyDir {
+		for _, other := range self.bunkers {
+			if other == nil || other == b || other.Destroyed {
+				continue
+			}
+			if other.Captured && bKey != "" && other.FactionKey() == bKey {
+				continue
+			}
+			d := math.Hypot(other.Center.X-b.Center.X, other.Center.Y-b.Center.Y)
+			if d < bestEnemyDist {
+				bestEnemyDist = d
+				enemyAngle = normalizeAngle(math.Atan2(other.Center.Y-b.Center.Y, other.Center.X-b.Center.X) * 180.0 / math.Pi)
+				hasEnemyDir = true
+			}
+		}
+	}
+
+	// Build 12 exterior launch slots well outside all perimeter walls & corner bastions (hs + 12.0m)
+	type candidate struct {
+		pos    ui.Vector
+		facing float64
+		score  float64
+	}
+	clearR := b.HalfSize + 12.0
+	angles := []float64{0, 180, 90, 270, 35, 325, 145, 215, 55, 125, 235, 305}
+	cands := make([]candidate, 0, len(angles))
+	for _, ang := range angles {
+		rad := ang * math.Pi / 180.0
+		// Square-perimeter projection so cardinal & diagonal slots are always >= 12m outside the wall
+		cosA := math.Cos(rad)
+		sinA := math.Sin(rad)
+		maxComp := math.Max(math.Abs(cosA), math.Abs(sinA))
+		scale := clearR / math.Max(0.5, maxComp)
+		px := clampFloat(b.Center.X+cosA*scale, -self.halfSize+8, self.halfSize-8)
+		py := clampFloat(b.Center.Y+sinA*scale, -self.halfSize+8, self.halfSize-8)
+		score := 0.0
+		if hasEnemyDir {
+			// Smaller angular difference to enemy = higher priority (lower score)
+			score = shortestAngleDiff(ang, enemyAngle)
+		}
+		cands = append(cands, candidate{
+			pos:    ui.Vector{X: px, Y: py},
+			facing: normalizeAngle(ang),
+			score:  score,
+		})
+	}
+
+	// Pick the best-aligned candidate that is clear of other bunkers, obstacles, and alive vehicles
 	best := cands[0]
-	bestMinDist := -1.0
+	bestRank := math.Inf(1)
 	for _, cand := range cands {
-		px := clampFloat(cand.pos.X, -self.halfSize+6, self.halfSize-6)
-		py := clampFloat(cand.pos.Y, -self.halfSize+6, self.halfSize-6)
+		px, py := cand.pos.X, cand.pos.Y
+		if self.IsPointInsideAnyBunker(px, py, 5.0) {
+			continue
+		}
+		if self.terrain != nil && self.terrain.ObstacleAt(px, py) != nil {
+			continue
+		}
 		minD := 1e9
 		for _, c := range catas {
 			if c == nil || !c.IsAlive() {
@@ -501,12 +521,13 @@ func (self *Ground) ChooseBunkerDeployPos(b *Bunker) (ui.Vector, float64) {
 				minD = d
 			}
 		}
-		if minD >= CatapultRadius*2.4 {
-			return ui.Vector{X: px, Y: py, Z: self.HeightAt(px, py)}, cand.facing
+		rank := cand.score
+		if minD < CatapultRadius*2.6 {
+			rank += 400.0 - minD*20.0
 		}
-		if minD > bestMinDist {
-			bestMinDist = minD
-			best = candidate{pos: ui.Vector{X: px, Y: py}, facing: cand.facing}
+		if rank < bestRank {
+			bestRank = rank
+			best = cand
 		}
 	}
 	best.pos.Z = self.HeightAt(best.pos.X, best.pos.Y)

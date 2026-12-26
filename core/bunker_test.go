@@ -470,3 +470,128 @@ func TestIsGameOverRespectsActiveBunkers(t *testing.T) {
 		t.Fatalf("match should end when all players are dead even if a bunker remains")
 	}
 }
+
+func TestVehicleRespawnAndDeathRespawnCounters(t *testing.T) {
+	g := NewGround()
+	g.SetSeed(61)
+	g.ConfigureEnvironment("flat", false)
+	g.SetRespawnEnabled(true)
+
+	c := g.New_catapult_at(0, 2)
+	c.kill()
+
+	if c.IsAlive() {
+		t.Fatalf("expected catapult dead immediately after kill")
+	}
+	if g.IsGameOver() {
+		t.Fatalf("match should NOT be game over when respawn is enabled")
+	}
+
+	snapDead := g.Snapshot()
+	if snapDead.Catapults[0].Deaths != 1 || snapDead.Catapults[0].Respawns != 0 {
+		t.Fatalf("expected deaths=1 respawns=0 after death, got deaths=%d respawns=%d",
+			snapDead.Catapults[0].Deaths, snapDead.Catapults[0].Respawns)
+	}
+	if snapDead.Catapults[0].RespawnTicks != RespawnDelayTicks {
+		t.Fatalf("expected respawn_ticks=%d, got %d", RespawnDelayTicks, snapDead.Catapults[0].RespawnTicks)
+	}
+
+	// Step through respawn delay
+	for i := 0; i < RespawnDelayTicks; i++ {
+		g.processRespawns()
+	}
+
+	if !c.IsAlive() {
+		t.Fatalf("expected catapult to respawn after %d ticks", RespawnDelayTicks)
+	}
+	snapAlive := g.Snapshot()
+	if snapAlive.Catapults[0].Deaths != 1 || snapAlive.Catapults[0].Respawns != 1 {
+		t.Fatalf("expected deaths=1 respawns=1 after respawn, got deaths=%d respawns=%d",
+			snapAlive.Catapults[0].Deaths, snapAlive.Catapults[0].Respawns)
+	}
+	if snapAlive.Catapults[0].Life != DefaultMaxLife {
+		t.Fatalf("expected full life %d after respawn, got %d", DefaultMaxLife, snapAlive.Catapults[0].Life)
+	}
+}
+
+func TestBunkerRecaptureTransfersProtectionAndDeployClearance(t *testing.T) {
+	g := NewGround()
+	g.SetSeed(73)
+	g.ConfigureEnvironment("flat", false)
+	g.ConfigureBunkers(1)
+
+	b := g.Bunkers()[0]
+	core := b.CoreSegment()
+
+	botA := g.New_catapult_at(0, 2)
+	botA.mu.Lock()
+	botA.name = "bot-A"
+	botA.pos = ui.Vector{X: b.Center.X + 8.0, Y: b.Center.Y, Z: b.Center.Z}
+	botA.mu.Unlock()
+
+	botB := g.New_catapult_at(1, 2)
+	botB.mu.Lock()
+	botB.name = "bot-B"
+	botB.pos = ui.Vector{X: b.Center.X - 8.0, Y: b.Center.Y, Z: b.Center.Z}
+	botB.mu.Unlock()
+
+	// 1. bot-A captures bunker
+	core.HP = 5
+	ballA := g.NewBall(ui.Plumbum, ui.Vector{X: b.Center.X + 6.0, Y: b.Center.Y, Z: b.Center.Z + 3.0}, false)
+	ballA.in_flight = true
+	ballA.owner = botA
+	ballA.prevPos = ui.Vector{X: b.Center.X + 6.0, Y: b.Center.Y, Z: b.Center.Z + 3.0}
+	ballA.pos = ui.Vector{X: b.Center.X, Y: b.Center.Y, Z: b.Center.Z + 3.0}
+	ballA.speed = ui.Vector{X: -55.0, Y: 0, Z: 0}
+	g.resolveBunkerProjectileHits()
+
+	if !b.Captured || b.OwnerName != "bot-A" {
+		t.Fatalf("expected bot-A to capture bunker, got captured=%v owner=%q", b.Captured, b.OwnerName)
+	}
+
+	// Verify deploy position is well clear outside the bunker walls (never inside walls!)
+	deployPos, _ := g.ChooseBunkerDeployPos(b)
+	if g.IsPointInsideAnyBunker(deployPos.X, deployPos.Y, 4.0) {
+		t.Fatalf("deployed allied vehicle spawned too close/inside bunker walls: (%.1f, %.1f)", deployPos.X, deployPos.Y)
+	}
+
+	// 2. bot-B recaptures bunker from bot-A -> bunker now protects bot-B and shoots bot-A
+	core.HP = 5
+	ballB := g.NewBall(ui.Plumbum, ui.Vector{X: b.Center.X - 6.0, Y: b.Center.Y, Z: b.Center.Z + 3.0}, false)
+	ballB.in_flight = true
+	ballB.owner = botB
+	ballB.prevPos = ui.Vector{X: b.Center.X - 6.0, Y: b.Center.Y, Z: b.Center.Z + 3.0}
+	ballB.pos = ui.Vector{X: b.Center.X, Y: b.Center.Y, Z: b.Center.Z + 3.0}
+	ballB.speed = ui.Vector{X: 55.0, Y: 0, Z: 0}
+	g.resolveBunkerProjectileHits()
+
+	if !b.Captured || b.OwnerName != "bot-B" {
+		t.Fatalf("expected bot-B to recapture bunker, got captured=%v owner=%q", b.Captured, b.OwnerName)
+	}
+
+	for _, tur := range b.Turrets {
+		tur.CooldownRemain = 0
+	}
+	botA.mu.RLock()
+	aBefore := botA.life
+	botA.mu.RUnlock()
+	botB.mu.RLock()
+	bBefore := botB.life
+	botB.mu.RUnlock()
+
+	g.updateBunkers()
+
+	botA.mu.RLock()
+	aAfter := botA.life
+	botA.mu.RUnlock()
+	botB.mu.RLock()
+	bAfter := botB.life
+	botB.mu.RUnlock()
+
+	if bAfter != bBefore {
+		t.Errorf("recaptured bunker must protect new owner bot-B: life %d -> %d", bBefore, bAfter)
+	}
+	if aAfter >= aBefore {
+		t.Errorf("recaptured bunker must attack previous owner bot-A: life %d -> %d", aBefore, aAfter)
+	}
+}

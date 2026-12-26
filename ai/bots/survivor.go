@@ -23,6 +23,7 @@ func (sv *Survivor) Start(commandChan chan ui.Command) {
 	step := 0
 	evadeHold := 0
 	var evadeGoal ui.Vector
+	var unstuck sdk.WallUnstuck
 
 	for !sv.IsStopped() {
 		step++
@@ -33,7 +34,7 @@ func (sv *Survivor) Start(commandChan chan ui.Command) {
 
 		pos := sv.GetPosition()
 		dir := sv.GetDirection()
-		pills, enemies, packs := sv.ScanAll(0, 360, 290)
+		pills, enemies, packs, bunkerTargets := sv.ScanFull(0, 360, 290)
 		if sv.IsStopped() {
 			return
 		}
@@ -47,6 +48,10 @@ func (sv *Survivor) Start(commandChan chan ui.Command) {
 		if evadeHold > 0 {
 			evadeHold--
 			lf, rf := sdk.SteerTowards(pos, dir, evadeGoal, 200)
+			sv.Run(lf, rf)
+			continue
+		}
+		if lf, rf, stuck := unstuck.Check(pos, dir, 190); stuck {
 			sv.Run(lf, rf)
 			continue
 		}
@@ -94,13 +99,20 @@ func (sv *Survivor) Start(commandChan chan ui.Command) {
 		}
 
 		// 6. Positioning & disciplined opportunistic firing
+		bunkerTarget, bunkerDist := sdk.PickBunkerTarget(pos, bunkerTargets)
 		if len(enemies) == 0 {
-			// Cruise along a safe mid-ring patrol path rather than sitting still
-			ang := float64(step) * 0.25
-			patrol := ui.Vector{X: 65.0 * math.Cos(ang), Y: 65.0 * math.Sin(ang)}
-			lf, rf := sdk.SteerTowards(pos, dir, patrol, 145)
+			if bunkerTarget != nil && sdk.EngageBunkerTarget(&sv.BaseBot, pos, dir, energy, bunkerTargets, 175) {
+				continue
+			}
+			// Cruise along a safe outer-ring patrol path rather than sitting still
+			lf, rf := sdk.SteerTowards(pos, dir, sdk.PatrolPoint(pos, step), 155)
 			sv.Run(lf, rf)
 			continue
+		}
+		if bunkerTarget != nil && closestDist > 65.0 && bunkerDist+12.0 < closestDist {
+			if sdk.EngageBunkerTarget(&sv.BaseBot, pos, dir, energy, bunkerTargets, 175) {
+				continue
+			}
 		}
 
 		// Pick weakened or safe-distance target

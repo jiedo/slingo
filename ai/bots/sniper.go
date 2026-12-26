@@ -23,6 +23,7 @@ func (s *Sniper) Start(commandChan chan ui.Command) {
 	step := 0
 	evadeHold := 0
 	var evadeGoal ui.Vector
+	var unstuck sdk.WallUnstuck
 
 	for !s.IsStopped() {
 		step++
@@ -33,7 +34,7 @@ func (s *Sniper) Start(commandChan chan ui.Command) {
 
 		pos := s.GetPosition()
 		dir := s.GetDirection()
-		pills, enemies, packs := s.ScanAll(0, 360, 290)
+		pills, enemies, packs, bunkerTargets := s.ScanFull(0, 360, 290)
 		if s.IsStopped() {
 			return
 		}
@@ -47,6 +48,10 @@ func (s *Sniper) Start(commandChan chan ui.Command) {
 		if evadeHold > 0 {
 			evadeHold--
 			lf, rf := sdk.SteerTowards(pos, dir, evadeGoal, 195)
+			s.Run(lf, rf)
+			continue
+		}
+		if lf, rf, stuck := unstuck.Check(pos, dir, 185); stuck {
 			s.Run(lf, rf)
 			continue
 		}
@@ -76,8 +81,14 @@ func (s *Sniper) Start(commandChan chan ui.Command) {
 		}
 
 		closest, closestDist := sdk.ClosestEnemy(pos, enemies)
+		bunkerTarget, bunkerDist := sdk.PickBunkerTarget(pos, bunkerTargets)
+		if bunkerTarget != nil && (closest == nil || (closestDist > 60.0 && bunkerDist+12.0 < closestDist)) {
+			if sdk.EngageBunkerTarget(&s.BaseBot, pos, dir, energy, bunkerTargets, 175) {
+				continue
+			}
+		}
 		if closest == nil {
-			lf, rf := sdk.SteerTowards(pos, dir, ui.Vector{}, 145)
+			lf, rf := sdk.SteerTowards(pos, dir, sdk.PatrolPoint(pos, step), 155)
 			s.Run(lf, rf)
 			continue
 		}

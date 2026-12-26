@@ -100,6 +100,10 @@ type Catapult struct {
 	energyRegenCarry float64
 	moveEnergyCarry  float64
 	alive            bool
+	retired          bool
+	deaths           int
+	respawns         int
+	respawnTicks     int
 	Bot              ui.AI
 
 	// owning ground instance
@@ -256,8 +260,13 @@ func (self *Catapult) kill() {
 	}
 	self.alive = false
 	self.life = 0
+	self.deaths++
 	self.left_wheel_force = 0
 	self.right_wheel_force = 0
+	self.left_speed_scalar = 0
+	self.right_speed_scalar = 0
+	self.left_wheel_speed = ui.Vector{}
+	self.right_wheel_speed = ui.Vector{}
 
 	// Drop all carried and loaded intact ammo onto the ground around the wreck
 	dropped := make([]*Ball, 0, len(self.balls)+1)
@@ -272,10 +281,11 @@ func (self *Catapult) kill() {
 	self.load_slot = nil
 	self.balls = self.balls[:0]
 	origin := self.pos
+	isRetired := self.retired
 	self.mu.Unlock()
 
-	if len(dropped) > 0 {
-		g := self.getGround()
+	g := self.getGround()
+	if len(dropped) > 0 && g != nil {
 		dropRadius := 1.5
 		half := g.halfSize
 		for i, b := range dropped {
@@ -294,6 +304,15 @@ func (self *Catapult) kill() {
 				Z: g.HeightAt(x, y),
 			}
 		}
+	}
+
+	// When respawn is enabled (and vehicle was not manually retired), schedule an automatic
+	// in-place respawn while keeping the bot/controller goroutines alive and paused on instruction_chan.
+	if g != nil && g.respawnEnabled && !isRetired {
+		self.mu.Lock()
+		self.respawnTicks = RespawnDelayTicks
+		self.mu.Unlock()
+		return
 	}
 
 	self.stopGoroutines()
@@ -328,6 +347,7 @@ type Ground struct {
 	energyRegen         float64
 	repairEnabled       bool
 	repairEnergyPerLife int
+	respawnEnabled      bool
 	wind                ui.Vector
 	windEnabled bool
 	windSpeed   float64

@@ -20,7 +20,7 @@ import (
 
 func main() {
 	tickInterval := flag.Duration("tick", 50*time.Millisecond, "sleep duration per simulation tick (0 for max speed)")
-	maxTicks := flag.Int("max-ticks", 2000, "maximum number of simulation ticks")
+	maxTicks := flag.Int("max-ticks", 2000000, "maximum number of simulation ticks")
 	seed := flag.Int64("seed", 0, "random seed for simulation (0 for auto random)")
 	terrainMode := flag.String("terrain", "hills", "terrain mode: hills or flat")
 	windEnabled := flag.Bool("wind", true, "enable dynamic wind field")

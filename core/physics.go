@@ -114,6 +114,9 @@ func (self *Ground) Update_ground() {
 
 	// 7. Apply terrain pool hazards (lava damage)
 	self.resolveTerrainHazards()
+
+	// 8. Process automatic vehicle respawns when enabled
+	self.processRespawns()
 }
 
 func (self *Ground) updateCatapultPhysics(cata *Catapult, dt float64) {

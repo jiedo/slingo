@@ -940,7 +940,7 @@
       </div>
       <div class="form-field">
         <span>最大 Tick 数</span>
-        <input type="number" id="cfgMaxTicks" min="50" max="20000" value="2000" />
+        <input type="number" id="cfgMaxTicks" min="50" max="10000000" value="2000000" />
       </div>
       <div class="form-field">
         <span>能量恢复 (/tick，0=禁用)</span>
@@ -2266,14 +2266,14 @@ function fillRoundRect(g, x, y, w, h, r) {
   g.closePath();
 }
 
-function drawLabelCanvas(c, name, hexColor, life, maxLife, alive) {
+function drawLabelCanvas(c, name, hexColor, life, maxLife, alive, deaths = 0, respawns = 0, respawnTicks = 0) {
   const g = c.getContext('2d');
   g.clearRect(0, 0, c.width, c.height);
 
-  // Slim low-profile card: name + thin health bar only
+  // Slim low-profile card: name + health bar + death/respawn counters
   const pad = 4;
   fillRoundRect(g, pad, pad, c.width - pad * 2, c.height - pad * 2, 9);
-  g.fillStyle = 'rgba(15, 23, 42, 0.78)';
+  g.fillStyle = 'rgba(15, 23, 42, 0.80)';
   g.fill();
   g.strokeStyle = alive ? hexColor : '#7f1d1d';
   g.lineWidth = 2;
@@ -2281,19 +2281,22 @@ function drawLabelCanvas(c, name, hexColor, life, maxLife, alive) {
 
   // Bot name
   g.fillStyle = alive ? '#f8fafc' : '#94a3b8';
-  g.font = 'bold 24px ui-monospace, SFMono-Regular, Menlo, monospace';
+  g.font = 'bold 23px ui-monospace, SFMono-Regular, Menlo, monospace';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText(alive ? name : `${name} (X)`, c.width / 2, 24);
+  const titleText = alive
+    ? name
+    : (respawnTicks > 0 ? `${name} (复活 ${(respawnTicks * 0.1).toFixed(1)}s)` : `${name} (X)`);
+  g.fillText(titleText, c.width / 2, 22);
 
   // Thin health bar track
   const hpMax = Math.max(1, maxLife || 100);
   const hpCur = Math.max(0, alive ? (life || 0) : 0);
   const hpPct = Math.max(0, Math.min(1, hpCur / hpMax));
   const barX = 18;
-  const barY = 44;
+  const barY = 40;
   const barW = c.width - 36;
-  const barH = 10;
+  const barH = 9;
 
   fillRoundRect(g, barX, barY, barW, barH, 4);
   g.fillStyle = '#0f172a';
@@ -2310,13 +2313,18 @@ function drawLabelCanvas(c, name, hexColor, life, maxLife, alive) {
     g.fillStyle = barColor;
     g.fill();
   }
+
+  // Match death / respawn counters on the vehicle badge
+  g.font = 'bold 16px ui-monospace, SFMono-Regular, Menlo, monospace';
+  g.fillStyle = '#cbd5e1';
+  g.fillText(`💀死 ${deaths || 0}   ♻活 ${respawns || 0}`, c.width / 2, 66);
 }
 
 function createNameSprite(name, hexColor) {
   const c = document.createElement('canvas');
-  c.width = 280;
-  c.height = 66;
-  drawLabelCanvas(c, name, hexColor, 100, 100, true);
+  c.width = 300;
+  c.height = 84;
+  drawLabelCanvas(c, name, hexColor, 100, 100, true, 0, 0, 0);
 
   const tex = new THREE.CanvasTexture(c);
   tex.needsUpdate = true;
@@ -3629,7 +3637,7 @@ async function openNewMatchModal() {
     cfgTerrain.value = cfg.terrain || 'hills';
     cfgWind.value = String(cfg.wind !== false);
     cfgTickMs.value = cfg.tick_ms != null ? cfg.tick_ms : 50;
-    cfgMaxTicks.value = cfg.max_ticks != null ? cfg.max_ticks : 2000;
+    cfgMaxTicks.value = cfg.max_ticks != null ? cfg.max_ticks : 2000000;
     cfgEnergyRegen.value = cfg.energy_regen != null ? cfg.energy_regen : 0;
     cfgEnergyPacks.value = String(cfg.energy_packs !== false);
     if (cfgBunkers) cfgBunkers.value = String(cfg.bunkers != null ? cfg.bunkers : 1);
@@ -3740,7 +3748,7 @@ btnStartMatch.onclick = () => {
     terrain: cfgTerrain.value,
     wind: cfgWind.value === 'true',
     tick_ms: Math.max(0, parseInt(cfgTickMs.value, 10) || 0),
-    max_ticks: Math.max(50, parseInt(cfgMaxTicks.value, 10) || 2000),
+    max_ticks: Math.max(50, parseInt(cfgMaxTicks.value, 10) || 2000000),
     energy_regen: Number.isFinite(regenVal) ? Math.max(0, regenVal) : 0,
     energy_packs: cfgEnergyPacks.value === 'true',
     bunkers: cfgBunkers ? (parseInt(cfgBunkers.value, 10) || 0) : 1,
@@ -3998,6 +4006,9 @@ function formatEventDesc(tick, ev) {
   else if (ev.type === 'bounce') desc += `BOUNCE (${ev.detail})`;
   else if (ev.type === 'pickup_energy') desc += `${ev.actor} ENERGY +${ev.damage}`;
   else if (ev.type === 'pickup_ammo') desc += `${ev.actor} AMMO FULL (${ev.detail || '+' + ev.damage})`;
+  else if (ev.type === 'respawn') desc += `♻ ${ev.actor} RESPAWNED (${ev.detail || ''})`;
+  else if (ev.type === 'bunker_captured') desc += `🏰 ${ev.actor} CAPTURED ${ev.target}!`;
+  else if (ev.type === 'bunker_deploy') desc += `🚀 ${ev.detail} deployed ${ev.target} (${ev.actor})`;
   else desc += ev.type;
   return desc;
 }
@@ -4022,8 +4033,16 @@ function renderSidebar(frame, displayIdx, force = false) {
     refs.el.classList.toggle('dead', !c.alive);
     refs.el.classList.toggle('following', isFollowed);
     refs.followEl.style.display = isFollowed ? 'inline' : 'none';
-    refs.statusEl.textContent = c.alive ? 'ALIVE' : 'DEAD';
-    refs.statusEl.style.color = c.alive ? '#34d399' : '#f87171';
+    if (c.alive) {
+      refs.statusEl.textContent = 'ALIVE';
+      refs.statusEl.style.color = '#34d399';
+    } else if ((c.respawn_ticks || 0) > 0) {
+      refs.statusEl.textContent = `复活 ${(c.respawn_ticks * 0.1).toFixed(1)}s`;
+      refs.statusEl.style.color = '#38bdf8';
+    } else {
+      refs.statusEl.textContent = 'DEAD';
+      refs.statusEl.style.color = '#f87171';
+    }
     refs.hpFill.style.width = `${hpPct.toFixed(1)}%`;
     refs.hpFill.style.background = hpPct > 35 ? '#34d399' : '#f87171';
     refs.hpTxt.textContent = `${c.life}/${c.max_life}`;
@@ -4037,7 +4056,7 @@ function renderSidebar(frame, displayIdx, force = false) {
     refs.posEl.textContent = `pos: ${c.pos.x.toFixed(1)}, ${c.pos.y.toFixed(1)}`;
     refs.zdirEl.textContent = `z: ${c.pos.z.toFixed(1)}m | dir: ${c.direction.toFixed(0)}°`;
     refs.aimEl.textContent = `aim: ${c.aim_direction.toFixed(0)}° / ${c.aim_elevation.toFixed(0)}°`;
-    refs.totalEl.textContent = `总弹: ${totalAmmo}`;
+    refs.totalEl.textContent = `💀${c.deaths || 0} ♻${c.respawns || 0} · 弹${totalAmmo}`;
   }
 
   // Incremental event log update (rebuilds only on rewind/jump, otherwise prepends new events only)
@@ -4308,6 +4327,9 @@ const fxSystem = (() => {
     } else if (ev.type === 'bunker_deploy') {
       spawnRing(x, y + 0.3, z, 11.0, 0x22c55e, 0.75);
       spawnParticles(x, y + 0.6, z, 22, 16, 0x4ade80, 0.7, 1.0, 10);
+    } else if (ev.type === 'respawn') {
+      spawnRing(x, y + 0.4, z, 10.5, 0x38bdf8, 0.8);
+      spawnParticles(x, y + 0.8, z, 20, 14, 0x7dd3fc, 0.65, 1.0, -4);
     } else if (ev.type === 'bunker_mortar_impact') {
       if (bunkerSystem) bunkerSystem.onBunkerEvent(ev);
       spawnRing(x, y, z, 10.5, 0xef4444, 0.65);
@@ -4462,10 +4484,10 @@ function syncDiscreteState(frame) {
     if (obj.lights) {
       for (let li = 0; li < obj.lights.length; li++) obj.lights[li].visible = !!c.alive;
     }
-    obj.labelMat.opacity = c.alive ? 1.0 : 0.45;
-    const labelKey = `${c.life}/${c.max_life}|${c.alive}`;
+    obj.labelMat.opacity = c.alive ? 1.0 : 0.65;
+    const labelKey = `${c.life}/${c.max_life}|${c.alive}|${c.deaths || 0}|${c.respawns || 0}|${c.respawn_ticks || 0}`;
     if (obj.labelKey !== labelKey) {
-      drawLabelCanvas(obj.labelCanvas, c.name, obj.labelColor, c.life, c.max_life, c.alive);
+      drawLabelCanvas(obj.labelCanvas, c.name, obj.labelColor, c.life, c.max_life, c.alive, c.deaths || 0, c.respawns || 0, c.respawn_ticks || 0);
       obj.labelTex.needsUpdate = true;
       obj.labelKey = labelKey;
 

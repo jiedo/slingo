@@ -59,6 +59,7 @@ func (sc *Scavenger) Start(commandChan chan ui.Command) {
 	step := 0
 	evadeHold := 0
 	var evadeGoal ui.Vector
+	var unstuck sdk.WallUnstuck
 
 	for !sc.IsStopped() {
 		step++
@@ -69,7 +70,7 @@ func (sc *Scavenger) Start(commandChan chan ui.Command) {
 
 		pos := sc.GetPosition()
 		dir := sc.GetDirection()
-		pills, enemies, packs := sc.ScanAll(0, 360, 280)
+		pills, enemies, packs, bunkerTargets := sc.ScanFull(0, 360, 280)
 		if sc.IsStopped() {
 			return
 		}
@@ -83,6 +84,10 @@ func (sc *Scavenger) Start(commandChan chan ui.Command) {
 		if evadeHold > 0 {
 			evadeHold--
 			lf, rf := sdk.SteerTowards(pos, dir, evadeGoal, 195)
+			sc.Run(lf, rf)
+			continue
+		}
+		if lf, rf, stuck := unstuck.Check(pos, dir, 185); stuck {
 			sc.Run(lf, rf)
 			continue
 		}
@@ -138,6 +143,12 @@ func (sc *Scavenger) Start(commandChan chan ui.Command) {
 		sdk.EnsureLoaded(&sc.BaseBot, ui.Plumbum)
 
 		target, dist := sdk.PickOpportunisticTarget(pos, enemies, 55.0, 115.0)
+		bunkerTarget, bunkerDist := sdk.PickBunkerTarget(pos, bunkerTargets)
+		if bunkerTarget != nil && (target == nil || (dist > 55.0 && bunkerDist+12.0 < dist)) {
+			if sdk.EngageBunkerTarget(&sc.BaseBot, pos, dir, energy, bunkerTargets, 175) {
+				continue
+			}
+		}
 		if target != nil {
 			// Stay mobile at mid-long range
 			toTarget := sdk.Bearing(pos, target.Pos)
@@ -165,7 +176,7 @@ func (sc *Scavenger) Start(commandChan chan ui.Command) {
 				}
 			}
 		} else {
-			lf, rf := sdk.SteerTowards(pos, dir, ui.Vector{}, 145)
+			lf, rf := sdk.SteerTowards(pos, dir, sdk.PatrolPoint(pos, step), 155)
 			sc.Run(lf, rf)
 		}
 	}

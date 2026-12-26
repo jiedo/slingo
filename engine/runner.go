@@ -93,7 +93,7 @@ func (c MatchConfig) Normalize() (MatchConfig, error) {
 		out.TickMs = 0
 	}
 	if out.MaxTicks <= 0 {
-		out.MaxTicks = 2000
+		out.MaxTicks = 2000000
 	}
 	if out.RemoteBots < 0 {
 		out.RemoteBots = 0
@@ -416,6 +416,8 @@ func RunMatchWithControl(
 		}
 		g.NewBall(a.mat, ui.Vector{X: a.x, Y: a.y, Z: 0}, false)
 	}
+
+	g.SetRespawnEnabled(true)
 
 	totalBots := len(localRoster) + cfg.RemoteBots + len(cfg.HumanSeats)
 	spawnIdx := 0

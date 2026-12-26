@@ -23,6 +23,7 @@ func (d *Dodger) Start(commandChan chan ui.Command) {
 	step := 0
 	evadeHold := 0
 	var evadeGoal ui.Vector
+	var unstuck sdk.WallUnstuck
 
 	for !d.IsStopped() {
 		step++
@@ -33,7 +34,7 @@ func (d *Dodger) Start(commandChan chan ui.Command) {
 
 		pos := d.GetPosition()
 		dir := d.GetDirection()
-		pills, enemies, packs := d.ScanAll(0, 360, 270)
+		pills, enemies, packs, bunkerTargets := d.ScanFull(0, 360, 280)
 		if d.IsStopped() {
 			return
 		}
@@ -47,6 +48,10 @@ func (d *Dodger) Start(commandChan chan ui.Command) {
 		if evadeHold > 0 {
 			evadeHold--
 			lf, rf := sdk.SteerTowards(pos, dir, evadeGoal, 200)
+			d.Run(lf, rf)
+			continue
+		}
+		if lf, rf, stuck := unstuck.Check(pos, dir, 190); stuck {
 			d.Run(lf, rf)
 			continue
 		}
@@ -84,6 +89,12 @@ func (d *Dodger) Start(commandChan chan ui.Command) {
 		}
 
 		target, dist := sdk.PickOpportunisticTarget(pos, enemies, 48.0, 110.0)
+		bunkerTarget, bunkerDist := sdk.PickBunkerTarget(pos, bunkerTargets)
+		if bunkerTarget != nil && (target == nil || (dist > 55.0 && bunkerDist+12.0 < dist)) {
+			if sdk.EngageBunkerTarget(&d.BaseBot, pos, dir, energy, bunkerTargets, 180) {
+				continue
+			}
+		}
 		if target != nil {
 			// High-speed continuous S-curve weaving to defeat enemy lead prediction
 			toTarget := sdk.Bearing(pos, target.Pos)
@@ -112,7 +123,7 @@ func (d *Dodger) Start(commandChan chan ui.Command) {
 				}
 			}
 		} else {
-			lf, rf := sdk.SteerTowards(pos, dir, ui.Vector{}, 145)
+			lf, rf := sdk.SteerTowards(pos, dir, sdk.PatrolPoint(pos, step), 155)
 			d.Run(lf, rf)
 		}
 	}

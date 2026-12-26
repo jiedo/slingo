@@ -16,6 +16,9 @@ type CatapultSnapshot struct {
 	OwnerPlayerID   string       `json:"owner_player_id,omitempty"`
 	FromBunkerID    int          `json:"from_bunker_id,omitempty"`
 	Alive           bool         `json:"alive"`
+	Deaths          int          `json:"deaths"`
+	Respawns        int          `json:"respawns"`
+	RespawnTicks    int          `json:"respawn_ticks,omitempty"`
 	Life            int          `json:"life"`
 	MaxLife         int          `json:"max_life"`
 	Energy          int          `json:"energy"`
@@ -237,6 +240,9 @@ func (self *Ground) Snapshot() FrameSnapshot {
 			OwnerPlayerID:   c.ownerPlayerID,
 			FromBunkerID:    c.fromBunkerID,
 			Alive:           c.alive,
+			Deaths:          c.deaths,
+			Respawns:        c.respawns,
+			RespawnTicks:    c.respawnTicks,
 			Life:            c.life,
 			MaxLife:         c.max_life,
 			Energy:          c.energy,
