@@ -588,19 +588,22 @@ func (self *Ground) processRespawns() {
 		}
 		// Revive this catapult!
 		fromBunkerID := cata.fromBunkerID
+		deathPos := cata.pos
 		cata.mu.Unlock()
 
 		var spawnPos ui.Vector
 		var facing float64
+		var respawnPointName string
 		if fromBunkerID > 0 {
 			if b := self.BunkerByID(fromBunkerID); b != nil && !b.Destroyed && b.IsAlliedWith(cata) {
 				spawnPos, facing = self.ChooseBunkerDeployPos(b)
+				respawnPointName = b.Name
 			} else {
-				spawnPos = self.chooseSafeSpawnPos()
+				spawnPos, respawnPointName = self.chooseRemoteRespawnPos(deathPos, cata)
 				facing = normalizeAngle(math.Atan2(-spawnPos.Y, -spawnPos.X) * 180.0 / math.Pi)
 			}
 		} else {
-			spawnPos = self.chooseSafeSpawnPos()
+			spawnPos, respawnPointName = self.chooseRemoteRespawnPos(deathPos, cata)
 			facing = normalizeAngle(math.Atan2(-spawnPos.Y, -spawnPos.X) * 180.0 / math.Pi)
 		}
 
@@ -641,13 +644,17 @@ func (self *Ground) processRespawns() {
 		respawns := cata.respawns
 		cata.mu.Unlock()
 
-		glog.Infof("[tick %d] RESPAWN! %s revived at (%.1f, %.1f) (deaths=%d, respawns=%d)",
-			self.tick, name, spawnPos.X, spawnPos.Y, deaths, respawns)
+		detail := fmt.Sprintf("deaths=%d respawns=%d", deaths, respawns)
+		if respawnPointName != "" {
+			detail = fmt.Sprintf("point=%s %s", respawnPointName, detail)
+		}
+		glog.Infof("[tick %d] RESPAWN! %s revived at %s (%.1f, %.1f) (deaths=%d, respawns=%d)",
+			self.tick, name, respawnPointName, spawnPos.X, spawnPos.Y, deaths, respawns)
 		self.recordEvent(FrameEvent{
 			Type:   "respawn",
 			Actor:  name,
 			Pos:    toVec3(spawnPos),
-			Detail: fmt.Sprintf("deaths=%d respawns=%d", deaths, respawns),
+			Detail: detail,
 		})
 	}
 }
@@ -729,6 +736,207 @@ func (self *Ground) ProcessPendingSpawns() {
 			req.resultCh <- cata
 		}
 	}
+}
+
+type secondaryRespawnPoint struct {
+	name string
+	pos  ui.Vector
+}
+
+// secondaryRespawnPoints returns outer-perimeter secondary respawn points located far from the
+// central battlefield, each validated to be clear of bunkers and terrain hazard pools.
+func (self *Ground) secondaryRespawnPoints() []secondaryRespawnPoint {
+	half := self.halfSize
+	if half <= 0 {
+		half = ArenaHalfSize
+	}
+	corner := half * 0.84
+	edge := half * 0.88
+	maxCoord := half - 12.0
+	if maxCoord < 10.0 {
+		maxCoord = half * 0.9
+	}
+
+	raw := []secondaryRespawnPoint{
+		{name: "NW-Outpost", pos: ui.Vector{X: -corner, Y: corner}},
+		{name: "NE-Outpost", pos: ui.Vector{X: corner, Y: corner}},
+		{name: "SE-Outpost", pos: ui.Vector{X: corner, Y: -corner}},
+		{name: "SW-Outpost", pos: ui.Vector{X: -corner, Y: -corner}},
+		{name: "N-Outpost", pos: ui.Vector{X: 0, Y: edge}},
+		{name: "E-Outpost", pos: ui.Vector{X: edge, Y: 0}},
+		{name: "S-Outpost", pos: ui.Vector{X: 0, Y: -edge}},
+		{name: "W-Outpost", pos: ui.Vector{X: -edge, Y: 0}},
+	}
+
+	isClear := func(x, y float64) bool {
+		if self.IsPointInsideAnyBunker(x, y, 12.0) {
+			return false
+		}
+		if self.terrain != nil && self.terrain.ObstacleAt(x, y) != nil {
+			return false
+		}
+		return true
+	}
+
+	out := make([]secondaryRespawnPoint, 0, len(raw))
+	for _, pt := range raw {
+		x := clampFloat(pt.pos.X, -maxCoord, maxCoord)
+		y := clampFloat(pt.pos.Y, -maxCoord, maxCoord)
+		if !isClear(x, y) {
+			found := false
+			for ring := 1; ring <= 3 && !found; ring++ {
+				dist := float64(ring) * 12.0
+				for k := 0; k < 8; k++ {
+					ang := float64(k) * (math.Pi / 4.0)
+					cx := clampFloat(x+dist*math.Cos(ang), -maxCoord, maxCoord)
+					cy := clampFloat(y+dist*math.Sin(ang), -maxCoord, maxCoord)
+					if isClear(cx, cy) {
+						x, y = cx, cy
+						found = true
+						break
+					}
+				}
+			}
+			if !found {
+				continue
+			}
+		}
+		out = append(out, secondaryRespawnPoint{
+			name: pt.name,
+			pos:  ui.Vector{X: x, Y: y, Z: self.HeightAt(x, y)},
+		})
+	}
+	return out
+}
+
+// chooseRemoteRespawnPos selects a secondary outer-perimeter respawn point far from both
+// the vehicle's death location and the active battlefield (alive enemies and bunkers).
+func (self *Ground) chooseRemoteRespawnPos(deathPos ui.Vector, selfCata *Catapult) (ui.Vector, string) {
+	points := self.secondaryRespawnPoints()
+	if len(points) == 0 {
+		return self.chooseSafeSpawnPos(), ""
+	}
+
+	selfFaction := ""
+	if selfCata != nil {
+		selfFaction = selfCata.FactionKey()
+	}
+
+	// Compute active battlefield centroid from alive vehicles and intact bunkers
+	bfX, bfY := 0.0, 0.0
+	bfWeight := 0.0
+	for _, b := range self.bunkers {
+		if b == nil || b.Destroyed {
+			continue
+		}
+		bfX += b.Center.X
+		bfY += b.Center.Y
+		bfWeight += 1.0
+	}
+
+	type aliveInfo struct {
+		pos       ui.Vector
+		isHostile bool
+	}
+	aliveVehicles := make([]aliveInfo, 0, len(self.catapults))
+	for _, c := range self.catapults {
+		if c == nil || c == selfCata || !c.IsAlive() {
+			continue
+		}
+		c.mu.RLock()
+		cPos := c.pos
+		cFaction := c.factionKeyLocked()
+		c.mu.RUnlock()
+		hostile := selfFaction == "" || cFaction != selfFaction
+		aliveVehicles = append(aliveVehicles, aliveInfo{pos: cPos, isHostile: hostile})
+		w := 1.0
+		if hostile {
+			w = 1.5
+		}
+		bfX += cPos.X * w
+		bfY += cPos.Y * w
+		bfWeight += w
+	}
+	if bfWeight > 0 {
+		bfX /= bfWeight
+		bfY /= bfWeight
+	}
+
+	half := self.halfSize
+	if half <= 0 {
+		half = ArenaHalfSize
+	}
+	minDeathDist := math.Max(120.0, half*0.55)
+
+	bestIdx := 0
+	bestScore := math.Inf(-1)
+	for i, pt := range points {
+		deathDist := math.Hypot(pt.pos.X-deathPos.X, pt.pos.Y-deathPos.Y)
+		battlefieldDist := math.Hypot(pt.pos.X-bfX, pt.pos.Y-bfY)
+		originDist := math.Hypot(pt.pos.X, pt.pos.Y)
+
+		minEnemyDist := math.Inf(1)
+		minAnyAliveDist := math.Inf(1)
+		for _, av := range aliveVehicles {
+			d := math.Hypot(pt.pos.X-av.pos.X, pt.pos.Y-av.pos.Y)
+			if d < minAnyAliveDist {
+				minAnyAliveDist = d
+			}
+			if av.isHostile && d < minEnemyDist {
+				minEnemyDist = d
+			}
+		}
+		if math.IsInf(minEnemyDist, 1) {
+			minEnemyDist = battlefieldDist
+		}
+
+		score := minEnemyDist*1.4 + deathDist*1.0 + battlefieldDist*0.6 + originDist*0.25
+		if deathDist < minDeathDist {
+			score -= 500.0
+		}
+		if minAnyAliveDist < 25.0 {
+			score -= 400.0
+		}
+		// Small tie-breaking jitter so equally remote outposts vary naturally
+		if self.rng != nil {
+			score += self.rng.Float64() * 12.0
+		}
+
+		if score > bestScore {
+			bestScore = score
+			bestIdx = i
+		}
+	}
+
+	chosen := points[bestIdx]
+	finalPos := chosen.pos
+
+	// Apply a small safe offset around the outpost so simultaneous respawns don't stack on top of each other
+	maxCoord := half - 10.0
+	for attempt := 0; attempt < 8; attempt++ {
+		tooClose := false
+		for _, av := range aliveVehicles {
+			if math.Hypot(finalPos.X-av.pos.X, finalPos.Y-av.pos.Y) < CatapultRadius*3.0 {
+				tooClose = true
+				break
+			}
+		}
+		if !tooClose {
+			break
+		}
+		ang := float64(attempt) * (math.Pi / 4.0)
+		if self.rng != nil {
+			ang += self.rng.Float64() * 0.4
+		}
+		cx := clampFloat(chosen.pos.X+10.0*math.Cos(ang), -maxCoord, maxCoord)
+		cy := clampFloat(chosen.pos.Y+10.0*math.Sin(ang), -maxCoord, maxCoord)
+		if !self.IsPointInsideAnyBunker(cx, cy, 10.0) && (self.terrain == nil || self.terrain.ObstacleAt(cx, cy) == nil) {
+			finalPos = ui.Vector{X: cx, Y: cy, Z: self.HeightAt(cx, cy)}
+		}
+	}
+
+	finalPos.Z = self.HeightAt(finalPos.X, finalPos.Y)
+	return finalPos, chosen.name
 }
 
 func (self *Ground) chooseSafeSpawnPos() ui.Vector {

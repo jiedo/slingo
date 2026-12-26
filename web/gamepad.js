@@ -35,7 +35,7 @@
   function sampleTerrainHeight(terrain, halfSize, x, y) {
     if (!terrain || !Array.isArray(terrain.heights) || !terrain.grid_size) return 0;
     const n = terrain.grid_size;
-    const half = halfSize || 260;
+    const half = halfSize || 520;
     const u = clamp((x + half) / (2 * half), 0, 1) * (n - 1);
     const v = clamp((y + half) / (2 * half), 0, 1) * (n - 1);
     const i0 = Math.floor(u), j0 = Math.floor(v);
@@ -210,7 +210,7 @@
     const mx = mine.pos.x, my = mine.pos.y, mz = mine.pos.z;
     const tvx = (target.speed && target.speed.x) || 0;
     const tvy = (target.speed && target.speed.y) || 0;
-    const half = halfSize || 260;
+    const half = halfSize || 520;
     const useExactZ = !!target.useExactZ;
 
     const highSpeed = getPreferredAutoAimSpeed(mine, preferredAmmo);
@@ -391,7 +391,7 @@
       this.preferredAmmo = 'stone';
 
       this.terrain = null;
-      this.arenaHalf = 260;
+      this.arenaHalf = 520;
       this.lockedSolution = null;
       this.scopeProjectedTargets = [];
 

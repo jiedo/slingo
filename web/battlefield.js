@@ -740,7 +740,7 @@
   // 4. Atmospheric Sky Dome with Live Wind-Driven Drifting Cloud Deck
   // =========================================================================
   function createSkyDome(THREE, sunDir) {
-    const skyGeo = new THREE.SphereGeometry(2400, 40, 24);
+    const skyGeo = new THREE.SphereGeometry(5200, 40, 24);
     const skyUniforms = {
       uTime: { value: 0 },
       uWindOffset: { value: new THREE.Vector2(0, 0) },
@@ -1088,7 +1088,7 @@
     let windMotes = null;
     let currentQuality = 'balanced';
     let lastTerrainData = null;
-    let lastHalfSize = 260;
+    let lastHalfSize = 520;
 
     // Live wind state (Slingo X, Y -> Three X, -Z)
     const windVec = { x: 0, z: 0, speed: 0 };
@@ -1664,7 +1664,7 @@
     function buildTerrain(t, halfSize) {
       disposeTerrainGroup();
       lastTerrainData = t;
-      const half = halfSize || 260;
+      const half = halfSize || 520;
       lastHalfSize = half;
 
       if (updateSunShadowFrustum) updateSunShadowFrustum(half);

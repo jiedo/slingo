@@ -1134,10 +1134,10 @@ const btnFsRematch = document.getElementById('btnFsRematch');
 // Three.js scene setup (mapping Slingo (x, y, z) -> Three (x, z, -y))
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9fc4de);
-scene.fog = new THREE.FogExp2(0xc4d9e8, 0.00068);
+scene.fog = new THREE.FogExp2(0xc4d9e8, 0.00038);
 
-let currentArenaHalf = 260;
-const camera = new THREE.PerspectiveCamera(48, sceneRoot.clientWidth / Math.max(1, sceneRoot.clientHeight), 0.5, 3600);
+let currentArenaHalf = 520;
+const camera = new THREE.PerspectiveCamera(48, sceneRoot.clientWidth / Math.max(1, sceneRoot.clientHeight), 0.5, 7000);
 camera.rotation.order = 'YXZ';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -1154,7 +1154,7 @@ sceneRoot.appendChild(renderer.domElement);
 
 // Terrain metadata for accurate bilinear height sampling (anti-underground collision)
 const terrainMeta = {
-  half: 260,
+  half: 520,
   gridSize: 21,
   heights: null,
   minHeight: 0,
@@ -1229,7 +1229,7 @@ const camCtrl = (() => {
 
   const _raycaster = new THREE.Raycaster();
   const _ndc = new THREE.Vector2();
-  const _tmpCam = new THREE.PerspectiveCamera(48, 1, 0.5, 2200);
+  const _tmpCam = new THREE.PerspectiveCamera(48, 1, 0.5, 7000);
   _tmpCam.rotation.order = 'YXZ';
   const _plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const _hit = new THREE.Vector3();
@@ -1905,7 +1905,7 @@ scene.add(fillLight);
 })();
 
 function updateSunShadowFrustum(half) {
-  const h = half || currentArenaHalf || 260;
+  const h = half || currentArenaHalf || 520;
   sunLight.position.copy(sunDir).multiplyScalar(h * 1.95);
   sunLight.target.position.set(0, 0, 0);
   const extent = h * 1.18;
@@ -2234,7 +2234,7 @@ hudCompass.querySelectorAll('button[data-preset]').forEach((btn) => {
 });
 
 function buildTerrain3D(t, halfSize) {
-  const half = halfSize || 260;
+  const half = halfSize || 520;
   const halfChanged = Math.abs(half - currentArenaHalf) > 1;
   if (halfChanged) {
     currentArenaHalf = half;
@@ -4660,7 +4660,7 @@ function renderCombatRadar(frame, mine) {
   const size = radarCanvas.width;
   ctx.clearRect(0, 0, size, size);
 
-  const half = (frame && frame.arena_half_size) || currentArenaHalf || 260;
+  const half = (frame && frame.arena_half_size) || currentArenaHalf || 520;
   const pad = 8;
   const inner = size - pad * 2;
   const toR = (wx, wy) => ({
@@ -5028,13 +5028,22 @@ function interpolateTimeline(idxA, idxB, alpha, dt) {
     const vyB = (cB.speed && cB.speed.y) || 0;
     const vzB = (cB.speed && cB.speed.z) || 0;
 
-    // Velocity-continuous cubic Hermite interpolation in 3D space
-    const wx = (idxA === idxB) ? cA.pos.x : hermite(cA.pos.x, vxA * tickDt, cB.pos.x, vxB * tickDt, alpha);
-    const wy = (idxA === idxB) ? cA.pos.y : hermite(cA.pos.y, vyA * tickDt, cB.pos.y, vyB * tickDt, alpha);
-    const wz = (idxA === idxB) ? cA.pos.z : hermite(cA.pos.z, vzA * tickDt, cB.pos.z, vzB * tickDt, alpha);
+    // Snap immediately on respawn/teleport so vehicles don't streak across the battlefield
+    const teleported = (!cA.alive && cB.alive) || Math.hypot(cB.pos.x - cA.pos.x, cB.pos.y - cA.pos.y) > 25;
+    let wx, wy, wz, dirRad;
+    if (teleported) {
+      wx = cB.pos.x;
+      wy = cB.pos.y;
+      wz = cB.pos.z;
+      dirRad = (cB.direction * Math.PI) / 180;
+    } else {
+      // Velocity-continuous cubic Hermite interpolation in 3D space
+      wx = (idxA === idxB) ? cA.pos.x : hermite(cA.pos.x, vxA * tickDt, cB.pos.x, vxB * tickDt, alpha);
+      wy = (idxA === idxB) ? cA.pos.y : hermite(cA.pos.y, vyA * tickDt, cB.pos.y, vyB * tickDt, alpha);
+      wz = (idxA === idxB) ? cA.pos.z : hermite(cA.pos.z, vzA * tickDt, cB.pos.z, vzB * tickDt, alpha);
+      dirRad = lerpAngleRad((cA.direction * Math.PI) / 180, (cB.direction * Math.PI) / 180, alpha);
+    }
     obj.root.position.set(wx, wz, -wy);
-
-    const dirRad = lerpAngleRad((cA.direction * Math.PI) / 180, (cB.direction * Math.PI) / 180, alpha);
     obj.chassis.rotation.y = dirRad;
 
     // Client-side 0ms turret prediction for the human player's own tank

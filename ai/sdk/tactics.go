@@ -12,8 +12,8 @@ const (
 	airDragApprox       = 0.02
 	maxFireSpeed        = 75.0
 	minFireSpeed        = 5.0
-	arenaHalfSizeApprox = 160.0
-	arenaSafeMargin     = 138.0
+	arenaHalfSizeApprox = 520.0
+	arenaSafeMargin     = 460.0
 )
 
 func NormalizeAngle(deg float64) float64 {

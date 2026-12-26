@@ -15,8 +15,8 @@ const (
 	AngularFrictionScale    float64 = 4.5  // lateral track scrubbing multiplier for differential steering
 	DrivetrainBrakeFriction float64 = 0.75 // extra motor/drivetrain braking when coasting or reverse-braking
 	AirDrag           float64 = 0.02  // aerodynamic drag coefficient
-	ArenaHalfSize     float64 = 260.0 // arena spans [-ArenaHalfSize, ArenaHalfSize] on X and Y
-	TerrainGridSize   int     = 81    // terrain snapshot sample resolution (81x81)
+	ArenaHalfSize     float64 = 520.0 // arena spans [-ArenaHalfSize, ArenaHalfSize] (1040m x 1040m, 4x area)
+	TerrainGridSize   int     = 101   // terrain snapshot sample resolution (101x101)
 	MaxWindSpeed      float64 = 8.0   // max horizontal wind speed (m/s)
 	WindChangeRate    float64 = 0.25  // per-tick wind speed drift amplitude
 	SlopeGravityScale float64 = 0.25  // gravity scale along terrain slope (felt on hills without stalling)
@@ -87,8 +87,8 @@ const (
 
 // Map energy packs defaults
 const (
-	DefaultEnergyPackCount        int     = 12
-	DefaultEnergyPackMax          int     = 16
+	DefaultEnergyPackCount        int     = 24
+	DefaultEnergyPackMax          int     = 32
 	DefaultEnergyPackAmount       int     = 25
 	DefaultEnergyPackRespawnTicks int     = 60
 	EnergyPackRadius              float64 = 1.5
@@ -96,16 +96,16 @@ const (
 
 // Map ammo packs defaults (comparable density to energy packs)
 const (
-	DefaultAmmoPackCount        int     = 12
-	DefaultAmmoPackMax          int     = 16
+	DefaultAmmoPackCount        int     = 24
+	DefaultAmmoPackMax          int     = 32
 	DefaultAmmoPackRespawnTicks int     = 60
 	AmmoPackRadius              float64 = 1.5
 )
 
 // Terrain obstacle pools (lava & water)
 const (
-	DefaultLavaPoolCount  int     = 4
-	DefaultWaterPoolCount int     = 4
+	DefaultLavaPoolCount  int     = 8
+	DefaultWaterPoolCount int     = 8
 	LavaDamagePerTick     int     = 2    // HP lost per tick while inside a lava pool
 	LavaFrictionBonus     float64 = 0.35 // viscous magma drag bonus
 	WaterFrictionBonus    float64 = 0.85 // water drag bonus slowing vehicles

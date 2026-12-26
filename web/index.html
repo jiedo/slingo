@@ -1659,6 +1659,16 @@
 
     const interpCata = (cA) => {
       const cB = _cataMapB.get(cA.name) || cA;
+      const teleported = (!cA.alive && cB.alive) || Math.hypot(cB.pos.x - cA.pos.x, cB.pos.y - cA.pos.y) > 25;
+      if (teleported) {
+        return {
+          x: cB.pos.x,
+          y: cB.pos.y,
+          z: cB.pos.z,
+          dir: cB.direction,
+          aimDir: cB.aim_direction,
+        };
+      }
       const same = idxA === idxB || cA === cB;
       const vxA = (cA.speed && cA.speed.x) || 0, vyA = (cA.speed && cA.speed.y) || 0, vzA = (cA.speed && cA.speed.z) || 0;
       const vxB = (cB.speed && cB.speed.x) || 0, vyB = (cB.speed && cB.speed.y) || 0, vzB = (cB.speed && cB.speed.z) || 0;

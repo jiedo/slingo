@@ -189,8 +189,8 @@ func (self *Ground) ConfigureBunkers(count int) {
 		if self.halfSize > 0 && hs > self.halfSize*0.20 {
 			hs = self.halfSize * 0.20
 		}
-		offX := math.Min(115.0, self.halfSize*0.44)
-		offY := math.Min(88.0, self.halfSize*0.34)
+		offX := math.Min(190.0, self.halfSize*0.36)
+		offY := math.Min(145.0, self.halfSize*0.28)
 		specs = []placement{
 			{
 				name:     "Citadel-Alpha",

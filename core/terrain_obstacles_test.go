@@ -12,8 +12,8 @@ func TestExpandedTerrainAndPoolGeneration(t *testing.T) {
 	g.ConfigureEnvironment("hills", false)
 
 	snap := g.Snapshot()
-	if snap.ArenaHalfSize != ArenaHalfSize || snap.ArenaHalfSize < 200 {
-		t.Fatalf("expected expanded arena half size >= 200, got %v", snap.ArenaHalfSize)
+	if snap.ArenaHalfSize != ArenaHalfSize || snap.ArenaHalfSize < 500 {
+		t.Fatalf("expected expanded arena half size >= 500, got %v", snap.ArenaHalfSize)
 	}
 	if snap.Terrain == nil {
 		t.Fatalf("expected terrain snapshot at tick 0")

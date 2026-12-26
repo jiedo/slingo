@@ -307,7 +307,8 @@ func (self *Catapult) kill() {
 	}
 
 	// When respawn is enabled (and vehicle was not manually retired), schedule an automatic
-	// in-place respawn while keeping the bot/controller goroutines alive and paused on instruction_chan.
+	// respawn at a secondary remote respawn point while keeping the bot/controller goroutines alive
+	// and paused on instruction_chan.
 	if g != nil && g.respawnEnabled && !isRetired {
 		self.mu.Lock()
 		self.respawnTicks = RespawnDelayTicks

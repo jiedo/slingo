@@ -687,3 +687,79 @@ func TestCapturedGateAutoOpensForAlliesAndBunkerRepairMenu(t *testing.T) {
 		t.Fatalf("expected RepairBunker(core) to also heal owner tank, life=%d", healedLife)
 	}
 }
+
+func TestEnemyTankRespawnsAtRemoteSecondaryPointAwayFromDeathAndBattlefield(t *testing.T) {
+	g := NewGround()
+	g.SetSeed(99)
+	g.ConfigureEnvironment("hills", false)
+	g.ConfigureBunkers(1)
+	g.SetRespawnEnabled(true)
+
+	// Human player fighting in the NE quadrant near the central bunker
+	playerTank := g.New_catapult_at(0, 2)
+	playerTank.SetController("human", "human-1")
+	playerTank.mu.Lock()
+	playerTank.name = "Player-1"
+	playerTank.pos = ui.Vector{X: 70, Y: 55, Z: g.HeightAt(70, 55)}
+	playerTank.mu.Unlock()
+
+	// Enemy tank destroyed near the player in the active battlefield
+	deathPos := ui.Vector{X: 90, Y: 65, Z: g.HeightAt(90, 65)}
+	enemyTank := g.New_catapult_at(1, 2)
+	enemyTank.SetController("ai", "")
+	enemyTank.mu.Lock()
+	enemyTank.name = "Enemy-1"
+	enemyTank.pos = deathPos
+	enemyTank.mu.Unlock()
+
+	enemyTank.kill()
+	for i := 0; i < RespawnDelayTicks; i++ {
+		g.processRespawns()
+	}
+
+	if !enemyTank.IsAlive() {
+		t.Fatalf("expected enemy tank to respawn after %d ticks", RespawnDelayTicks)
+	}
+	enemyTank.mu.RLock()
+	respawnPos := enemyTank.pos
+	enemyTank.mu.RUnlock()
+
+	distFromDeath := math.Hypot(respawnPos.X-deathPos.X, respawnPos.Y-deathPos.Y)
+	distFromPlayer := math.Hypot(respawnPos.X-70, respawnPos.Y-55)
+	distFromCenter := math.Hypot(respawnPos.X, respawnPos.Y)
+
+	if distFromDeath < g.halfSize*0.8 {
+		t.Fatalf("expected enemy tank to respawn far from death spot (90,65), got (%.1f, %.1f) dist=%.1f",
+			respawnPos.X, respawnPos.Y, distFromDeath)
+	}
+	if distFromPlayer < g.halfSize*0.8 {
+		t.Fatalf("expected enemy tank to respawn far from alive player (70,55), got (%.1f, %.1f) dist=%.1f",
+			respawnPos.X, respawnPos.Y, distFromPlayer)
+	}
+	if distFromCenter < g.halfSize*0.75 {
+		t.Fatalf("expected enemy tank to respawn at outer secondary point away from battlefield center, got (%.1f, %.1f) r=%.1f",
+			respawnPos.X, respawnPos.Y, distFromCenter)
+	}
+	if g.IsPointInsideAnyBunker(respawnPos.X, respawnPos.Y, 10.0) {
+		t.Fatalf("respawn point (%.1f, %.1f) overlaps bunker", respawnPos.X, respawnPos.Y)
+	}
+	if g.terrain != nil && g.terrain.ObstacleAt(respawnPos.X, respawnPos.Y) != nil {
+		t.Fatalf("respawn point (%.1f, %.1f) overlaps terrain obstacle", respawnPos.X, respawnPos.Y)
+	}
+
+	// Second kill right at the respawned outer outpost: must NOT respawn near that outpost again
+	secondDeathPos := respawnPos
+	enemyTank.kill()
+	for i := 0; i < RespawnDelayTicks; i++ {
+		g.processRespawns()
+	}
+	enemyTank.mu.RLock()
+	secondRespawnPos := enemyTank.pos
+	enemyTank.mu.RUnlock()
+
+	distFromSecondDeath := math.Hypot(secondRespawnPos.X-secondDeathPos.X, secondRespawnPos.Y-secondDeathPos.Y)
+	if distFromSecondDeath < g.halfSize*0.55 {
+		t.Fatalf("expected enemy tank killed at outer outpost (%.1f, %.1f) to respawn at a different remote point, got (%.1f, %.1f) dist=%.1f",
+			secondDeathPos.X, secondDeathPos.Y, secondRespawnPos.X, secondRespawnPos.Y, distFromSecondDeath)
+	}
+}

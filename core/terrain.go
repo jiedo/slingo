@@ -65,16 +65,20 @@ func NewTerrain(rng *rand.Rand, halfSize float64, flat bool) *Terrain {
 	if scale < 0.5 {
 		scale = 0.5
 	}
+	featureScale := math.Min(scale, 2.2)
 
 	if !flat {
 		// Generate rich rolling hills & ridges scaled to the arena size
-		numHills := 12
+		numHills := int(math.Round(12.0 * math.Sqrt(scale)))
+		if numHills < 12 {
+			numHills = 12
+		}
 		t.hills = make([]gaussianHill, 0, numHills)
 		for i := 0; i < numHills; i++ {
 			cx := (rng.Float64()*1.64 - 0.82) * halfSize
 			cy := (rng.Float64()*1.64 - 0.82) * halfSize
 			height := 4.5 + rng.Float64()*13.5 // [4.5, 18.0] meters
-			sigma := (16.0 + rng.Float64()*24.0) * scale
+			sigma := (16.0 + rng.Float64()*24.0) * featureScale
 			t.hills = append(t.hills, gaussianHill{
 				cx:     cx,
 				cy:     cy,
@@ -84,13 +88,16 @@ func NewTerrain(rng *rand.Rand, halfSize float64, flat bool) *Terrain {
 		}
 
 		// Generate friction patches (slick and rough zones)
-		numPatches := 10
+		numPatches := int(math.Round(10.0 * math.Sqrt(scale)))
+		if numPatches < 10 {
+			numPatches = 10
+		}
 		t.patches = make([]frictionPatch, 0, numPatches)
 		for i := 0; i < numPatches; i++ {
 			cx := (rng.Float64()*1.6 - 0.8) * halfSize
 			cy := (rng.Float64()*1.6 - 0.8) * halfSize
 			delta := -0.18 + rng.Float64()*0.55 // roughly [-0.18, +0.37] around base 0.30
-			sigma := (16.0 + rng.Float64()*20.0) * scale
+			sigma := (16.0 + rng.Float64()*20.0) * featureScale
 			t.patches = append(t.patches, frictionPatch{
 				cx:    cx,
 				cy:    cy,
