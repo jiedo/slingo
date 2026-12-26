@@ -109,12 +109,65 @@ type Catapult struct {
 	name             string
 	controller       string // "ai" or "human"
 	playerID         string
+	ownerName        string // non-empty for allied vehicles deployed from a captured bunker
+	ownerPlayerID    string // non-empty when owned by a human player
+	fromBunkerID     int    // bunker ID that deployed this allied vehicle
 	weight           int
 	radius           float64
 	collisionProfile VehicleCollisionProfile
 	capacity_energy  int
 	capacity_weight  int
 	capacity_size    int
+}
+
+// FactionKey returns a stable team identifier shared by a commander, their deployed allied vehicles,
+// and their captured bunkers.
+func (self *Catapult) FactionKey() string {
+	if self == nil {
+		return ""
+	}
+	self.mu.RLock()
+	defer self.mu.RUnlock()
+	return self.factionKeyLocked()
+}
+
+func (self *Catapult) factionKeyLocked() string {
+	if self.ownerPlayerID != "" {
+		return "player:" + self.ownerPlayerID
+	}
+	if self.playerID != "" {
+		return "player:" + self.playerID
+	}
+	if self.ownerName != "" {
+		return "bot:" + self.ownerName
+	}
+	return "bot:" + self.name
+}
+
+// OwnerIdentity returns the (ownerName, ownerPlayerID) that should be credited for captures
+// performed by this catapult (returns the commander's identity for deployed allies).
+func (self *Catapult) OwnerIdentity() (string, string) {
+	if self == nil {
+		return "", ""
+	}
+	self.mu.RLock()
+	defer self.mu.RUnlock()
+	if self.ownerPlayerID != "" || self.ownerName != "" {
+		return self.ownerName, self.ownerPlayerID
+	}
+	return self.name, self.playerID
+}
+
+func sameFaction(a, b *Catapult) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	ka := a.FactionKey()
+	kb := b.FactionKey()
+	return ka != "" && ka == kb
 }
 
 func (self *Catapult) SetController(controller, playerID string) {
@@ -295,9 +348,13 @@ type Ground struct {
 }
 
 type spawnRequest struct {
-	bot        ui.AI
-	controller string
-	playerID   string
-	pos        *ui.Vector
-	resultCh   chan *Catapult
+	bot           ui.AI
+	controller    string
+	playerID      string
+	ownerName     string
+	ownerPlayerID string
+	fromBunkerID  int
+	pos           *ui.Vector
+	facing        *float64
+	resultCh      chan *Catapult
 }

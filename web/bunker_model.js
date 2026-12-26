@@ -1460,6 +1460,155 @@
       }
     }
 
+    function makeOwnershipBannerTexture(line1, line2, borderHex, bgRgba, textHex) {
+      const c = document.createElement('canvas');
+      c.width = 768;
+      c.height = 192;
+      const g = c.getContext('2d');
+      g.clearRect(0, 0, c.width, c.height);
+
+      // Rounded futuristic tactical sign plate
+      const r = 24;
+      g.beginPath();
+      g.moveTo(r + 8, 12);
+      g.lineTo(c.width - r - 8, 12);
+      g.quadraticCurveTo(c.width - 8, 12, c.width - 8, r + 12);
+      g.lineTo(c.width - 8, c.height - r - 12);
+      g.quadraticCurveTo(c.width - 8, c.height - 12, c.width - r - 8, c.height - 12);
+      g.lineTo(r + 8, c.height - 12);
+      g.quadraticCurveTo(8, c.height - 12, 8, c.height - r - 12);
+      g.lineTo(8, r + 12);
+      g.quadraticCurveTo(8, 12, r + 8, 12);
+      g.closePath();
+
+      g.fillStyle = bgRgba;
+      g.fill();
+      g.lineWidth = 8;
+      g.strokeStyle = borderHex;
+      g.stroke();
+
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.font = '900 58px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif';
+      g.fillStyle = textHex;
+      g.fillText(line1, c.width * 0.5, 72);
+
+      if (line2) {
+        g.font = '700 32px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif';
+        g.fillStyle = '#e2e8f0';
+        g.fillText(line2, c.width * 0.5, 138);
+      }
+
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.needsUpdate = true;
+      return t;
+    }
+
+    // Subterranean hangar ramp with stairs, parked reserve tanks & mini-fighter, plus glowing command console
+    function buildHangarBayAndConsole(bx, by, bz) {
+      const grp = new THREE.Group();
+      grp.position.set(bx, by + 0.30, bz);
+
+      const bayMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.9, metalness: 0.35 });
+      const stairMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.72, metalness: 0.45 });
+      const railMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.5, metalness: 0.5 });
+      const glowMat = new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.8 });
+      const tankHullMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.55, metalness: 0.4 });
+      const tankDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.75, metalness: 0.5 });
+      const jetMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.35, metalness: 0.65 });
+
+      // Hangar bay frame positioned in courtyard SE corner near core (+8.5, +8.5)
+      const hangar = new THREE.Group();
+      hangar.position.set(8.2, 0, 8.0);
+
+      // Recessed dark bay floor plate
+      const floor = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.14, 5.4), bayMat);
+      floor.position.set(0, 0.05, 0);
+      hangar.add(floor);
+
+      // Glowing perimeter strip
+      const stripF = new THREE.Mesh(new THREE.BoxGeometry(7.3, 0.12, 0.18), glowMat);
+      stripF.position.set(0, 0.14, 2.75);
+      hangar.add(stripF);
+      const stripB = new THREE.Mesh(new THREE.BoxGeometry(7.3, 0.12, 0.18), glowMat);
+      stripB.position.set(0, 0.14, -2.75);
+      hangar.add(stripB);
+
+      // Access staircase descending on the left side of the hangar bay (6 treads)
+      for (let i = 0; i < 6; i++) {
+        const step = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.12 + i * 0.08, 1.8), stairMat);
+        step.position.set(-4.0 - i * 0.38, 0.06 + i * 0.04, 0);
+        hangar.add(step);
+      }
+      // Stair handrails
+      for (const rz of [-0.95, 0.95]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.10, 0.08), railMat);
+        rail.position.set(-4.9, 0.65, rz);
+        rail.rotation.z = 0.22;
+        hangar.add(rail);
+      }
+
+      // 2 Parked miniature reserve tanks inside the hangar bay
+      for (const tz of [-1.45, 0.25]) {
+        const miniTank = new THREE.Group();
+        miniTank.position.set(-0.9, 0.36, tz);
+        const hull = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.48, 1.15), tankHullMat);
+        miniTank.add(hull);
+        const tracksL = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.34, 0.24), tankDarkMat);
+        tracksL.position.set(0, -0.08, 0.62);
+        miniTank.add(tracksL);
+        const tracksR = tracksL.clone();
+        tracksR.position.z = -0.62;
+        miniTank.add(tracksR);
+        const tur = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.34, 0.72), tankHullMat);
+        tur.position.set(0, 0.38, 0);
+        miniTank.add(tur);
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 1.15, 8), tankDarkMat);
+        barrel.rotation.z = Math.PI / 2;
+        barrel.position.set(0.85, 0.40, 0);
+        miniTank.add(barrel);
+        hangar.add(miniTank);
+      }
+
+      // 1 Sleek parked reserve fighter/drone craft beside the tanks
+      const jet = new THREE.Group();
+      jet.position.set(1.8, 0.44, 0.65);
+      const fuselage = new THREE.Mesh(new THREE.ConeGeometry(0.32, 2.2, 6), jetMat);
+      fuselage.rotation.z = -Math.PI / 2;
+      jet.add(fuselage);
+      const wings = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.08, 2.3), jetMat);
+      wings.position.set(-0.2, -0.04, 0);
+      jet.add(wings);
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.52, 0.08), railMat);
+      tail.position.set(-0.85, 0.22, 0);
+      jet.add(tail);
+      hangar.add(jet);
+
+      grp.add(hangar);
+
+      // Holographic Command Console pedestal right near the core (-6.5, -5.5)
+      const consoleGrp = new THREE.Group();
+      consoleGrp.position.set(-6.5, 0, -5.5);
+      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.95, 1.35, 8), tankDarkMat);
+      ped.position.y = 0.68;
+      consoleGrp.add(ped);
+      const screen = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.85, 0.14), glowMat);
+      screen.position.set(0, 1.65, 0);
+      screen.rotation.x = -0.25;
+      consoleGrp.add(screen);
+      const padRing = new THREE.Mesh(
+        new THREE.RingGeometry(1.3, 1.75, 24),
+        glowMat
+      );
+      padRing.rotation.x = -Math.PI / 2;
+      padRing.position.y = 0.06;
+      consoleGrp.add(padRing);
+      grp.add(consoleGrp);
+
+      return { group: grp, glowMat, screen };
+    }
+
     function createBunker3D(bunker) {
       const root = new THREE.Group();
       const segMeshes = new Map();
@@ -1611,6 +1760,19 @@
         turretMeshes.set(t.id, tm);
       }
 
+      // 6. Subterranean Hangar Bay (stairs + parked reserve tanks/fighter) & Command Console
+      const hangarBay = buildHangarBayAndConsole(bx, by, bz);
+      root.add(hangarBay.group);
+
+      // 7. Floating Ownership Sign Sprite above the bunker roof
+      const bannerMat = new THREE.SpriteMaterial({ transparent: true, depthTest: false });
+      const bannerSprite = new THREE.Sprite(bannerMat);
+      bannerSprite.position.set(bx, by + 18.5, bz);
+      bannerSprite.scale.set(24, 6, 1);
+      bannerSprite.visible = false;
+      bannerSprite.renderOrder = 20;
+      root.add(bannerSprite);
+
       scene.add(root);
       return {
         id: bunker.id,
@@ -1622,6 +1784,10 @@
         coreRing,
         ringMat,
         coreEntry,
+        hangarBay,
+        bannerSprite,
+        bannerMat,
+        lastBannerKey: '',
       };
     }
 
@@ -1648,7 +1814,7 @@
       }
     }
 
-    function updateBunkers3D(frame, dt) {
+    function updateBunkers3D(frame, dt, myPlayerId = '') {
       const stepDt = typeof dt === 'number' && dt > 0 ? dt : 0.016;
       const now = performance.now();
       const elapsed = now * 0.001;
@@ -1666,11 +1832,61 @@
         }
         bg.root.visible = true;
 
+        const isCaptured = !!b.captured;
+        const isMine = !!(isCaptured && myPlayerId && b.owner_player_id === myPlayerId);
         const coreRatio = b.core_max_hp > 0 ? Math.max(0, Math.min(1, b.core_hp / b.core_max_hp)) : 1;
-        bg.ringMat.opacity = b.destroyed ? 0.10 : (0.38 + 0.44 * pulse);
-        bg.ringMat.color.setHex(
-          b.destroyed ? 0x475569 : (coreRatio < 0.40 ? 0xef4444 : (coreRatio < 0.68 ? 0xf59e0b : 0x38bdf8))
-        );
+        bg.ringMat.opacity = b.destroyed ? 0.10 : (0.42 + 0.44 * pulse);
+        if (b.destroyed) {
+          bg.ringMat.color.setHex(0x475569);
+        } else if (isMine) {
+          bg.ringMat.color.setHex(0x22c55e);
+        } else if (isCaptured) {
+          bg.ringMat.color.setHex(0xa855f7);
+        } else {
+          bg.ringMat.color.setHex(coreRatio < 0.40 ? 0xef4444 : (coreRatio < 0.68 ? 0xf59e0b : 0x38bdf8));
+        }
+
+        // Update hangar bay & command console glow
+        if (bg.hangarBay) {
+          bg.hangarBay.glowMat.color.setHex(isMine ? 0x22c55e : (isCaptured ? 0xa855f7 : 0x38bdf8));
+          bg.hangarBay.glowMat.opacity = isCaptured ? (0.62 + 0.34 * pulse) : 0.22;
+          bg.hangarBay.screen.rotation.y = elapsed * 0.8;
+        }
+
+        // Update floating ownership sign above the bunker
+        if (bg.bannerSprite) {
+          if (isCaptured && !b.destroyed) {
+            const allies = b.alive_allies || 0;
+            const maxAllies = b.max_allies || 4;
+            const bannerKey = isMine
+              ? `mine|${allies}|${maxAllies}`
+              : `other|${b.owner_name || ''}`;
+            if (bannerKey !== bg.lastBannerKey) {
+              bg.lastBannerKey = bannerKey;
+              if (bg.bannerMat.map) bg.bannerMat.map.dispose();
+              bg.bannerMat.map = isMine
+                ? makeOwnershipBannerTexture(
+                    '★ 这个地堡是你的 ★',
+                    `靠近核心按 A 释放友军战车 (${allies}/${maxAllies})`,
+                    '#22c55e',
+                    'rgba(5, 46, 22, 0.88)',
+                    '#86efac'
+                  )
+                : makeOwnershipBannerTexture(
+                    `🏴 ${b.owner_name || '敌方'} 的地堡`,
+                    '已占领 · 击破核心可夺回',
+                    '#a855f7',
+                    'rgba(46, 16, 101, 0.88)',
+                    '#e9d5ff'
+                  );
+              bg.bannerMat.needsUpdate = true;
+            }
+            bg.bannerSprite.visible = true;
+            bg.bannerSprite.position.y = b.center.z + 18.2 + Math.sin(elapsed * 2.2) * 0.45;
+          } else {
+            bg.bannerSprite.visible = false;
+          }
+        }
 
         // Animate central reactor core stabilizer rings
         if (bg.coreEntry && !b.destroyed) {
@@ -1706,8 +1922,17 @@
           if (!seg.destroyed && seg.max_hp > 0) {
             const hpRatio = Math.max(0, Math.min(1, seg.hp / seg.max_hp));
             if (seg.kind === 'core') {
-              const cHex = hpRatio < 0.40 ? 0xef4444 : (hpRatio < 0.68 ? 0xf59e0b : 0x0ea5e9);
-              const eHex = hpRatio < 0.40 ? 0xdc2626 : (hpRatio < 0.68 ? 0xd97706 : 0x0284c7);
+              let cHex, eHex;
+              if (isMine) {
+                cHex = hpRatio < 0.40 ? 0xf59e0b : 0x22c55e;
+                eHex = hpRatio < 0.40 ? 0xd97706 : 0x10b981;
+              } else if (isCaptured) {
+                cHex = 0xa855f7;
+                eHex = 0x9333ea;
+              } else {
+                cHex = hpRatio < 0.40 ? 0xef4444 : (hpRatio < 0.68 ? 0xf59e0b : 0x0ea5e9);
+                eHex = hpRatio < 0.40 ? 0xdc2626 : (hpRatio < 0.68 ? 0xd97706 : 0x0284c7);
+              }
               entry.mat.color.setHex(cHex);
               entry.mat.emissive.setHex(eHex);
               entry.mat.emissiveIntensity = 0.65 + 0.72 * pulse;
@@ -1749,9 +1974,10 @@
             tm.barrelPivot.rotation.z = -0.32;
             tm.barrelRecoil.position.x = 0;
           } else {
+            const accentHex = isMine ? 0x22c55e : (isCaptured ? 0xa855f7 : tm.accentColor);
             tm.baseMat.color.setHex(tm.bodyColor);
-            tm.accentMat.color.setHex(tm.accentColor);
-            tm.accentMat.emissive.setHex(tm.accentColor);
+            tm.accentMat.color.setHex(accentHex);
+            tm.accentMat.emissive.setHex(accentHex);
             tm.accentMat.emissiveIntensity = 0.36 + 0.38 * pulse;
             tm.barrelPivot.rotation.z = (t.aim_elevation || 0) * Math.PI / 180;
 
@@ -1841,6 +2067,10 @@
         const p2 = new THREE.Vector3(b.to.x, b.to.z, -b.to.y);
         const dist = p1.distanceTo(p2);
         if (dist > 0.1) {
+          const isFriendlyBeam = !!(b.captured && myPlayerId && b.owner_player_id === myPlayerId);
+          if (beamGrp.children[1] && beamGrp.children[1].material) {
+            beamGrp.children[1].material.color.setHex(isFriendlyBeam ? 0x22c55e : (b.captured ? 0xa855f7 : 0xff1f1f));
+          }
           beamGrp.position.copy(p1).lerp(p2, 0.5);
           beamGrp.scale.set(1, 1, dist);
           beamGrp.lookAt(p2);

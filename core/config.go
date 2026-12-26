@@ -146,6 +146,9 @@ const (
 	BunkerRewardHealAmount     int     = 80
 	BunkerRewardMaxEnergyBonus int     = 40
 	BunkerRewardEnergyRefill   int     = 60
+	BunkerDeployRadius         float64 = 24.0 // proximity radius around captured bunker core to open deploy console
+	BunkerDeployCooldownTicks  int     = 30   // 3.0s cooldown between allied vehicle deployments
+	BunkerMaxAlliesPerBunker   int     = 4    // max simultaneously alive allied vehicles per captured bunker
 )
 
 // Energy & damage scaling

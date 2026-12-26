@@ -12,6 +12,9 @@ type CatapultSnapshot struct {
 	Name            string       `json:"name"`
 	Controller      string       `json:"controller,omitempty"`
 	PlayerID        string       `json:"player_id,omitempty"`
+	OwnerName       string       `json:"owner_name,omitempty"`
+	OwnerPlayerID   string       `json:"owner_player_id,omitempty"`
+	FromBunkerID    int          `json:"from_bunker_id,omitempty"`
 	Alive           bool         `json:"alive"`
 	Life            int          `json:"life"`
 	MaxLife         int          `json:"max_life"`
@@ -117,16 +120,22 @@ type BunkerTurretSnapshot struct {
 }
 
 type BunkerSnapshot struct {
-	ID          int                     `json:"id"`
-	Name        string                  `json:"name"`
-	Center      Vec3Snapshot            `json:"center"`
-	HalfSize    float64                 `json:"half_size"`
-	Destroyed   bool                    `json:"destroyed"`
-	DestroyedBy string                  `json:"destroyed_by,omitempty"`
-	CoreHP      int                     `json:"core_hp"`
-	CoreMaxHP   int                     `json:"core_max_hp"`
-	Segments    []BunkerSegmentSnapshot `json:"segments"`
-	Turrets     []BunkerTurretSnapshot  `json:"turrets"`
+	ID                  int                     `json:"id"`
+	Name                string                  `json:"name"`
+	Center              Vec3Snapshot            `json:"center"`
+	HalfSize            float64                 `json:"half_size"`
+	Destroyed           bool                    `json:"destroyed"`
+	DestroyedBy         string                  `json:"destroyed_by,omitempty"`
+	Captured            bool                    `json:"captured,omitempty"`
+	OwnerName           string                  `json:"owner_name,omitempty"`
+	OwnerPlayerID       string                  `json:"owner_player_id,omitempty"`
+	DeployCooldownTicks int                     `json:"deploy_cooldown_ticks,omitempty"`
+	AliveAllies         int                     `json:"alive_allies,omitempty"`
+	MaxAllies           int                     `json:"max_allies,omitempty"`
+	CoreHP              int                     `json:"core_hp"`
+	CoreMaxHP           int                     `json:"core_max_hp"`
+	Segments            []BunkerSegmentSnapshot `json:"segments"`
+	Turrets             []BunkerTurretSnapshot  `json:"turrets"`
 }
 
 type MortarWarningSnapshot struct {
@@ -137,11 +146,13 @@ type MortarWarningSnapshot struct {
 }
 
 type LaserBeamSnapshot struct {
-	BunkerID int          `json:"bunker_id"`
-	TurretID string       `json:"turret_id"`
-	From     Vec3Snapshot `json:"from"`
-	To       Vec3Snapshot `json:"to"`
-	TTL      int          `json:"ttl"`
+	BunkerID      int          `json:"bunker_id"`
+	TurretID      string       `json:"turret_id"`
+	OwnerPlayerID string       `json:"owner_player_id,omitempty"`
+	Captured      bool         `json:"captured,omitempty"`
+	From          Vec3Snapshot `json:"from"`
+	To            Vec3Snapshot `json:"to"`
+	TTL           int          `json:"ttl"`
 }
 
 type FrameSnapshot struct {
@@ -222,6 +233,9 @@ func (self *Ground) Snapshot() FrameSnapshot {
 			Name:            c.name,
 			Controller:      ctrl,
 			PlayerID:        c.playerID,
+			OwnerName:       c.ownerName,
+			OwnerPlayerID:   c.ownerPlayerID,
+			FromBunkerID:    c.fromBunkerID,
 			Alive:           c.alive,
 			Life:            c.life,
 			MaxLife:         c.max_life,
@@ -271,10 +285,7 @@ func (self *Ground) Snapshot() FrameSnapshot {
 	gameOver := self.IsGameOver()
 	winner := ""
 	if gameOver {
-		alive := self.AliveCatapults()
-		if len(alive) == 1 {
-			winner = alive[0].name
-		}
+		winner = self.WinnerName()
 	}
 
 	packs := make([]EnergyPackSnapshot, 0, len(self.energyPacks))
@@ -350,16 +361,22 @@ func (self *Ground) Snapshot() FrameSnapshot {
 			})
 		}
 		bunkers = append(bunkers, BunkerSnapshot{
-			ID:          b.ID,
-			Name:        b.Name,
-			Center:      toVec3(b.Center),
-			HalfSize:    b.HalfSize,
-			Destroyed:   b.Destroyed,
-			DestroyedBy: b.DestroyedBy,
-			CoreHP:      coreHP,
-			CoreMaxHP:   coreMaxHP,
-			Segments:    segs,
-			Turrets:     turrets,
+			ID:                  b.ID,
+			Name:                b.Name,
+			Center:              toVec3(b.Center),
+			HalfSize:            b.HalfSize,
+			Destroyed:           b.Destroyed,
+			DestroyedBy:         b.DestroyedBy,
+			Captured:            b.Captured,
+			OwnerName:           b.OwnerName,
+			OwnerPlayerID:       b.OwnerPlayerID,
+			DeployCooldownTicks: b.DeployCooldownRemain,
+			AliveAllies:         self.CountAliveAlliesForBunker(b.ID),
+			MaxAllies:           BunkerMaxAlliesPerBunker,
+			CoreHP:              coreHP,
+			CoreMaxHP:           coreMaxHP,
+			Segments:            segs,
+			Turrets:             turrets,
 		})
 	}
 
@@ -382,11 +399,13 @@ func (self *Ground) Snapshot() FrameSnapshot {
 			continue
 		}
 		beams = append(beams, LaserBeamSnapshot{
-			BunkerID: beam.BunkerID,
-			TurretID: beam.TurretID,
-			From:     toVec3(beam.From),
-			To:       toVec3(beam.To),
-			TTL:      beam.TTL,
+			BunkerID:      beam.BunkerID,
+			TurretID:      beam.TurretID,
+			OwnerPlayerID: beam.OwnerPlayerID,
+			Captured:      beam.Captured,
+			From:          toVec3(beam.From),
+			To:            toVec3(beam.To),
+			TTL:           beam.TTL,
 		})
 	}
 

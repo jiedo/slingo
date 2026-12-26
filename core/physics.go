@@ -731,11 +731,23 @@ func (self *Ground) resolveCatapultHits() {
 		bestTOI := limitTOI + 1e-9
 		var bestHitPos ui.Vector
 
+		var srcBunker *Bunker
+		if ball.bunkerOwnerID > 0 {
+			srcBunker = self.BunkerByID(ball.bunkerOwnerID)
+		}
+
 		for _, cata := range self.catapults {
 			if cata == nil || !cata.IsAlive() {
 				continue
 			}
 			if ball.owner == cata && ball.graceTicks > 0 {
+				continue
+			}
+			// Friendly-fire immunity: allied vehicles & captured bunker shells never hit teammates
+			if ball.owner != nil && ball.owner != cata && sameFaction(ball.owner, cata) {
+				continue
+			}
+			if srcBunker != nil && srcBunker.IsAlliedWith(cata) {
 				continue
 			}
 
