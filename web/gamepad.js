@@ -455,6 +455,7 @@
       this._lastLockBannerKey = '';
       this.nearbyOwnedBunker = null;
       this._deployingAlly = false;
+      this._repairingBunker = false;
       this._bunkerConsoleEl = null;
       this._lastBunkerConsoleKey = '';
 
@@ -641,8 +642,14 @@
             this.toggleScope();
           } else if (code === 'KeyL') {
             this.toggleTurretLock();
-          } else if (code === 'KeyB' && this.nearbyOwnedBunker) {
+          } else if (this.nearbyOwnedBunker && code === 'KeyH') {
             this.deployBunkerAlly();
+          } else if (this.nearbyOwnedBunker && (code === 'KeyB' || code === 'KeyJ')) {
+            this.repairBunker('walls');
+          } else if (this.nearbyOwnedBunker && code === 'KeyK') {
+            this.repairBunker('turrets');
+          } else if (this.nearbyOwnedBunker && code === 'KeyU') {
+            this.repairBunker('core');
           }
         }
       });
@@ -1121,6 +1128,43 @@
       }
     }
 
+    async repairBunker(kind) {
+      if (!this.playerId || !this.alive || !this.nearbyOwnedBunker || this._repairingBunker) return;
+      const b = this.nearbyOwnedBunker;
+      if ((b.repair_cooldown_ticks || 0) > 0) {
+        const sec = ((b.repair_cooldown_ticks || 0) * 0.1).toFixed(1);
+        this.flashStatus(`维修系统冷却中，还需 ${sec} 秒`, 1800);
+        return;
+      }
+      this._repairingBunker = true;
+      this._renderBunkerConsole(true);
+      try {
+        const resp = await fetch('/api/bunker/repair', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            player_id: this.playerId,
+            bunker_id: b.id,
+            kind,
+          }),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          this.flashStatus(data.error || '维修失败', 2400);
+          return;
+        }
+        if ((data.repaired || 0) > 0) {
+          this._rumble(140, 0.4, 0.55);
+        }
+        this.flashStatus(`🔧 ${data.message || '维修完成'}`, 2800);
+      } catch (err) {
+        this.flashStatus('维修失败: ' + err.message, 2400);
+      } finally {
+        this._repairingBunker = false;
+        this._renderBunkerConsole(true);
+      }
+    }
+
     _updateAutoLock(frame, mine, force = false) {
       if (!this.scopeEnabled || !mine || !mine.alive || !frame) {
         this.lockedSolution = null;
@@ -1366,10 +1410,14 @@
 
           // LB/L1 (4): toggle ammo & reload
           if (justPressed(4)) this.toggleAmmoAndReload();
-          // X (2): manual reload
+          // X (2): repair bunker turrets when near owned bunker core, otherwise manual reload
           if (justPressed(2)) {
-            this.enqueueAction({ name: 'reload', material: this.preferredAmmo });
-            this.flashStatus(`装填 ${this.preferredAmmo === 'plumbum' ? '铅弹' : '石弹'}`);
+            if (this.nearbyOwnedBunker) {
+              this.repairBunker('turrets');
+            } else {
+              this.enqueueAction({ name: 'reload', material: this.preferredAmmo });
+              this.flashStatus(`装填 ${this.preferredAmmo === 'plumbum' ? '铅弹' : '石弹'}`);
+            }
           }
           // A (0): deploy allied tank when near captured bunker core, otherwise pick up ammo
           if (justPressed(0)) {
@@ -1380,15 +1428,23 @@
               this.flashStatus('拾取附近弹药');
             }
           }
-          // B (1): throw away ammo
+          // B (1): repair bunker walls/gates when near captured bunker core, otherwise throw away ammo
           if (justPressed(1)) {
-            this.enqueueAction({ name: 'throw_away', material: this.preferredAmmo, number: 1 });
-            this.flashStatus('丢弃 1 颗弹药');
+            if (this.nearbyOwnedBunker) {
+              this.repairBunker('walls');
+            } else {
+              this.enqueueAction({ name: 'throw_away', material: this.preferredAmmo, number: 1 });
+              this.flashStatus('丢弃 1 颗弹药');
+            }
           }
-          // Y (3): repair
+          // Y (3): recharge bunker core & self-repair when near owned bunker core, otherwise self-repair
           if (justPressed(3)) {
-            this.enqueueAction({ name: 'repair', life_point: 10 });
-            this.flashStatus('修复生命 +10');
+            if (this.nearbyOwnedBunker) {
+              this.repairBunker('core');
+            } else {
+              this.enqueueAction({ name: 'repair', life_point: 10 });
+              this.flashStatus('修复生命 +10');
+            }
           }
         } else {
           this.adjustingRange = false;
@@ -1688,14 +1744,14 @@
             font-size: clamp(18px, 1.8vw, 26px);
           }
           .bunker-deploy-console {
-            position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%);
+            position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%);
             z-index: 28; pointer-events: auto; user-select: none;
             display: none; flex-direction: column; align-items: center; gap: 8px;
             background: rgba(5, 36, 22, 0.94);
             border: 2px solid #22c55e;
             border-radius: 14px;
-            padding: 12px 22px;
-            min-width: 310px;
+            padding: 12px 18px;
+            min-width: 540px; max-width: 92vw;
             box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65), 0 0 26px rgba(34, 197, 94, 0.35);
             backdrop-filter: blur(8px);
             color: #ecfdf5;
@@ -1706,19 +1762,25 @@
             display: flex; align-items: center; gap: 8px;
           }
           .bdc-sub {
-            font-size: 13px; color: #a7f3d0;
+            font-size: 12.5px; color: #a7f3d0;
+          }
+          .bdc-actions {
+            display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 100%;
           }
           .bdc-btn {
             background: linear-gradient(135deg, #16a34a, #059669);
             border: 1.5px solid #4ade80;
             color: #ffffff;
-            font-size: 15px; font-weight: 800;
-            padding: 8px 20px; border-radius: 9px;
+            font-size: 14px; font-weight: 800;
+            padding: 7px 14px; border-radius: 9px;
             cursor: pointer;
-            display: inline-flex; align-items: center; gap: 8px;
-            box-shadow: 0 4px 14px rgba(16, 185, 129, 0.4);
+            display: inline-flex; align-items: center; gap: 7px;
+            box-shadow: 0 4px 12px rgba(16, 185, 129, 0.35);
             transition: transform 0.1s ease, filter 0.15s ease;
           }
+          .bdc-btn.walls { background: linear-gradient(135deg, #d97706, #b45309); border-color: #fbbf24; box-shadow: 0 4px 12px rgba(245, 158, 11, 0.35); }
+          .bdc-btn.turrets { background: linear-gradient(135deg, #0284c7, #0369a1); border-color: #38bdf8; box-shadow: 0 4px 12px rgba(56, 189, 248, 0.35); }
+          .bdc-btn.core { background: linear-gradient(135deg, #7c3aed, #6d28d9); border-color: #c084fc; box-shadow: 0 4px 12px rgba(168, 85, 247, 0.35); }
           .bdc-btn:hover:not(:disabled) { filter: brightness(1.12); transform: translateY(-1px); }
           .bdc-btn:disabled {
             background: #1e293b; border-color: #475569; color: #94a3b8;
@@ -1726,9 +1788,13 @@
           }
           .bdc-key {
             display: inline-flex; align-items: center; justify-content: center;
-            min-width: 24px; height: 24px; padding: 0 6px;
+            min-width: 22px; height: 22px; padding: 0 5px;
             border-radius: 999px; background: #fef08a; color: #052e16;
-            font-size: 13px; font-weight: 900;
+            font-size: 12.5px; font-weight: 900;
+          }
+          .bdc-badge {
+            font-size: 11.5px; font-weight: 700; padding: 1px 6px; border-radius: 999px;
+            background: rgba(0, 0, 0, 0.32); color: #f8fafc;
           }
         `;
         document.head.appendChild(style);
@@ -1864,12 +1930,23 @@
       bunkerConsole.innerHTML = `
         <div class="bdc-title"></div>
         <div class="bdc-sub"></div>
-        <button class="bdc-btn" type="button"><span class="bdc-key">A</span><span class="bdc-btn-text">释放友军战车</span></button>
+        <div class="bdc-actions">
+          <button class="bdc-btn deploy" data-bdc="deploy" type="button"><span class="bdc-key">A</span><span class="bdc-txt-deploy">释放战车</span><span class="bdc-badge bdc-b-deploy"></span></button>
+          <button class="bdc-btn walls" data-bdc="walls" type="button"><span class="bdc-key">B</span><span class="bdc-txt-walls">修复城墙城门</span><span class="bdc-badge bdc-b-walls"></span></button>
+          <button class="bdc-btn turrets" data-bdc="turrets" type="button"><span class="bdc-key">X</span><span class="bdc-txt-turrets">修复全部大炮</span><span class="bdc-badge bdc-b-turrets"></span></button>
+          <button class="bdc-btn core" data-bdc="core" type="button"><span class="bdc-key">Y</span><span class="bdc-txt-core">充能核心+自修</span></button>
+        </div>
       `;
       bunkerConsole.addEventListener('pointerdown', (e) => e.stopPropagation());
-      bunkerConsole.querySelector('.bdc-btn').addEventListener('click', (e) => {
+      bunkerConsole.addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-bdc]');
+        if (!btn) return;
         e.stopPropagation();
-        this.deployBunkerAlly();
+        const act = btn.getAttribute('data-bdc');
+        if (act === 'deploy') this.deployBunkerAlly();
+        else if (act === 'walls') this.repairBunker('walls');
+        else if (act === 'turrets') this.repairBunker('turrets');
+        else if (act === 'core') this.repairBunker('core');
       });
 
       dock.appendChild(scope);
@@ -1891,8 +1968,14 @@
       this._bunkerConsoleEl = bunkerConsole;
       this._bdcTitle = bunkerConsole.querySelector('.bdc-title');
       this._bdcSub = bunkerConsole.querySelector('.bdc-sub');
-      this._bdcBtn = bunkerConsole.querySelector('.bdc-btn');
-      this._bdcBtnText = bunkerConsole.querySelector('.bdc-btn-text');
+      this._bdcBtnDeploy = bunkerConsole.querySelector('[data-bdc="deploy"]');
+      this._bdcBtnWalls = bunkerConsole.querySelector('[data-bdc="walls"]');
+      this._bdcBtnTurrets = bunkerConsole.querySelector('[data-bdc="turrets"]');
+      this._bdcBtnCore = bunkerConsole.querySelector('[data-bdc="core"]');
+      this._bdcTxtDeploy = bunkerConsole.querySelector('.bdc-txt-deploy');
+      this._bdcBDeploy = bunkerConsole.querySelector('.bdc-b-deploy');
+      this._bdcBWalls = bunkerConsole.querySelector('.bdc-b-walls');
+      this._bdcBTurrets = bunkerConsole.querySelector('.bdc-b-turrets');
       this._renderHUD();
       this._renderLockBanner();
       this._renderBunkerConsole(true);
@@ -1911,29 +1994,35 @@
       }
       const allies = b.alive_allies || 0;
       const maxAllies = b.max_allies || 4;
-      const cdTicks = b.deploy_cooldown_ticks || 0;
+      const cdDeploy = b.deploy_cooldown_ticks || 0;
+      const cdRepair = b.repair_cooldown_ticks || 0;
+      const dmgWalls = b.damaged_walls || 0;
+      const dmgTurrets = b.damaged_turrets || 0;
       const full = allies >= maxAllies;
-      const busy = this._deployingAlly || cdTicks > 0 || full;
-      const key = `${b.id}|${allies}|${maxAllies}|${cdTicks}|${this._deployingAlly ? 1 : 0}`;
+      const key = `${b.id}|${allies}|${maxAllies}|${cdDeploy}|${cdRepair}|${dmgWalls}|${dmgTurrets}|${this._deployingAlly ? 1 : 0}|${this._repairingBunker ? 1 : 0}`;
       if (!force && key === this._lastBunkerConsoleKey) return;
       this._lastBunkerConsoleKey = key;
 
       this._bunkerConsoleEl.classList.add('visible');
-      this._bdcTitle.textContent = `🏰 ${b.name || '地堡'} · 你的地堡操作台`;
-      if (full) {
-        this._bdcSub.textContent = `友军战车 ${allies}/${maxAllies} · 编队已满员`;
-        this._bdcBtnText.textContent = '编队已满';
-      } else if (cdTicks > 0) {
-        this._bdcSub.textContent = `友军战车 ${allies}/${maxAllies} · 地下机库修补中 (${(cdTicks * 0.1).toFixed(1)}s)`;
-        this._bdcBtnText.textContent = `修补中 ${(cdTicks * 0.1).toFixed(1)}s`;
-      } else if (this._deployingAlly) {
-        this._bdcSub.textContent = `友军战车 ${allies}/${maxAllies} · 正在出库...`;
-        this._bdcBtnText.textContent = '正在释放...';
-      } else {
-        this._bdcSub.textContent = `友军战车 ${allies}/${maxAllies} · 地下机库就绪（手柄 A / 键盘 B / 点击）`;
-        this._bdcBtnText.textContent = '释放一辆友军战车';
-      }
-      this._bdcBtn.disabled = busy;
+      this._bdcTitle.textContent = `🏰 ${b.name || '地堡'} · 你的地堡指挥台`;
+      this._bdcSub.textContent = cdRepair > 0
+        ? `🔧 维修系统冷却中 (${(cdRepair * 0.1).toFixed(1)}s) · 城门靠近自动开启`
+        : '手柄 A/B/X/Y 或 键盘 H/J/K/U 或 点击操作 · 友军靠近城门自动开启';
+
+      this._bdcBDeploy.textContent = `${allies}/${maxAllies}`;
+      if (full) this._bdcTxtDeploy.textContent = '编队已满';
+      else if (cdDeploy > 0) this._bdcTxtDeploy.textContent = `出库 ${(cdDeploy * 0.1).toFixed(1)}s`;
+      else if (this._deployingAlly) this._bdcTxtDeploy.textContent = '释放中...';
+      else this._bdcTxtDeploy.textContent = '释放战车';
+      this._bdcBtnDeploy.disabled = this._deployingAlly || cdDeploy > 0 || full;
+
+      this._bdcBWalls.textContent = dmgWalls > 0 ? `损${dmgWalls}` : '完好';
+      this._bdcBtnWalls.disabled = this._repairingBunker || cdRepair > 0 || dmgWalls === 0;
+
+      this._bdcBTurrets.textContent = dmgTurrets > 0 ? `损${dmgTurrets}` : '满血';
+      this._bdcBtnTurrets.disabled = this._repairingBunker || cdRepair > 0 || dmgTurrets === 0;
+
+      this._bdcBtnCore.disabled = this._repairingBunker || cdRepair > 0;
     }
 
     _renderLockBanner() {

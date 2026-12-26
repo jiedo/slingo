@@ -4009,6 +4009,7 @@ function formatEventDesc(tick, ev) {
   else if (ev.type === 'respawn') desc += `♻ ${ev.actor} RESPAWNED (${ev.detail || ''})`;
   else if (ev.type === 'bunker_captured') desc += `🏰 ${ev.actor} CAPTURED ${ev.target}!`;
   else if (ev.type === 'bunker_deploy') desc += `🚀 ${ev.detail} deployed ${ev.target} (${ev.actor})`;
+  else if (ev.type === 'bunker_repair') desc += `🔧 ${ev.actor} repaired ${ev.target} (${ev.detail})`;
   else desc += ev.type;
   return desc;
 }
@@ -4327,6 +4328,10 @@ const fxSystem = (() => {
     } else if (ev.type === 'bunker_deploy') {
       spawnRing(x, y + 0.3, z, 11.0, 0x22c55e, 0.75);
       spawnParticles(x, y + 0.6, z, 22, 16, 0x4ade80, 0.7, 1.0, 10);
+    } else if (ev.type === 'bunker_repair') {
+      spawnRing(x, y + 1.0, z, 24.0, 0xfbbf24, 0.9);
+      spawnRing(x, y + 0.5, z, 16.0, 0x22c55e, 0.75);
+      spawnParticles(x, y + 1.2, z, 32, 22, 0xfde047, 0.85, 1.25, 12);
     } else if (ev.type === 'respawn') {
       spawnRing(x, y + 0.4, z, 10.5, 0x38bdf8, 0.8);
       spawnParticles(x, y + 0.8, z, 20, 14, 0x7dd3fc, 0.65, 1.0, -4);

@@ -44,6 +44,9 @@ func (self *Ground) resolveBunkerVehicleCollisions() {
 					if seg == nil || seg.Destroyed || !seg.BlocksMove {
 						continue
 					}
+					if seg.Kind == BunkerSegGate && (seg.GateOpen || seg.GateOpenRatio > 0.35) {
+						continue
+					}
 					closestX := clampFloat(cata.pos.X, seg.MinX, seg.MaxX)
 					closestY := clampFloat(cata.pos.Y, seg.MinY, seg.MaxY)
 					dx := cata.pos.X - closestX
@@ -123,6 +126,9 @@ func (self *Ground) segmentBlockedByBunker(a, b ui.Vector) bool {
 			if seg == nil || seg.Destroyed || seg.Kind == BunkerSegCore {
 				continue
 			}
+			if seg.Kind == BunkerSegGate && (seg.GateOpen || seg.GateOpenRatio > 0.5) {
+				continue
+			}
 			c := seg.Center()
 			h := seg.HalfExtents()
 			la := ui.Vector{X: a.X - c.X, Y: a.Y - c.Y, Z: a.Z - c.Z}
@@ -179,6 +185,9 @@ func (self *Ground) findBunkerHitT(prevPos, currPos ui.Vector, radius float64, b
 		// Test structural segments
 		for _, seg := range bunker.Segments {
 			if seg == nil || seg.Destroyed {
+				continue
+			}
+			if seg.Kind == BunkerSegGate && (seg.GateOpen || seg.GateOpenRatio > 0.5) {
 				continue
 			}
 			c := seg.Center()
@@ -589,6 +598,38 @@ func (self *Ground) updateBunkers() {
 		}
 		if bunker.DeployCooldownRemain > 0 {
 			bunker.DeployCooldownRemain--
+		}
+		if bunker.RepairCooldownRemain > 0 {
+			bunker.RepairCooldownRemain--
+		}
+		// Auto-open captured blast gates whenever an allied vehicle approaches
+		for _, seg := range bunker.Segments {
+			if seg == nil || seg.Kind != BunkerSegGate {
+				continue
+			}
+			if seg.Destroyed || !bunker.Captured {
+				seg.GateOpen = false
+				seg.GateOpenRatio = 0
+				continue
+			}
+			gateCenter := seg.Center()
+			allyNear := false
+			for i := range targets {
+				t := &targets[i]
+				if !bunker.IsAlliedWith(t.cata) {
+					continue
+				}
+				if math.Hypot(t.pos.X-gateCenter.X, t.pos.Y-gateCenter.Y) <= BunkerGateAutoOpenRadius {
+					allyNear = true
+					break
+				}
+			}
+			seg.GateOpen = allyNear
+			if allyNear {
+				seg.GateOpenRatio = math.Min(1.0, seg.GateOpenRatio+0.18)
+			} else {
+				seg.GateOpenRatio = math.Max(0.0, seg.GateOpenRatio-0.14)
+			}
 		}
 		for _, turret := range bunker.Turrets {
 			if turret == nil || !turret.Alive {

@@ -1712,6 +1712,8 @@
             kind: seg.kind,
             midX,
             midZ,
+            height: sy,
+            curGateLift: 0,
           });
         } else if (seg.kind === 'baffle') {
           const built = buildCasematePillarOrTraverse(THREE, sx, sy, sz, sharedMat);
@@ -1937,8 +1939,18 @@
               entry.mat.emissive.setHex(eHex);
               entry.mat.emissiveIntensity = 0.65 + 0.72 * pulse;
             } else if (seg.kind === 'gate') {
-              entry.mat.emissive.setHex(hpRatio < 0.5 ? 0x991b1b : 0x3b1806);
-              entry.mat.emissiveIntensity = hpRatio < 0.5 ? (0.45 + 0.35 * pulse) : 0.25;
+              const targetLift = Math.max(0, Math.min(1, seg.gate_open_ratio || 0));
+              entry.curGateLift += (targetLift - (entry.curGateLift || 0)) * Math.min(1, stepDt * 10.0);
+              if (entry.intact) {
+                entry.intact.position.y = entry.curGateLift * ((entry.height || 7.2) * 0.92);
+              }
+              if (isMine) {
+                entry.mat.emissive.setHex(seg.gate_open ? 0x22c55e : 0x15803d);
+                entry.mat.emissiveIntensity = seg.gate_open ? (0.55 + 0.35 * pulse) : 0.28;
+              } else {
+                entry.mat.emissive.setHex(hpRatio < 0.5 ? 0x991b1b : 0x3b1806);
+                entry.mat.emissiveIntensity = hpRatio < 0.5 ? (0.45 + 0.35 * pulse) : 0.25;
+              }
             } else if (seg.kind !== 'roof') {
               if (hpRatio < 0.75) {
                 const dmg = (0.75 - hpRatio) / 0.75;
